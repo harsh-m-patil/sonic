@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFile,spawn} = require('node:child_process');
 const {createHash,randomUUID} = require('node:crypto');
+// Only the bundled APK runtime owns embedded mode; Termux profiles may export SONIC_*.
+if(!process.env.SONIC_RUNTIME) delete process.env.SONIC_EMBEDDED;
 const embedded = process.env.SONIC_EMBEDDED==='1';
 const home = process.env.HOME;
 const projects = embedded ? path.join(fs.realpathSync(home),'Projects') : home;

@@ -73,6 +73,35 @@ async function prepareModels({runtime,resolver},login) {
   return {models,initial};
 }
 
+async function listedModels(models,login) {
+  if(embedded) {
+    if(!login?.provider) return [];
+    return (await models.getAvailable(login.provider)).map(model);
+  }
+  const settingsFile=path.join(home,'.pi','agent','settings.json');
+  let provider;
+  if(fs.existsSync(settingsFile)) {
+    try {provider=JSON.parse(fs.readFileSync(settingsFile,'utf8')).defaultProvider;} catch {}
+  }
+  if(provider) {
+    try {
+      const list=await models.getAvailable(provider);
+      if(list.length) return list.map(model);
+    } catch {}
+  }
+  const out=[],seen=new Set();
+  for(const p of models.getProviders()) {
+    let list;
+    try {list=await models.getAvailable(p.id);} catch {continue;}
+    for(const m of list) {
+      const key=m.provider+':'+m.id;
+      if(seen.has(key)) continue;
+      seen.add(key);out.push(model(m));
+    }
+  }
+  return out;
+}
+
 async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
   const engine=await loadEngine();
   const {durable,ctx,schema,storage,environment,coding,ai,search}=engine;
@@ -279,7 +308,7 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
           if(result.status==='rejected') throw result.reason;
           return;
         }
-        case 'get_available_models':return emit({kind:'models',models:embedded && !login.provider?[]:(await models.getAvailable(login?.provider)).map(model)});
+        case 'get_available_models':return emit({kind:'models',models:await listedModels(models,login)});
         case 'get_available_thinking_levels':return emit({kind:'levels',levels:levels()});
         case 'set_model': {
           const m=models.getModel(req.provider,req.modelId);

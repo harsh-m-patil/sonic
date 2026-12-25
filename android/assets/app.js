@@ -506,7 +506,7 @@ function showModels() {
   }
   if(!models.length) {
     if(standalone()) panel.append(el('p','','No models available. Try reconnecting your provider.'),button('Manage providers',manageProvider));
-    else panel.append(el('p','','Open Pi in Termux and use /login, then reconnect.'));
+    else panel.append(el('p','','No models from Pi yet. In Termux run `pi`, use /login, pick a default with /model if needed, then tap Settings and reconnect Sonic.'));
     return;
   }
   if(standalone()) panel.append(row('layers',provider,'Switch or manage providers',manageProvider));
