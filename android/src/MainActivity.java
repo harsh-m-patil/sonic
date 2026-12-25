@@ -13,6 +13,9 @@ import android.view.*;
 import android.webkit.*;
 import org.json.JSONObject;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import android.net.http.SslError;
 
 public final class MainActivity extends Activity {
     private static final String ROOT="https://pocket.invalid/";
@@ -36,7 +39,8 @@ public final class MainActivity extends Activity {
         preferences=getPreferences(MODE_PRIVATE);
         host=new FrameLayout(this);
         web=new WebView(this);
-        host.addView(web);
+        host.addView(web,new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
         applyAppearance();
         if(Build.VERSION.SDK_INT>=30) {
             host.setOnApplyWindowInsetsListener((view,insets)->{
@@ -58,6 +62,7 @@ public final class MainActivity extends Activity {
         flags.setDomStorageEnabled(true);
         flags.setAllowFileAccess(false);
         flags.setAllowContentAccess(false);
+        flags.setBlockNetworkLoads(true);
         flags.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(ConsoleMessage msg) {
@@ -70,6 +75,11 @@ public final class MainActivity extends Activity {
             @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error) {
                 if(request.isForMainFrame()) problem("Could not load the Sonic interface.");
             }
+            @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error) {
+                String url=error.getUrl();
+                if(url!=null && url.startsWith(ROOT)) handler.proceed();
+                else handler.cancel();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
@@ -78,13 +88,24 @@ public final class MainActivity extends Activity {
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
                     try {return new WebResourceResponse(mime,encoding,getAssets().open(asset));}
-                    catch(IOException ignored) {break;}
+                    catch(IOException e) {
+                        android.util.Log.e("Sonic","Missing asset "+asset,e);
+                        break;
+                    }
                 }
-                return new WebResourceResponse("text/plain","UTF-8",null);
+                return null;
             }
         });
         web.addJavascriptInterface(new Device(),"Device");
-        web.loadUrl(ROOT+"index.html");
+        loadInterface();
+    }
+    private void loadInterface() {
+        try(InputStream in=getAssets().open("index.html")) {
+            web.loadDataWithBaseURL(ROOT,new String(in.readAllBytes(),StandardCharsets.UTF_8),"text/html","UTF-8",null);
+        } catch(IOException e) {
+            android.util.Log.e("Sonic","Could not open index.html",e);
+            problem("Sonic could not load its interface. Try reinstalling the app.");
+        }
     }
     private static boolean dark(Context context) {
         return (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;

@@ -59,6 +59,7 @@ input:focus {box-shadow:inset 0 0 0 1px var(--accent)}
 textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 
 /* First run */
+#setup .build-tag {margin-top:24px;text-align:center;color:var(--soft);font-size:.8rem}
 #setup {background:radial-gradient(120% 80% at 50% 0%,color-mix(in srgb,var(--tint) 55%,transparent),var(--bg) 52%)}
 #setup .page {max-width:480px;min-height:100%;display:flex;flex-direction:column;padding-bottom:max(12px,env(safe-area-inset-bottom))}
 #setup .page>* {flex-shrink:0}
