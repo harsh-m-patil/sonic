@@ -84,6 +84,17 @@ function scripts(from,to,relative='') {
   }
 }
 scripts(modules,data+'/node_modules');
+// Pi's loopback page is sent before token exchange and the Keystore write.
+// Change only the bundled page copy, not the provider or its callback checks.
+const page=data+'/node_modules/@earendil-works/pi-ai/dist/utils/oauth-page.js';
+const html=fs.readFileSync(page,'utf8');
+const success=`title: "Authentication successful",
+        heading: "Authentication successful",
+        message,`;
+if(!html.includes(success)) throw Error('Review Pi callback page before packaging the new runtime.');
+fs.writeFileSync(page,html.replace(success,`title: "Return to Sonic",
+        heading: "Return to Sonic",
+        message: "Browser step complete. Switch back to Sonic to check whether your account connected.",`));
 scripts(prefix+'/lib/node_modules/npm',data+'/npm');
 copy(path.join(__dirname,'package-lock.json'),data+'/pi-lock.json');
 exec('jar',['--create','--no-manifest','--file',asset,'-C',data,'.']);

@@ -91,6 +91,7 @@ function backSheet() {
   if(sheet==='artifact' && reviewBack) reviewBack(); else close();
 }
 function modal(id,title) {
+  if(sheet==='provider' && id!=='provider') endLogin();
   if(!sheet) trigger=document.activeElement;
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
@@ -103,6 +104,7 @@ function modal(id,title) {
 }
 function close() {
   if(!sheet) return;
+  if(sheet==='provider') endLogin();
   sheet='';$('sheetExtra').hidden=true;resetDrag();veil.classList.remove('open');veil.inert=true;
   for(const page of document.querySelectorAll('body > section')) page.inert=false;
   trigger?.focus({preventScroll:true});trigger=null;
@@ -213,7 +215,7 @@ function manageProvider() {
   if(!embedded) return;
   if(busy || runs.size) return toast('Wait for all tasks to finish before changing providers.');
   if(creating) return toast('Wait for project creation to finish first.');
-  persistDraft();Device.manageProvider();
+  persistDraft();startLogin();
 }
 if(embedded) {
   document.title=$('setup').querySelector('header b').textContent='sonic-alpha';
@@ -708,6 +710,7 @@ function background(e) {
   }
 }
 window.receive=e=>{
+  if(embedded && e.kind==='provider') return loginEvent(e);
   if(e.kind==='subagent') {
     const t=e.thread;
     rememberAgents([t]);
@@ -742,6 +745,10 @@ window.receive=e=>{
       home=e.home;phase='connected';store('configured','1');
       if(embedded) {
         provider=Device.provider();
+        if(loginComplete) {
+          loginComplete=false;
+          toast(provider?'Active provider: '+provider:'Signed out');
+        }
         $('providerIntro').hidden=$('chatProvider').hidden=!!provider;
       }
       runs.clear();

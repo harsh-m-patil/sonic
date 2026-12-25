@@ -431,7 +431,7 @@ test('embedded: Pi catalog, native-only API login, cancel, persistence, switchin
   control({...login,flow:'b'});const b=await event('prompt');
   control({action:'answer',flow:'b',id:a.id,value:'stale'});
   control({action:'answer',flow:'b',id:b.id,value:'not-stored'});
-  await store(false);await event('error');
+  await store(false);assert.equal((await event('error')).reason,'storage');
   control({...login,flow:'c'});const c=await event('prompt');
   control({action:'answer',flow:'c',id:c.id,value:'new-key'});
   const valid=await store();await event('done');
@@ -475,6 +475,39 @@ test('embedded: Pi Codex device login offers methods and stores only after the p
   assert(!JSON.stringify(device).includes('private'));
   const saved=await store();assert.equal(saved.provider,'openai-codex');
   assert.equal(saved.credentials['openai-codex'].accountId,'test-account');await event('done');
+});
+
+test('embedded: ChatGPT distinguishes exchange, permission, TLS and post-save sync failures without leaking responses', {timeout:35000},async t=>{
+  const prelude=`(${mockOAuth})();
+    const success=globalThis.fetch;
+    globalThis.fetch=async(url,options)=>{
+      switch(options.body.get('code')) {
+        case 'refused':return new Response('private-token-response',{status:403});
+        case 'scope':return Response.json({access_token:'private',refresh_token:'private',expires_in:3600,id_token:'private',scope:'openid'});
+        case 'tls':throw new TypeError('fetch failed',{cause:{code:'CERT_HAS_EXPIRED'}});
+        default:return success(url,options);
+      }
+    };
+    const engine=loadEngine;
+    loadEngine=async()=>{
+      const deps=await engine();
+      deps.runtime.ModelRuntime.prototype.synchronizeCredentialState=async function(id,op,c){
+        throw new deps.runtime.CredentialSynchronizationError(id,op,c);
+      };
+      return deps;
+    };`;
+  const {control,event,store,next}=await connect(t,true,null,{login:{},prelude});await next('connected');
+  for(const [code,detail] of [['refused',{reason:'exchange',status:403}],['scope',{reason:'scope'}],['tls',{reason:'tls'}],['test-code',null]]) {
+    control({action:'login',provider:'openai',method:'oauth',deviceId:randomUUID(),flow:code});
+    const auth=new URL((await event('notify')).event.url);await event('prompt');
+    const target=new URL(auth.searchParams.get('redirect_uri'));
+    target.search=new URLSearchParams({code,client_id:'sonic-test',state:auth.searchParams.get('state')});
+    const page=await fetch(target);assert.equal(page.status,200);
+    if(process.env.SONIC_EMBEDDED==='1') assert.match(await page.text(),/Return to Sonic/);
+    assert.equal((await event('notify')).event.type,'progress');
+    if(detail) assert.deepEqual(await event('error'),{action:'error',flow:code,...detail});
+    else {assert.equal((await store()).provider,'openai');await event('done');}
+  }
 });
 
 test('embedded: ChatGPT browser callback, login restore and Pi token rotation', {timeout:35000},async t=>{

@@ -19,8 +19,8 @@ mkdir classes
 case ${1:-termux} in
   standalone)
     OUT=$ROOT/sonic-alpha.apk
-    VERSION=0.5.1-alpha
-    CODE=6
+    VERSION=0.5.2-alpha
+    CODE=7
     MANIFEST=$APP/standalone/AndroidManifest.xml
     node "$ROOT/tools/runtime/package.cjs"
     cp runtime/packages.txt "$ROOT/build/standalone-packages.txt"

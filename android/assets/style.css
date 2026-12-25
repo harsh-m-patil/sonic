@@ -345,6 +345,16 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #content>.line {margin:4px 0 12px}
 #content .primary {margin:12px 0 4px}
 #content .loading {padding:20px 0;text-align:center}
+[data-view=provider] .row {padding-inline:4px}
+[data-view=provider] .search-field {position:sticky;top:0;background:var(--sheet);padding-block:6px;z-index:1}
+[data-view=provider] .login-icon {display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--tint);color:var(--accent);font:550 .875rem var(--mono)}
+[data-view=provider] .login-code {text-align:center;background:var(--panel);border-radius:var(--radius);padding:16px;font:600 1.375rem var(--mono);letter-spacing:.06em;overflow-wrap:anywhere}
+[data-view=provider] .login-status {display:flex;align-items:center;gap:10px;color:var(--ink);margin:16px 0}
+[data-view=provider] .login-status svg {color:var(--accent)}
+[data-view=provider] details {margin-top:16px;font-size:.875rem;color:var(--dim)}
+[data-view=provider] summary {padding-block:10px;cursor:pointer}
+[data-view=provider] input {color:var(--ink)}
+[data-view=provider] .levels {margin-bottom:12px}
 #content .levels {flex-wrap:wrap;gap:4px}
 .levels button,.path-input button {background:var(--panel);min-width:44px}
 .path-input small {flex:none}

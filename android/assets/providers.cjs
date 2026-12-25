@@ -1,5 +1,22 @@
-// Standalone only. Native dialogs use private process pipes, never WebView RPC.
-// Pi owns all provider-specific login, callback, polling and refresh logic.
+// Standalone only. Credential snapshots stay on the private process pipes.
+// Pi owns login, callback, polling and refresh. Report only fixed categories:
+// Pi errors can contain a whole token response or a pasted redirect URL.
+function loginFailure(error,stage) {
+  for(let i=0;error && i<6;i++,error=error.cause) {
+    const message=String(error.message || ''),code=String(error.code || '');
+    if(/^Could not save provider credentials|^Credential store (modify|delete) failed/.test(message)) return {reason:'storage'};
+    if(code==='EADDRINUSE' || /^Port 1455 is in use/.test(message)) return {reason:'port'};
+    if(/CERT|TLS|SSL|UNABLE_TO_VERIFY/.test(code)) return {reason:'tls'};
+    if(/^(ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONN|ETIMEDOUT|EACCES|UND_ERR_)/.test(code)) return {reason:'network'};
+    if(/^(OpenAI OAuth grant did not include|OpenAI OAuth token response has invalid scope)/.test(message)) return {reason:'scope'};
+    const http=/^OpenAI (?:OAuth token request|Codex token exchange) failed \(([45]\d\d)\)/.exec(message);
+    if(http) return {reason:'exchange',status:Number(http[1])};
+    if(/^(OpenAI OAuth token response|Failed to extract accountId|OpenAI Codex token exchange response)/.test(message)) return {reason:'response'};
+    if(/state mismatch|callback URL|authorization code|Missing OAuth state/i.test(message)) return {reason:'callback'};
+    if(message==='fetch failed') stage='network';
+  }
+  return {reason:stage};
+}
 function providerAccounts(encoded,control) {
   const valid=id=>typeof id==='string' && /^[a-z0-9][a-z0-9-]*$/.test(id) && id!=='google-ai-ultra';
   const usable=c=>c?.type==='api_key' ? typeof c.key==='string' && !!c.key.trim() :
@@ -71,9 +88,9 @@ function providerAccounts(encoded,control) {
   async function handle(req,current) {
     const {provider,method,action}=req,{signal}=current.abort;
     const emit=event=>{if(current===flow && !signal.aborted) send({...event,flow:req.flow});};
-    let models;
+    let models,runtime,stage='startup';
     try {
-      const {runtime}=await loadEngine();
+      ({runtime}=await loadEngine());
       models=await runtime.ModelRuntime.create({credentials:store,modelsPath:null,signal});
       signal.throwIfAborted();
       // Pi's Google AI Ultra client is licensed for Pi only. Do not use it here.
@@ -89,10 +106,14 @@ function providerAccounts(encoded,control) {
       if(action==='use' && entries.has(provider)) await serial(()=>persist(entries,provider),{signal});
       else if(action==='logout' && entries.has(provider)) await models.logout(provider,{signal});
       else if(action==='login' && (method==='oauth' || method==='api_key')) {
-        current.login=provider;
+        current.login=provider;stage='login';
         await models.login(provider,method,{
           signal,
-          notify(event) {emit({action:'notify',event});},
+          notify(event) {
+            if(event.type==='auth_url') stage='callback';
+            if(event.type==='progress' && stage==='callback') stage='exchange';
+            emit({action:'notify',event});
+          },
           prompt({signal:step,...prompt}) {
             // No AWS profile or gcloud credential chain in the app sandbox.
             if(prompt.type==='select' && method==='api_key') {
@@ -115,9 +136,12 @@ function providerAccounts(encoded,control) {
         },{agentName:'sonic-alpha',getDeviceId:()=>req.deviceId});
       } else throw Error();
       emit({action:'done'});
-    } catch {
-      // OAuth errors can include token responses or pasted redirect URLs.
-      emit({action:'error'});
+    } catch(error) {
+      // Pi may fail to rebuild the throwaway model catalog *after* committing.
+      // The next bridge builds it afresh. Never prompt for a second grant here.
+      if(runtime?.CredentialSynchronizationError && error instanceof runtime.CredentialSynchronizationError &&
+          error.providerId===provider && error.operation===action) emit({action:'done'});
+      else emit({action:'error',...loginFailure(error,stage)});
     } finally {
       if(flow===current) flow=null;
       await models?.dispose();

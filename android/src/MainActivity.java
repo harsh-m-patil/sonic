@@ -63,9 +63,9 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","vendor/marked.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","app.js","style.css"}) {
+                for(String asset:new String[]{"index.html","vendor/marked.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","app.js","style.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
-                    String mime=asset.endsWith("js")?"application/javascript":asset.endsWith("css")?"text/css":"text/html";
+                    String mime=asset.endsWith("js")?"application/javascript":asset.endsWith("css")?"text/css":asset.endsWith("ttf")?"font/ttf":"text/html";
                     try {return new WebResourceResponse(mime,"UTF-8",getAssets().open(asset));}
                     catch(IOException ignored) {break;}
                 }
@@ -168,12 +168,12 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void exportZip(String cwd) {
             if(embedded() && cwd!=null) runOnUiThread(()->archives.pick(null,cwd));
         }
-        @JavascriptInterface public void manageProvider() {
-            if(!embedded()) return;
-            runOnUiThread(()->{
-                if(web==null || pocket.running()) return;
-                providers.open();
-            });
+        @JavascriptInterface public void manageProvider(String id) {
+            if(embedded() && id!=null) runOnUiThread(()->{if(web!=null) providers.open(id);});
+        }
+        @JavascriptInterface public void providerAction(String id,String action,String item,String value) {
+            if(!embedded() || id==null || action==null || item==null || value==null) return;
+            runOnUiThread(()->{if(web!=null) providers.action(id,action,item,value);});
         }
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
         @JavascriptInterface public void disconnect() {runOnUiThread(()->pocket.offline(""));}

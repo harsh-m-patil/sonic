@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','app.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','app.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -71,9 +71,10 @@ test('setup supports retry and back, including automatic reconnect',()=>{
 
 const projects='/data/user/0/dev.pipocket.app/files/Projects';
 function standalone(provider='') {
-  const native={provider,dialogs:0};
+  const native={provider,dialogs:0,actions:[]};
   const ui=app([],false,null,{}, {
-    embedded:()=>true, provider:()=>native.provider, manageProvider:()=>native.dialogs++,
+    embedded:()=>true, provider:()=>native.provider, manageProvider:id=>{native.flow=id;native.dialogs++;},
+    providerAction:(flow,action,item,value)=>native.actions.push({flow,action,item,value}),
     importZip:(id,name)=>native.import={id,name}, exportZip:cwd=>native.export=cwd
   });
   return {...ui,native,connect:props=>ui.emit('connected',{home:projects,...props})};
@@ -104,6 +105,42 @@ test('standalone setup starts automatically, allows retry and guides key setup w
   assert.match($('content').textContent,/Shell commands.*file edits.*private.*uninstall/);
   assert.doesNotMatch($('content').textContent,/Termux|Disconnect/);
   $('content').querySelector('.row').click();assert.equal(native.dialogs,3);
+});
+
+test('Sonic provider sheet shows ChatGPT exchange errors and offers the separate Codex flow',()=>{
+  const {$,emit,native,connect,copied,local,window}=standalone();connect();$('addProvider').click();
+  const flow=native.flow,show=data=>emit('provider',{flow,...data});
+  const button=text=>[...$('content').querySelectorAll('button')].find(b=>b.textContent.includes(text));
+  show({action:'catalog',providers:[{id:'openai',name:'OpenAI',oauth:'Sign in with ChatGPT'},
+    {id:'openai-codex',name:'OpenAI Codex',oauth:'OpenAI (ChatGPT Plus/Pro)'}]});
+  button('Sign in with ChatGPT').click();
+  assert.deepEqual(native.actions.at(-1),{flow,action:'login',item:'openai',value:'oauth'});
+  show({action:'notify',event:{type:'auth_url',host:'auth.openai.com'}});
+  show({action:'prompt',id:'q',link:true,prompt:{type:'manual_code',message:'Paste URL'}});
+  assert.match($('content').textContent,/auth.openai.com/);assert.equal($('content').querySelector('input').type,'password');
+  button('Open browser').click();assert.equal(native.actions.at(-1).action,'visit');
+  show({action:'notify',event:{type:'progress',message:'Exchanging…'}});assert(!$('content').querySelector('input'));
+  show({action:'error',reason:'exchange',status:403});assert.match($('content').textContent,/HTTP 403/);
+  button('Try ChatGPT via Codex').click();assert.equal(native.actions.at(-1).item,'openai-codex');
+  show({action:'prompt',id:'which',prompt:{type:'select',message:'Select',options:[{label:'Device code',id:'device_code'}]}});
+  button('Device code').click();assert.equal(native.actions.at(-1).value,'device_code');
+  show({action:'notify',event:{type:'device_code',host:'auth.openai.com',userCode:'ABC-123'}});
+  button('Copy code').click();assert.equal(copied[0],'ABC-123');assert(window.goBack());
+  assert.equal(native.actions.at(-1).action,'cancel');assert.equal($('content').textContent,'');
+  $('addProvider').click();show({action:'error',reason:'storage'});assert(!/Android/.test($('content').textContent));
+  assert(!JSON.stringify([...local]).includes('ABC-123'));
+});
+
+test('API key input is transient and goes only to the pending provider question',()=>{
+  const {$,emit,native,connect,sent,local}=standalone();connect();$('addProvider').click();
+  const flow=native.flow;
+  emit('provider',{flow,action:'catalog',providers:[{id:'openai',name:'OpenAI',apiKey:'OpenAI API key'}]});
+  $('content').querySelectorAll('.levels button')[1].click();$('content').querySelector('.row').click();
+  assert.equal(native.actions.at(-1).value,'api_key');
+  emit('provider',{flow,action:'prompt',id:'key',prompt:{type:'secret',message:'Enter key'}});
+  const field=$('content').querySelector('input');field.value='fake-secret';$('content').querySelector('.primary').click();
+  assert.deepEqual(native.actions.at(-1),{flow,action:'answer',item:'key',value:'fake-secret'});
+  assert.equal(field.value,'');assert(!JSON.stringify([sent,...local]).includes('fake-secret'));
 });
 
 test('standalone folder picker stays inside Projects and can pin existing folders without a key',()=>{
