@@ -1,0 +1,314 @@
+'use strict';
+// Local Cursor agent via @cursor/sdk (t3code CursorAgentSdk pattern: create/resume, onDelta, onToolApproval).
+async function loadSqliteStore(home) {
+  const base = process.env.SONIC_CURSOR_RUNTIME || path.join(home, '.pi', 'sonic', 'cursor');
+  const entry = path.join(base, 'node_modules', '@cursor/sdk', 'dist', 'esm', 'sqlite.js');
+  return import(pathToFileURL(entry).href);
+}
+
+function toolResultBody(toolCall) {
+  const result = toolCall?.result;
+  if (!result) return '';
+  if (result.error) return String(result.error.message || result.error).slice(0, 32000);
+  const ok = result.success || result;
+  if (ok.output !== undefined) return String(ok.output).slice(0, 32000);
+  if (ok.contents !== undefined) return String(ok.contents).slice(0, 32000);
+  if (ok.content !== undefined) return String(ok.content).slice(0, 32000);
+  return JSON.stringify(ok).slice(0, 32000);
+}
+
+function sdkUserContent(message, images) {
+  if (!images?.length) return message;
+  return [
+    ...(message ? [{type: 'text', text: message}] : []),
+    ...images.map(image => ({type: 'image', source: {type: 'base64', media_type: image.mimeType, data: image.data}})),
+  ];
+}
+
+function rowsFromSdkMessage(msg, format, history = false) {
+  if (msg.type === 'user' || msg.type === 'assistant') {
+    const body = msg.message;
+    const role = msg.type;
+    const content = body?.content ?? body;
+    if (role === 'user') {
+      const text = typeof content === 'string' ? content
+        : Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '';
+      return [{kind: 'user', body: text, history}];
+    }
+    const rows = [{kind: 'answer', body: format.text(content), history, tokens: 0}];
+    if (Array.isArray(content)) {
+      for (const block of content) {
+        if (block.type === 'tool_use') rows.push(format.tool(block.id, block.name, block.input));
+      }
+    }
+    return rows;
+  }
+  if (msg.type === 'tool_call') {
+    const failed = msg.status === 'error';
+    return [format.result(msg.call_id, {content: [{type: 'text', text: toolResultBody({result: msg.result})}]}, failed)];
+  }
+  return [];
+}
+
+async function openCursor(dir, thread, emit, launch, seed, deps) {
+  if (seed) throw Error('Subagents are not available with the Cursor harness yet.');
+  const {cwd, session} = thread;
+  const {format, cursorAuth, home} = deps;
+  const apiKey = await cursorAuth.requireApiKey();
+  const sdk = await loadSdk();
+  const {Agent, Cursor} = sdk;
+  const {SqliteLocalAgentStore} = await loadSqliteStore(home);
+  const meta = readMeta(dir, session);
+  const stateRoot = path.join(dir, 'cursor-state');
+  const store = await SqliteLocalAgentStore.open({workspaceRef: cwd, stateRoot});
+
+  let modelId = meta.modelId || 'auto';
+  let modelRecord;
+  let agent;
+  let activeRun;
+  let partial = '';
+  let busy = false;
+  let stopping = false;
+  let granted = false;
+  /** @type {{ id: string, body: string, resolve: (d: object)=>void } | null} */
+  let pending = null;
+  let shown = null;
+  let threadTokens = 0;
+  let closing = false;
+
+  const instructions =
+    'You are Sonic, a coding assistant in Termux on Android. Work in '+cwd+
+    '. Inspect files before editing. Ask before destructive changes. Never retry a denied command.';
+
+  const toolApproval = () => async request => {
+    if (request.kind !== 'shell' || granted) return {kind: 'approved'};
+    return new Promise(resolve => {
+      const id = request.toolCallId || randomUUID();
+      pending = {
+        id: session+':'+id,
+        body: request.command,
+        resolve,
+      };
+      shown = null;
+      emit({kind: 'approval', id: pending.id, body: pending.body});
+    });
+  };
+
+  async function listModels() {
+    const list = await Cursor.models.list({apiKey});
+    return list.map(m => ({
+      id: m.id,
+      name: m.name || m.id,
+      provider: 'cursor',
+      vision: m.capabilities?.includes('image') || m.supportsImages === true,
+    }));
+  }
+
+  function modelOptions() {
+    const local = {cwd, store, settingSources: ['project'], onToolApproval: toolApproval()};
+    const opts = {apiKey, local, instructions};
+    if (modelId && modelId !== 'auto') opts.model = {id: modelId};
+    return opts;
+  }
+
+  async function openAgent() {
+    const options = modelOptions();
+    if (meta.agentId) {
+      try {
+        return await Agent.resume(meta.agentId, options);
+      } catch (err) {
+        if (err?.name !== 'AgentNotFoundError') throw err;
+      }
+    }
+    const created = await Agent.create(options);
+    writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', agentId: created.agentId, modelId});
+    return created;
+  }
+
+  function applyUpdate(update) {
+    switch (update.type) {
+      case 'text-delta':
+        if (update.text.length > partial.length) emit({kind: 'delta', body: update.text.slice(partial.length)});
+        partial = update.text;
+        break;
+      case 'tool-call-started':
+        emit(format.tool(update.callId, update.toolCall.type, update.toolCall.args));
+        emit({kind: 'activity', body: 'Running tool…', thinking: false});
+        break;
+      case 'tool-call-completed':
+        emit(format.result(update.callId, {content: [{type: 'text', text: toolResultBody(update.toolCall)}]},
+          !!update.toolCall?.result?.error));
+        break;
+      case 'thinking-delta':
+        emit({kind: 'activity', body: 'Thinking…', thinking: true});
+        break;
+      case 'turn-ended': {
+        const u = update.usage;
+        if (u) {
+          const count = (u.inputTokens || 0)+(u.outputTokens || 0)+(u.cacheReadTokens || 0)+(u.cacheWriteTokens || 0);
+          if (count > 0) threadTokens += count;
+        }
+        partial = '';
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  async function runToIdle(run) {
+    activeRun = run;
+    busy = true;
+    partial = '';
+    try {
+      const result = await run.wait();
+      if (result?.status === 'error' && result.error) {
+        emit({kind: 'answer', body: '', error: result.error.message || String(result.error)});
+      } else {
+        const text = partial || format.text(result?.response);
+        if (text) emit({kind: 'answer', body: text, tokens: threadTokens});
+      }
+    } finally {
+      activeRun = undefined;
+      busy = false;
+      granted = false;
+      pending = null;
+      shown = null;
+      emit({kind: 'idle', aborted: stopping, failed: false});
+      stopping = false;
+    }
+  }
+
+  async function sendTurn(message, images, steer) {
+    const payload = sdkUserContent(message, images);
+    const sendOpts = {onDelta: async ({update}) => applyUpdate(update), local: {onToolApproval: toolApproval()}};
+    if (steer && activeRun) {
+      const text = typeof payload === 'string' ? payload : message;
+      const outcome = await activeRun.steer(text);
+      if (outcome === 'complete_delivered') return;
+      if (outcome && typeof outcome === 'object' && outcome.run) return runToIdle(outcome.run);
+      return;
+    }
+    if (busy) throw Error('Wait for the current turn to finish or steer.');
+    const run = await agent.send(payload, sendOpts);
+    await runToIdle(run);
+  }
+
+  const lockFile = path.join(dir, `${session}.lock`);
+  const lock = new (require('node:sqlite').DatabaseSync)(lockFile);
+  try {
+    lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
+    agent = await openAgent();
+    const models = await listModels();
+    modelRecord = models.find(m => m.id === modelId) || models[0];
+    if ((!modelId || modelId === 'auto') && modelRecord) {
+      modelId = modelRecord.id;
+      writeMeta(dir, session, {...readMeta(dir, session), modelId});
+    }
+
+    const state = () => emit({
+      kind: 'state',
+      model: format.model(modelRecord),
+      level: null,
+      harness: 'cursor',
+      lineage: null,
+    });
+
+    async function replay() {
+      state();
+      emit({kind: 'history', partial: false, tokens: threadTokens});
+      try {
+        const messages = await Agent.messages.list(agent.agentId, {cwd});
+        for (const msg of messages) {
+          for (const row of rowsFromSdkMessage(msg, format, true)) emit(row);
+        }
+      } catch {}
+      emit({kind: 'ready', busy, stopping});
+    }
+
+    async function command(req) {
+      switch (req.type) {
+        case 'get_state':
+          return state();
+        case 'get_available_models':
+          return emit({kind: 'models', models: await listModels()});
+        case 'get_available_thinking_levels':
+          return emit({kind: 'levels', levels: []});
+        case 'set_model': {
+          const m = (await listModels()).find(x => x.id === req.modelId);
+          if (!m) throw Error('Unknown model');
+          modelId = m.id;
+          modelRecord = m;
+          writeMeta(dir, session, {...readMeta(dir, session), modelId});
+          return emit({kind: 'changed'});
+        }
+        case 'set_thinking_level':
+          return;
+        case 'subagent':
+          throw Error('Subagents are not available with the Cursor harness yet.');
+        case 'decision': {
+          if (!pending || pending.id !== req.request) throw Error('This approval is no longer pending.');
+          const question = pending;
+          pending = null;
+          shown = null;
+          const allow = req.value === 'Allow once' || req.value === 'Allow for task';
+          granted = req.value === 'Allow for task';
+          question.resolve(allow ? {kind: 'approved'} : {kind: 'rejected', reason: 'Command not approved. Do not retry it.'});
+          return;
+        }
+        case 'abort':
+          stopping = true;
+          granted = false;
+          if (activeRun) await activeRun.cancel();
+          return;
+        case 'prompt':
+        case 'steer': {
+          const steering = req.type === 'steer';
+          if (!modelRecord) throw Error('No Cursor model available. Sign in and reopen the thread.');
+          busy = true;
+          emit({kind: 'activity', body: steering ? 'Steering…' : 'Waiting for the model…', thinking: false});
+          try {
+            await sendTurn(req.message, req.images, steering);
+          } catch (err) {
+            busy = false;
+            emit({kind: 'answer', body: '', error: err.message});
+            emit({kind: 'idle', aborted: false, failed: true});
+            throw err;
+          }
+          if (steering) emit({kind: 'steered', id: req.id, queued: true});
+          return;
+        }
+      }
+    }
+
+    return {
+      close: async () => {
+        closing = true;
+        try {
+          if (activeRun) await activeRun.cancel().catch(() => {});
+          agent?.close();
+          await store.dispose();
+        } finally {
+          lock.close();
+        }
+      },
+      command,
+      startTask: async task => {
+        await sendTurn(task);
+        return {wait: async () => ({status: 'done', answer: {model: [{role: 'assistant', content: partial}]}})};
+      },
+      report: async submission => {
+        const settled = await submission.wait();
+        const body = format.text(settled.answer?.model?.find(m => m.role === 'assistant')?.content);
+        return body.length > 16000 ? body.slice(0, 16000)+'\n… Report truncated' : body || 'Completed without a text reply.';
+      },
+      isBusy: () => busy,
+      replay,
+    };
+  } catch (err) {
+    lock.close();
+    throw err;
+  }
+}
+
+// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

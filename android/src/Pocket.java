@@ -259,7 +259,7 @@ public final class Pocket extends Application {
         String program() throws IOException {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] bytes=new byte[4096];
-            for(String asset:new String[]{"bridge.cjs","durable.cjs","providers.cjs"}) {
+            for(String asset:new String[]{"runtime-prelude.cjs","cursor-auth.cjs","harness.cjs","cursor.cjs","durable.cjs","providers.cjs","bridge.cjs"}) {
                 try(InputStream in=getAssets().open(asset)) {
                     int size;
                     while((size=in.read(bytes))!=-1) out.write(bytes,0,size);

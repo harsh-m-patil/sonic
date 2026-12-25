@@ -1,10 +1,5 @@
 'use strict';
-// Executed as node -e <bridge.cjs + durable.cjs + providers.cjs>. Secrets arrive on stdin.
-const net = require('node:net');
-const fs = require('node:fs');
-const path = require('node:path');
-const {execFile,spawn} = require('node:child_process');
-const {createHash,randomUUID} = require('node:crypto');
+// Executed as node -e <runtime bundle>. Secrets arrive on stdin.
 // Only the bundled APK runtime owns embedded mode; Termux profiles may export SONIC_*.
 if(!process.env.SONIC_RUNTIME) delete process.env.SONIC_EMBEDDED;
 const embedded = process.env.SONIC_EMBEDDED==='1';
@@ -237,8 +232,10 @@ function message(m,history=false) {
   return [];
 }
 const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
-const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level']);
+const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level',
+  'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout']);
 async function main() {
+  const cursorAuth = createCursorAuth();
   const timeout=setTimeout(()=>process.exit(1),15000);
   const control=lines(process.stdin);
   const {value:pair}=await control.next();
@@ -270,7 +267,7 @@ async function main() {
   }
   // A parent holds a reference while collecting the exact submission's answer.
   // Changing the selected view never changes who receives that answer.
-  async function acquire(cwd,session,seed) {
+  async function acquire(cwd,session,seed,harness) {
     if(!/^[a-f0-9-]{36}$/.test(session)) throw Error('Invalid session');
     // A background run can finish just as it is reopened. Wait for its
     // single-writer lock to be released before creating a replacement.
@@ -279,10 +276,11 @@ async function main() {
     if(disconnected) throw Error('Bridge disconnected');
     let thread=threads.get(session);
     if(thread && thread.cwd!==cwd) throw Error('Session already open in another workspace.');
+    if(thread && harness) thread.harness=harness;
     if(!thread) {
       const dir=path.join(home,'.pi','pocket',createHash('sha256').update(cwd).digest('hex'));
       fs.mkdirSync(dir,{recursive:true,mode:0o700});
-      thread={cwd,session,holds:0};
+      thread={cwd,session,holds:0,harness};
       threads.set(session,thread);
       const emit=event=>{
         if(threads.get(session)!==thread || thread.closing) return;
@@ -292,7 +290,8 @@ async function main() {
         if(event.kind==='closed') release(thread);
         else if(event.kind==='idle') retire(thread);
       };
-      thread.opening=openDurable(dir,thread,emit,launch,seed,login).then(runtime=>Object.assign(thread,runtime));
+      const runtimeDeps={home,openDurable,openCursor,cursorAuth,login,format:{message,text,tool,result,tokens,model}};
+      thread.opening=openHarness(dir,thread,emit,launch,seed,harness,runtimeDeps).then(runtime=>Object.assign(thread,runtime));
     }
     thread.holds++;
     try {await thread.opening;}
@@ -300,8 +299,8 @@ async function main() {
     if(thread.closing) throw Error('Thread closed');
     return thread;
   }
-  async function open({cwd,session,epoch}) {
-    const thread=await acquire(folder(cwd),session);
+  async function open({cwd,session,epoch,harness}) {
+    const thread=await acquire(folder(cwd),session,undefined,harness);
     const previous=selected;
     selected=thread;thread.holds--;
     if(previous && previous!==thread) retire(previous);
@@ -320,7 +319,7 @@ async function main() {
       child.holds--;retire(child);
     }
   }
-  send({kind:'connected',home:projects});
+  send({kind:'connected',home:projects,cursorAuth:await cursorAuth.authStatus().catch(()=>({status:'logged-out'}))});
   try {
     for await(const raw of input) {
       const req=JSON.parse(raw);
@@ -331,6 +330,19 @@ async function main() {
         if(type==='browse') send({kind:'folders',id,...browse(req.path)});
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
+        else if(type==='cursor_auth_start') {
+          const status=await cursorAuth.startLogin(event=>send({...event,epoch,id}));
+          respond({status});
+        }
+        else if(type==='cursor_auth_cancel') {
+          respond({status:await cursorAuth.cancelLogin(req.flowId)});
+        }
+        else if(type==='cursor_auth_status') {
+          respond({status:await cursorAuth.authStatus(),snapshot:cursorAuth.snapshot()});
+        }
+        else if(type==='cursor_auth_logout') {
+          respond({status:await cursorAuth.logout()});
+        }
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);
         else if(type==='diff') diff(child,req).then(respond,fail);
