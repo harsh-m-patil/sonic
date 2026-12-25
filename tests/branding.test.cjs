@@ -16,12 +16,13 @@ test('web, launcher and notification icons share the Inbox mark', () => {
   assert.match(read('android/res/drawable/sonic.xml'), /<monochrome android:drawable="@drawable\/sonic_foreground"/);
 });
 
-test('alpha has its own app identity and themed launcher badge without Termux permissions', () => {
+test('alpha has its own app identity and optional Termux runtime permission', () => {
   const alpha = read('android/standalone/AndroidManifest.xml');
   assert.match(alpha, /package="dev\.pipocket\.alpha"/);
   assert.match(alpha, /android:label="@string\/alpha_app_name"/);
   assert.match(alpha, /android:icon="@drawable\/sonic_alpha"/);
-  assert.doesNotMatch(alpha, /com\.termux/);
+  assert.match(alpha, /com\.termux\.permission\.RUN_COMMAND/);
+  assert.match(alpha, /<package android:name="com\.termux" \/>/);
   assert.match(read('android/res/values/branding.xml'), /name="alpha_app_name"[^>]*>sonic-alpha</);
   assert.match(read('android/res/drawable/sonic_alpha.xml'), /<monochrome android:drawable="@drawable\/sonic_alpha_foreground"/);
   assert.match(read('android/res/drawable/sonic_alpha_foreground.xml'), /android:pathData="@string\/sonic_path"/);

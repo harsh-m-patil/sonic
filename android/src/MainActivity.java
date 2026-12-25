@@ -110,9 +110,10 @@ public final class MainActivity extends Activity {
         web.evaluateJavascript("window.receive(JSON.parse("+safe+"))",null);
     }
     private void problem(String reason) {emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");}
+    private boolean bundledRuntime() {return pocket.embedded() && !"termux".equals(preferences.getString("runtime","bundled"));}
     private void startLink() {
         if(web==null) return;
-        if(pocket.embedded()) {pocket.connect(this);return;}
+        if(bundledRuntime()) {pocket.connect(this);return;}
         if(getPackageManager().getLaunchIntentForPackage("com.termux")==null) {
             problem("Install and open Termux from F-Droid or GitHub first.");return;
         }
@@ -161,18 +162,24 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void pickImage(int epoch) {runOnUiThread(()->images.pick(epoch));}
         @JavascriptInterface public void paste(int epoch) {runOnUiThread(()->images.paste(epoch));}
         @JavascriptInterface public boolean embedded() {return pocket.embedded();}
-        @JavascriptInterface public String provider() {return embedded()?ProviderKeys.provider(MainActivity.this):"";}
+        @JavascriptInterface public String runtime() {return bundledRuntime()?"bundled":"termux";}
+        @JavascriptInterface public void setRuntime(String mode) {
+            if(!embedded() || mode==null) return;
+            if(!"bundled".equals(mode) && !"termux".equals(mode)) return;
+            preferences.edit().putString("runtime",mode).apply();
+        }
+        @JavascriptInterface public String provider() {return bundledRuntime()?ProviderKeys.provider(MainActivity.this):"";}
         @JavascriptInterface public void importZip(String id,String name) {
-            if(embedded() && id!=null && name!=null) runOnUiThread(()->archives.pick(id,name));
+            if(bundledRuntime() && id!=null && name!=null) runOnUiThread(()->archives.pick(id,name));
         }
         @JavascriptInterface public void exportZip(String cwd) {
-            if(embedded() && cwd!=null) runOnUiThread(()->archives.pick(null,cwd));
+            if(bundledRuntime() && cwd!=null) runOnUiThread(()->archives.pick(null,cwd));
         }
         @JavascriptInterface public void manageProvider(String id) {
-            if(embedded() && id!=null) runOnUiThread(()->{if(web!=null) providers.open(id);});
+            if(bundledRuntime() && id!=null) runOnUiThread(()->{if(web!=null) providers.open(id);});
         }
         @JavascriptInterface public void providerAction(String id,String action,String item,String value) {
-            if(!embedded() || id==null || action==null || item==null || value==null) return;
+            if(!bundledRuntime() || id==null || action==null || item==null || value==null) return;
             runOnUiThread(()->{if(web!=null) providers.action(id,action,item,value);});
         }
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
