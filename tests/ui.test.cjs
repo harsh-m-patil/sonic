@@ -10,7 +10,7 @@ const source = ['vendor/marked.js','markdown.js','operations.js','review.js','at
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
-function app(threads = [], configured = false, storage, browser = {}) {
+function app(threads = [], configured = false, storage, browser = {}, device = {}) {
   const {window, document} = parseHTML(html);
   const sent = [], copied = [], frames = [];
   const local = storage || new Map([['threads', JSON.stringify(threads)]]);
@@ -25,7 +25,8 @@ function app(threads = [], configured = false, storage, browser = {}) {
     diagram:(...args)=>sent.push({type:'nativeDiagram',args}),
     pickImage:epoch=>sent.push({type:'pickImage',epoch}),paste:epoch=>sent.push({type:'paste',epoch}),
     dictate:epoch=>sent.push({type:'dictate',epoch}),
-    connect: () => sent.push({type:'connect'}), disconnect: () => sent.push({type:'disconnect'})
+    connect: () => sent.push({type:'connect'}), disconnect: () => sent.push({type:'disconnect'}),
+    ...device
   };
   vm.runInNewContext(source, {
     window, document, Device, crypto,
@@ -66,6 +67,145 @@ test('setup supports retry and back, including automatic reconnect',()=>{
   emit('connected',{home});
   assert(!$('projects').hidden);
   assert.match($('recent').textContent,/No threads yet/);
+});
+
+const projects='/data/user/0/dev.pipocket.app/files/Projects';
+function standalone(provider='') {
+  const native={provider,dialogs:0};
+  const ui=app([],false,null,{}, {
+    embedded:()=>true, provider:()=>native.provider, manageProvider:()=>native.dialogs++,
+    importZip:(id,name)=>native.import={id,name}, exportZip:cwd=>native.export=cwd
+  });
+  return {...ui,native,connect:props=>ui.emit('connected',{home:projects,...props})};
+}
+
+test('only an explicit embedded true uses native provider APIs and first-launch setup',()=>{
+  const unexpected=()=>assert.fail('unexpected provider call');
+  const {$,sent,start}=app([],false,null,{}, {embedded:()=>false,provider:unexpected,manageProvider:unexpected});
+  assert.deepEqual(sent,[]);assert(!$('setup').hidden);assert($('copySetup'));
+  start();$('ideas').querySelector('button').click();$('send').click();
+  assert.equal(sent.at(-1).type,'prompt');assert($('chatProvider').hidden);
+});
+
+test('standalone setup starts automatically, allows retry and guides key setup without blocking the inbox',()=>{
+  const {$,sent,emit,connect,native,document}=standalone();
+  assert.deepEqual(sent,[{type:'connect'}]);assert(!$('setup').hidden && $('connect').disabled);
+  assert.match($('setupNote').textContent,/first time/);
+  assert.doesNotMatch(document.body.textContent,/Termux|\/login/);
+  assert.equal(document.querySelector('[aria-label*="Termux"]'),null);
+  emit('offline',{error:'Could not unlock API key'});
+  assert.match($('problem').textContent,/unlock/);assert(!$('connect').disabled);
+  assert(!$('settings').hidden);$('settings').click();assert.equal(native.dialogs,1);
+  $('connect').click();assert($('problem').hidden);assert.equal(sent.length,2);
+  connect();assert(!$('projects').hidden && !$('providerIntro').hidden);
+  $('addProvider').click();assert.equal(native.dialogs,2);
+  $('disconnect').click();assert.equal($('sheetTitle').textContent,'Settings');
+  assert.match($('content').textContent,/Shell commands.*file edits.*private.*uninstall/);
+  assert.doesNotMatch($('content').textContent,/Termux|Disconnect/);
+  $('content').querySelector('.row').click();assert.equal(native.dialogs,3);
+});
+
+test('standalone folder picker stays inside Projects and can pin existing folders without a key',()=>{
+  const {$,sent,connect,emit}=standalone();connect();
+  $('addProject').click();assert.equal(sent.at(-1).path,projects);
+  emit('folders',{cwd:projects,parent:'/outside',names:['Example']});
+  assert.equal($('content').querySelectorAll('.dirs .row').length,1);
+  assert.doesNotMatch($('content').textContent,/Parent folder/);
+  const path=$('content').querySelector('input');path.value='../secrets';
+  $('content').querySelector('.path-input button').click();assert.equal(sent.at(-1).path,projects);
+  $('content').querySelector('.dirs .row').click();const cwd=projects+'/Example';
+  assert.equal(sent.at(-1).path,cwd);
+  emit('folders',{cwd,parent:projects,names:[]});
+  assert.match($('content').textContent,/Parent folder/);
+  $('content').querySelector('.path-open').click();assert.match($('projectList').textContent,/Example/);
+  $('browse').click();emit('folders',{cwd:projects+'-other',parent:'/',names:['secret']});
+  assert.equal($('content').querySelector('.path-open'),null);
+  assert.doesNotMatch($('content').textContent,/secret/);
+});
+
+test('standalone New Project creates and pins a private workspace, or clones with loading, errors and retry',()=>{
+  const {$,sent,connect,emit,local,window}=standalone('openai');connect();
+  assert($('providerIntro').hidden);$('newProject').click();
+  const create=()=>$('content').querySelector('.primary');
+  assert(create().disabled);assert.match($('content').textContent,/private.*uninstall/);
+  $('projectName').value='  My app  ';$('projectName').oninput();create().click();
+  const first=sent.at(-1);assert.equal(first.type,'createProject');assert.equal(first.name,'My app');assert(!first.url);
+  assert(create().disabled && $('projectName').disabled);assert.match(create().textContent,/Creating/);
+  emit('createProject',{id:'wrong',cwd:projects+'/wrong'});assert(create().disabled);
+  const cwd=projects+'/My app';emit('createProject',{id:first.id,cwd});
+  assert.equal(sent.at(-1).type,'open');assert.equal(sent.at(-1).cwd,cwd);
+  assert.deepEqual(JSON.parse(local.get('projects')),[cwd]);emit('ready');window.goBack();
+  $('newProject').click();$('projectName').value='Demo';$('projectName').oninput();
+  $('projectURL').value='https://github.com.other/owner/repo';$('projectURL').oninput();create().click();
+  assert(!$('content').querySelector('.error').hidden);assert.equal(sent.at(-1).type,'open');
+  const url='https://github.com/example/demo.git';$('projectURL').value=url;$('projectURL').oninput();create().click();
+  const clone=sent.at(-1);assert.equal(clone.url,url);assert.match(create().textContent,/Cloning/);
+  emit('error',{command:'createProject',id:clone.id,error:'Repo is not public'});
+  assert.match($('content').textContent,/Repo is not public/);assert(!create().disabled);
+  assert.equal($('projectName').value,'Demo');assert.equal($('projectURL').value,url);
+  create().click();const retry=sent.at(-1);assert.notEqual(retry.id,clone.id);
+  emit('error',{command:'createProject',id:clone.id,error:'stale'});assert(create().disabled);
+  emit('createProject',{id:retry.id,cwd:projects+'/Demo'});
+  assert.equal(sent.at(-1).cwd,projects+'/Demo');assert.deepEqual(JSON.parse(local.get('projects')),[cwd,projects+'/Demo']);
+});
+
+test('standalone ZIP import uses the native picker and export needs confirmation',()=>{
+  const {$,sent,connect,emit,native}=standalone();connect();$('newProject').click();
+  assert($('importZip').disabled);
+  $('projectName').value='From ZIP';$('projectName').oninput();$('importZip').click();
+  assert.equal(native.import.name,'From ZIP');assert($('importZip').disabled);
+  const cwd=projects+'/From ZIP';emit('createProject',{id:native.import.id,cwd});
+  assert.equal(sent.at(-1).cwd,cwd);emit('ready');$('more').click();$('exportZip').click();
+  assert.equal(native.export,undefined);assert.match($('content').textContent,/secrets/);
+  $('content').querySelector('.primary').click();assert.equal(native.export,cwd);
+});
+
+test('a dismissed clone pins on completion without interrupting another thread',()=>{
+  const {$,sent,connect,emit,native,local}=standalone('openai');connect();
+  $('newProject').click();$('projectName').value='Clone';$('projectURL').value='https://github.com/example/demo';
+  $('projectURL').oninput();$('content').querySelector('.primary').click();const clone=sent.at(-1);
+  $('close').click();$('disconnect').click();$('content').querySelector('.row').click();assert.equal(native.dialogs,0);
+  $('close').click();$('browse').click();emit('folders',{cwd:projects+'/existing',parent:projects,names:[]});
+  $('content').querySelector('.path-open').click();emit('ready');
+  $('draft').value='Continue here';$('draft').oninput();$('send').click();const prompt=sent.at(-1);
+  emit('createProject',{id:clone.id,cwd:projects+'/Clone'});
+  assert.equal(sent.at(-1),prompt);assert.equal($('status').textContent,'Running');
+  assert.deepEqual(JSON.parse(local.get('projects')),[projects+'/Clone']);
+});
+
+test('first quick draft can create a project, waits for a key and survives native restart and removal',()=>{
+  const {$,sent,connect,emit,native}=standalone();connect();
+  $('quickDraft').value='Build a calculator';$('quickDraft').oninput();$('quickNext').click();
+  assert.match($('content').textContent,/New Project.*Open another folder/);
+  $('content').querySelector('.row').click();$('projectName').value='Calc';$('projectName').oninput();
+  $('content').querySelector('.primary').click();emit('createProject',{id:sent.at(-1).id,cwd:projects+'/Calc'});
+  const thread=sent.at(-1);emit('ready');assert.equal($('quickDraft').value,'');assert.equal($('draft').value,'Build a calculator');
+  assert(!$('chatProvider').hidden && $('send').disabled && $('newSubagent').disabled);
+  $('draft').onkeydown({key:'Enter',ctrlKey:true,preventDefault(){}});
+  assert.equal(sent.at(-1),thread);
+  $('attach').click();emit('attachment',{epoch:thread.epoch,data:'YQ=='});assert($('send').disabled);
+  $('chatProvider').click();assert.equal(native.dialogs,1);
+  native.provider='openai';emit('offline',{error:''});assert($('connect').disabled);
+  connect();assert.equal(sent.at(-1).session,thread.session);emit('ready');
+  assert.equal($('attachments').querySelector('img').src,'data:image/jpeg;base64,YQ==');
+  assert($('chatProvider').hidden && !$('send').disabled);assert.equal($('draft').value,'Build a calculator');
+  $('menu').click();$('workspaceSettings').click();assert.match($('content').textContent,/openai.*remove API key/);
+  $('content').querySelector('.row').click();assert.equal(native.dialogs,2);
+  native.provider='';emit('offline');connect();emit('ready');
+  assert.equal(sent.at(-1).session,thread.session);assert($('send').disabled && !$('chatProvider').hidden);
+  assert(!sent.some(e=>['prompt','steer','subagent','disconnect'].includes(e.type)));
+  assert.equal(sent.filter(e=>e.type==='connect').length,1);
+});
+
+test('provider changes wait for all active tasks including background approvals',()=>{
+  const {$,sent,connect,emit,native}=standalone('openai');
+  connect({live:{cwd:projects+'/demo',session:'active'},runs:{other:true}});emit('ready');
+  $('draft').value='test';$('draft').oninput();$('send').click();assert.equal(sent.at(-1).type,'prompt');
+  $('menu').click();$('workspaceSettings').click();const manage=$('content').querySelector('.row');
+  manage.click();assert.equal(native.dialogs,0);assert.match($('toast').textContent,/tasks/);
+  emit('idle');manage.click();assert.equal(native.dialogs,0);
+  emit('idle',{session:'other'});manage.click();assert.equal(native.dialogs,1);
+  assert.equal(sent.at(-1).type,'prompt');
 });
 
 test('appearance follows the system unless overridden and persists across screens',()=>{

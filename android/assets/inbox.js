@@ -31,10 +31,73 @@ function showAgents(filter,search=false) {
 function workspacePaths() {
   return [...new Set([...pinned,...recent.map(t=>t.cwd)])];
 }
-function pinProject(cwd,add) {
+function setPinned(cwd,add) {
   if(add) pinned.add(cwd);else pinned.delete(cwd);
   store('projects',JSON.stringify([...pinned]));
-  projects();
+}
+function pinProject(cwd,add) {
+  setPinned(cwd,add);projects();
+}
+// A clone may outlive its sheet. Keep a single request and don't take over
+// a different thread (or move a quick draft) if the user left the form.
+let creating;
+function newProject(quick=false,values=creating,error='') {
+  modal('newProject','New Project');
+  const name=el('input'),url=el('input');
+  name.id='projectName';name.maxLength=80;name.placeholder='My project';name.enterKeyHint='next';
+  url.id='projectURL';url.type='url';url.placeholder='https://github.com/owner/repo';url.enterKeyHint='go';
+  name.value=values?.name || '';url.value=values?.url || '';
+  const message=el('p','error',error);message.setAttribute('role','alert');message.hidden=!error;
+  const submit=button('',()=>{
+    if(creating || !name.value.trim()) return;
+    const fields={name:name.value.trim(),url:url.value.trim()};
+    if(fields.url && !/^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/?$/i.test(fields.url)) {
+      message.textContent='Enter a public GitHub URL like https://github.com/owner/repo.';message.hidden=false;return;
+    }
+    creating={...fields,quick,id:rpc('createProject',fields)};
+    message.hidden=true;update();
+  },'primary');
+  const archive=button('Import a ZIP instead',()=>{
+    if(creating || !name.value.trim()) return;
+    if(runs.size) return toast('Wait for active tasks to finish before importing.');
+    creating={name:name.value.trim(),url:'',quick,id:String(++seq),archive:true};
+    message.hidden=true;update();Device.importZip(creating.id,creating.name);
+  });
+  archive.id='importZip';
+  function update() {
+    const clone=!!url.value.trim();
+    archive.disabled=!!creating || !name.value.trim();archive.hidden=clone;
+    archive.textContent=creating?.archive?'Importing ZIP…':'Import a ZIP instead';
+    submit.hidden=!!creating?.archive;
+    name.disabled=url.disabled=!!creating;
+    submit.disabled=!!creating || !name.value.trim();
+    submit.textContent=creating?(clone?'Cloning repository…':'Creating project…'):(clone?'Clone repository':'Create project');
+  }
+  function field(title,input) {
+    const label=el('label','caption',title);label.setAttribute('for',input.id);
+    input.autocapitalize='off';input.spellcheck=false;input.autocomplete='off';
+    input.oninput=()=>{message.hidden=true;update();};
+    input.onkeydown=e=>{
+      if(e.key==='Enter' && !e.isComposing) {e.preventDefault();if(input===name) url.focus();else submit.click();}
+    };
+    panel.append(label,input);
+  }
+  field('Project name',name);field('Public GitHub URL (optional)',url);
+  submit.setAttribute('aria-live','polite');update();
+  panel.append(el('p','project-note',storageNote),message,submit,archive,
+    el('p','project-note','ZIP imports start a fresh Git history. Up to 128 MiB unpacked and 10,000 entries.'));
+}
+function projectResult(e) {
+  if(!creating || e.id!==creating.id) return;
+  const request=creating;creating=null;
+  const error=e.error || (!inProjects(e.cwd) || e.cwd===home?'Could not create this project.':'');
+  if(error) {
+    if(sheet==='newProject') newProject(request.quick,request,error);else toast(error);
+    return;
+  }
+  setPinned(e.cwd,true);refreshFolders();
+  if(sheet!=='newProject') return toast('Project added: '+base(e.cwd));
+  if(request.quick) startQuick(e.cwd);else open({cwd:e.cwd,session:uuid()});
 }
 function folderRow(cwd,choose=showWorkspace) {
   const name=base(cwd),count=recent.filter(t=>t.cwd===cwd).length;
@@ -130,6 +193,7 @@ function showLineage() {
   const list=el('div');panel.append(list);historyRows(list,familyTree,{tree:true});
 }
 function newSubagent() {
+  if(needsKey()) return manageProvider();
   modal('subagent','New subagent');
   const task=el('textarea');task.id='subtask';task.maxLength=16000;
   task.placeholder='What should the subagent do?';task.setAttribute('aria-label','Subagent task');
@@ -163,10 +227,11 @@ function startQuick(cwd) {
 function chooseWorkspace() {
   $('quickDraft').blur();
   const paths=workspacePaths();
-  if(!paths.length) return browse('~','quick');
+  if(!embedded && !paths.length) return browse('~','quick');
   modal('chooseWorkspace','New thread in…');
+  if(embedded) panel.append(row('plus','New Project','',()=>newProject(true)));
   panel.append(row('addFolder','Open another folder','',()=>browse('~','quick')));
-  filterList(panel,paths.map(cwd=>({text:pathLabel(cwd).toLowerCase(),value:cwd})),
+  if(paths.length) filterList(panel,paths.map(cwd=>({text:pathLabel(cwd).toLowerCase(),value:cwd})),
     'Search folders',cwd=>folderRow(cwd,startQuick));
 }
 function inboxDictation(e) {
@@ -187,7 +252,8 @@ function setupInbox() {
   $('newSubagent').onclick=newSubagent;
   for(const [id,filter] of Object.entries(inboxFilters)) $(id).onclick=()=>showAgents(filter);
   $('inboxSearch').onclick=()=>showAgents(inboxFilters.allAgents,true);
-  $('addProject').onclick=$('newProject').onclick=()=>browse('~','project');
+  $('addProject').onclick=()=>browse('~','project');
+  $('newProject').onclick=embedded?()=>newProject():$('addProject').onclick;
   const quick=$('quickDraft');
   quick.value=localStorage.getItem('inboxDraft') || '';
   quick.oninput=updateQuickDraft;updateQuickDraft();

@@ -1,10 +1,20 @@
 # Sonic
 
-Android client for Pi Durable in Termux. The APK contains a Java activity, an offline WebView UI and a Node bridge that loads the agent runtime locally. It uses your existing Pi login and provider configuration; no web server or desktop computer is required.
+Android coding assistant powered by Pi Durable. The Java activity, offline WebView interface and coding tools run locally. Model requests, including relevant code and attachments, go to your chosen AI provider.
 
-See the [architecture map](architecture.html) for components, data flow and trust boundaries.
+## Install — sonic-alpha (standalone preview)
 
-## Install
+1. On an ARM64 Android phone, open **`sonic-alpha.apk`** from a trusted build and approve the Android installer. No Termux installation, terminal commands, or external command permission. First launch prepares the bundled tools locally.
+2. Tap **Add API key**. Pick a provider, open its key page if needed, and paste an API key. API usage can be billed separately from chat subscriptions. You can browse and create projects without a key. Change or forget it under **Settings**.
+3. Tap **New Project**, give it a name and create it, clone a public HTTPS GitHub repository, or import a ZIP. Enter a task and review any requested shell commands. Allow notifications if desired.
+
+**Back up work before uninstalling.** Projects and history are private to this installation, separate from the Termux edition. Choose **⋯ → Export project ZIP** in a thread to save the current folder with Android’s file picker. ZIP transfers are source snapshots (128 MiB unpacked, 10,000 entries), not full backups: no `.git` or `node_modules`; export skips symbolic links and can include hidden secrets such as `.env`. Imports start a new Git repository. GitHub clones are shallow and do not support private credentials.
+
+**Trust boundary:** Pi edits files without approval. Shell commands require review and run as Sonic, not in a per-project sandbox. A command can access other Sonic projects and modify runtime data. Only use trusted code. One provider key is encrypted with Android Keystore and passed to the local Node process over stdin, not stored in WebView, shell environment, argv or Pi's `auth.json`. This does not isolate it from malicious code running with Sonic's privileges. Authentication uses API keys, not subscription OAuth. The standalone edition supports bundled tools, not the full Termux package ecosystem; downloaded native executables and some npm scripts will not run under Android restrictions.
+
+## Optional Termux edition
+
+Use **`Sonic.apk`** instead to work inside an existing Termux environment with Pi login and provider configuration. See the [Termux architecture map](architecture.html).
 
 ### Prepare Termux
 
@@ -44,7 +54,7 @@ Sonic follows the Android theme by default. Select **System**, **Light** or **Da
 
 Press Back in a thread or choose **Workspaces → Inbox**. Tap **All Agents** to see recent threads, **Working** for running tasks, or **In Review** for commands waiting for approval. **Needs Attention** collects failures and replies finished in other threads until you open them.
 
-**Workspaces** groups recent threads by folder. Use **New Project** to pin an existing Termux folder to **Projects**. Unpinning only removes the shortcut. Tap the search icon to find a folder or thread, or the folder-plus icon to open another folder.
+**Workspaces** groups recent threads by folder. Use **New Project** to create a private workspace in standalone mode or pin an existing Termux folder in the Termux edition. Unpinning only removes the shortcut. Tap the search icon to find a folder or thread, or the folder-plus icon to open another folder.
 
 Type or dictate in the bottom bar, then choose a workspace. Sonic opens a new thread with the draft for review; nothing is sent automatically.
 
@@ -74,7 +84,7 @@ Tap the branch bar below the chat header to see **Thread lineage** and jump betw
 
 Pi Durable stores each thread in a separate SQLite database under `~/.pi/pocket/<workspace hash>/`. Existing Pi JSONL sessions are imported when first opened without replaying their user prompts as new requests.
 
-Sonic remembers recent threads, the active workspace and drafts on the device. Reopening reconnects to the last thread and restores its full stored message history. History is read in pages, and missed live updates are backfilled automatically. A foreground service holds the link until the last task finishes, including when the activity closes. Reopening during a run reattaches to the live bridge and restores running and pending approval indicators. Android can still stop Sonic or Termux; a stopped process cannot continue executing. Task-wide command grants do not survive a runtime restart. If a prompt was not saved, the app tries to recover it as a draft rather than sending it as a new task. **Disconnect Termux** stops execution across all threads and disables automatic reconnection until you connect again.
+Sonic remembers recent threads, the active workspace and drafts on the device. Reopening reconnects to the last thread and restores its full stored message history. History is read in pages, and missed live updates are backfilled automatically. A foreground service holds the link until the last task finishes, including when the activity closes. Reopening during a run reattaches to the live bridge and restores running and pending approval indicators. Android can still stop Sonic or Termux; a stopped process cannot continue executing. Task-wide command grants do not survive a runtime restart. If a prompt was not saved, the app tries to recover it as a draft rather than sending it as a new task. In the Termux edition, **Disconnect Termux** stops execution across all threads and disables automatic reconnection until you connect again.
 
 ## Build in Termux
 
@@ -85,13 +95,19 @@ Prerequisites:
 - Termux `aapt` and `zipalign` under `build/tools/bin/`.
 - `d8` and `apksigner` on `PATH`, or their JARs under `build/tools/share/java/` or `$PREFIX/share/java/`.
 
-Override `ANDROID_JAR` and `TOOLS` with absolute paths if needed. From the repository root, run:
+Override `ANDROID_JAR` and `TOOLS` with absolute paths if needed. For standalone, use a trusted **ARM64 Termux build host** with a consistent, up-to-date set of packages. These are developer steps only; end users do not need Termux.
 
 ```sh
-bash build.sh
+pkg install nodejs npm git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates
+npm ci --prefix tools/runtime --ignore-scripts
+bash build.sh standalone       # sonic-alpha.apk (dev.pipocket.alpha)
+bash tools/runtime/smoke.sh    # offline checks using files from the signed APK
+node tools/runtime/serve.cjs   # optional: serve only the APK on localhost; Ctrl+C stops it
 ```
 
-The script produces and verifies `Sonic.apk`. Keep `build/pocket.jks` to sign compatible local updates. This debug signing key is not for distribution. Normal builds use bundled Markdown and Mermaid assets; see [vendor maintenance](android/assets/vendor/README.md) to refresh them.
+`tools/runtime/package.cjs` stages the build host's installed native tools and transitive shared libraries, CA certificates, npm and pinned Pi modules. Android installs ARM64 binaries in `nativeLibraryDir`. First launch unpacks JS and data into a versioned code cache and links the native tools and library names there. `EmbeddedRuntime` supplies isolated paths, Git helpers and certificate settings, and starts the existing authenticated bridge. No native downloads or lowered target SDK. The smoke test runs this installer under the host JDK, not the Android package manager or Activity.
+
+Run `bash build.sh termux` (or `bash build.sh`) for `Sonic.apk` (`dev.pipocket.app`). Keep `build/pocket.jks` for compatible local updates. **These are local test builds.** Before publishing, replace debug signing, audit the packages and notices, and provide corresponding source and build recipes for redistributed copyleft binaries as required. See `build/standalone-packages.txt` and the APK's `assets/runtime.zip` (`notices/`, `packages.txt` and `pi-lock.json`). Normal builds use bundled Markdown and Mermaid assets; see [vendor maintenance](android/assets/vendor/README.md) to refresh them.
 
 ## Tests
 
@@ -107,4 +123,4 @@ node --test tests/*.test.cjs
 
 UI and Markdown tests use a test-only DOM library and simulated device events. Bridge tests load the runtime from `build/durable` (or `SONIC_RUNTIME`), use isolated temporary homes, and communicate with a loopback test provider rather than a live model provider. Run them in Termux with `TMPDIR` set and Node’s SQLite support available.
 
-In the installed APK, manually check notification permission, background/recents reattachment, native dialogs, drag gestures, the software keyboard and system bar spacing.
+For standalone, test first launch on an ARM64 phone without Termux, create and reopen a workspace, round-trip a ZIP, clone a small public repo, add a test provider key, run an approved command and forget the key. Confirm that upgrading preserves projects and threads. In either APK, manually check notification permission, background/recents reattachment, native dialogs, drag gestures, the software keyboard and system bar spacing.

@@ -2,15 +2,35 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p build
-cd build
-TOOLS=${TOOLS:-$PWD/tools}
-ANDROID_JAR=${ANDROID_JAR:-$PWD/android.jar}
-APP=../android
-OUT=../Sonic.apk
-rm -rf classes && mkdir classes
+ROOT=$PWD
+TOOLS=${TOOLS:-$ROOT/build/tools}
+ANDROID_JAR=${ANDROID_JAR:-$ROOT/build/android.jar}
+APP=$ROOT/android
+OUT=$ROOT/Sonic.apk
+VERSION=0.5.0
+MANIFEST=$APP/AndroidManifest.xml
+ASSETS=()
+NATIVE=()
+STAGE=$(mktemp -d "$ROOT/build/apk.XXXXXX")
+trap 'rm -rf -- "$STAGE"' EXIT
+cd "$STAGE"
+mkdir classes
+case ${1:-termux} in
+  standalone)
+    OUT=$ROOT/sonic-alpha.apk
+    VERSION=0.5.0-alpha
+    MANIFEST=$APP/standalone/AndroidManifest.xml
+    node "$ROOT/tools/runtime/package.cjs"
+    cp runtime/packages.txt "$ROOT/build/standalone-packages.txt"
+    ASSETS=(-A bundle)
+    NATIVE=(lib/arm64-v8a/*.so)
+    ;;
+  termux) ;;
+  *) echo 'Usage: bash build.sh [termux|standalone]' >&2; exit 2;;
+esac
 for script in "$APP"/assets/*.js "$APP"/assets/vendor/*.js; do node --check "$script"; done
 node --check "$APP/assets/bridge.cjs"
-"$TOOLS/bin/aapt" package -f -M "$APP/AndroidManifest.xml" -S "$APP/res" -A "$APP/assets" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 4 --version-name 0.4.0 -J classes -m -F unsigned.apk
+"$TOOLS/bin/aapt" package -f -M "$MANIFEST" --custom-package dev.pipocket.app -S "$APP/res" -A "$APP/assets" "${ASSETS[@]}" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 5 --version-name "$VERSION" -J classes -m -F unsigned.apk
 javac --release 17 -cp "$ANDROID_JAR" -d classes classes/dev/pipocket/app/R.java "$APP"/src/*.java
 D8_JAR="${TOOLS}/share/java/d8.jar"
 if [ ! -f "$D8_JAR" ] && [ -f "${PREFIX:-}/share/java/d8.jar" ]; then
@@ -24,10 +44,11 @@ else
   echo "Install d8 (Termux: pkg install d8) or place d8.jar at $TOOLS/share/java/d8.jar" >&2
   exit 1
 fi
-"$TOOLS/bin/aapt" add unsigned.apk classes.dex
+"$TOOLS/bin/aapt" add unsigned.apk classes.dex "${NATIVE[@]}"
 "$TOOLS/bin/zipalign" -f 4 unsigned.apk aligned.apk
-if [ ! -e pocket.jks ]; then
-  keytool -genkeypair -keystore pocket.jks -alias pocket -keyalg RSA -keysize 3072 -validity 9000 -storepass android -keypass android -dname 'CN=Sonic Local Debug'
+KEYSTORE=$ROOT/build/pocket.jks
+if [ ! -e "$KEYSTORE" ]; then
+  keytool -genkeypair -keystore "$KEYSTORE" -alias pocket -keyalg RSA -keysize 3072 -validity 9000 -storepass android -keypass android -dname 'CN=Sonic Local Debug'
 fi
 APKSIGNER_JAR="${TOOLS}/share/java/apksigner.jar"
 if [ ! -f "$APKSIGNER_JAR" ] && [ -f "${PREFIX:-}/share/java/apksigner.jar" ]; then
@@ -40,6 +61,8 @@ sign_apk() {
     java -jar "$APKSIGNER_JAR" "$@"
   fi
 }
-sign_apk sign --ks pocket.jks --ks-pass pass:android --out "$OUT" aligned.apk
-sign_apk verify --verbose "$OUT"
+sign_apk sign --ks "$KEYSTORE" --ks-pass pass:android --out signed.apk aligned.apk
+sign_apk verify --verbose signed.apk
+mv signed.apk "$OUT"
+if [ -f signed.apk.idsig ]; then mv signed.apk.idsig "$OUT.idsig"; fi
 ls -lh "$OUT"

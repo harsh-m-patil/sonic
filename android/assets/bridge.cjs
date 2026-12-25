@@ -1,11 +1,13 @@
 'use strict';
-// Executed by Termux as node -e <bridge.cjs + durable.cjs>. Secrets arrive on stdin.
+// Executed as node -e <bridge.cjs + durable.cjs>. Secrets arrive on stdin.
 const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
-const {execFile} = require('node:child_process');
+const {execFile,spawn} = require('node:child_process');
 const {createHash,randomUUID} = require('node:crypto');
+const embedded = process.env.SONIC_EMBEDDED==='1';
 const home = process.env.HOME;
+const projects = embedded ? path.join(fs.realpathSync(home),'Projects') : home;
 const bin = path.join(process.env.PREFIX,'bin');
 const run = require('node:util').promisify(execFile);
 
@@ -21,8 +23,8 @@ async function* lines(stream) {
   }
 }
 function folder(input) {
-  const expanded = input === '~' ? home : input.startsWith('~/') ? path.join(home, input.slice(2)) : input;
-  const cwd = fs.realpathSync(path.resolve(home, expanded));
+  const expanded = input === '~' ? projects : input.startsWith('~/') ? path.join(projects, input.slice(2)) : input;
+  const cwd = embedded ? inside(projects,expanded) : fs.realpathSync(path.resolve(home, expanded));
   if (!fs.statSync(cwd).isDirectory()) throw Error('Not a directory');
   return cwd;
 }
@@ -31,10 +33,51 @@ function browse(input) {
   const names = fs.readdirSync(cwd, {withFileTypes:true}).filter(d => {
     if (d.name.startsWith('.')) return false;
     if (d.isDirectory()) return true;
-    try { return d.isSymbolicLink() && fs.statSync(path.join(cwd,d.name)).isDirectory(); }
+    try { return d.isSymbolicLink() && !!folder(path.join(cwd,d.name)); }
     catch { return false; }
   }).map(d => d.name).sort((a,b) => a.localeCompare(b));
-  return {cwd, home, parent:path.dirname(cwd), names:names.slice(0,500), more:names.length>500};
+  return {cwd,home:projects,parent:embedded && cwd===projects?cwd:path.dirname(cwd),names:names.slice(0,500),more:names.length>500};
+}
+
+// Don't let local Git config rewrite the URL, supply credentials, run hooks or
+// install filters. Keep only the native runtime and certificate search paths.
+function setupGit(cwd,url) {
+  const env={HOME:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_CEILING_DIRECTORIES:projects,
+    GIT_TERMINAL_PROMPT:'0',GIT_ALLOW_PROTOCOL:'https'};
+  for(const name of ['PATH','PREFIX','TMPDIR','LD_LIBRARY_PATH','LD_PRELOAD','GIT_EXEC_PATH','GIT_SSL_CAINFO','SSL_CERT_FILE','SSL_CERT_DIR'])
+    if(process.env[name]) env[name]=process.env[name];
+  const args=url ? ['-c','credential.helper=','-c','http.followRedirects=false','clone','--template=','--depth=1','--single-branch','--no-tags','--',url,'.'] :
+    ['init','--template=','.'];
+  return new Promise((resolve,reject)=>{
+    const child=spawn(path.join(bin,'git'),args,{cwd,env,stdio:'ignore',detached:true});
+    const timer=setTimeout(()=>{
+      // Stop the HTTPS helper too, not just its parent.
+      try {process.kill(-child.pid,'SIGKILL');} catch {}
+      reject(Error('Git timed out.'));
+    },60000);
+    child.once('error',()=>{clearTimeout(timer);reject(Error('Could not start Git.'));});
+    child.once('exit',code=>{
+      clearTimeout(timer);
+      if(code===0) resolve();
+      else reject(Error(url?'Clone failed. Check your connection and that the GitHub repository is public.':'Could not initialize Git.'));
+    });
+  });
+}
+async function createProject({name,url}) {
+  if(typeof name!=='string' || !/^[\p{L}\p{N}_][\p{L}\p{M}\p{N} _.-]{0,79}$/u.test(name) || /[ .]$/.test(name))
+    throw Error('Use a project name of 1–80 letters, numbers, spaces, dots, underscores or hyphens.');
+  if(url!=null && url!=='' && (typeof url!=='string' || !/^https:\/\/github\.com\/[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,104}\/?$/i.test(url) || /\/\.{1,2}\/?$/.test(url)))
+    throw Error('Use a public HTTPS GitHub URL: https://github.com/owner/repository');
+  const cwd=path.join(folder('~'),name);
+  // Reserve the destination atomically, including against dangling symlinks.
+  try { fs.mkdirSync(cwd,{mode:0o700}); }
+  catch(err) { if(err.code==='EEXIST') throw Error('A project with this name already exists.');throw err; }
+  try {await setupGit(cwd,url);}
+  catch(err) {
+    try {fs.rmdirSync(cwd);} catch {} // Only undo an empty reservation.
+    throw err;
+  }
+  return {cwd};
 }
 
 const formats={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp',
@@ -168,12 +211,27 @@ function message(m,history=false) {
 }
 const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
 const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level']);
+function decodeLogin(encoded) {
+  try {
+    const data=JSON.parse(Buffer.from(encoded,'base64').toString('utf8'));
+    if(data && typeof data==='object' && !Array.isArray(data) && !Object.keys(data).length) return {};
+    const {provider,key}=data;
+    if(typeof provider==='string' && /^[a-z0-9-]+$/.test(provider) && typeof key==='string' && key.trim() && !/[\r\n\0]/.test(key))
+      return {provider,key};
+  } catch {} // JSON parse errors may include the secret.
+  throw Error('Invalid Sonic login.');
+}
 async function main() {
   const timeout=setTimeout(()=>process.exit(1),15000);
   const {value:pair}=await lines(process.stdin).next();
-  const [hello,reply]=pair.trim().split(' ');
+  const [hello,reply,encoded]=pair.trim().split(' ');
   if(![hello,reply].every(x=>/^[0-9a-f]{64}$/.test(x))) throw Error('Bad handshake');
-  const socket=net.createConnection({host:'127.0.0.1',port:Number(process.argv[1])});
+  const login=embedded ? decodeLogin(encoded) : undefined;
+  if(embedded) {
+    fs.mkdirSync(projects,{recursive:true,mode:0o700});
+    folder('~'); // Reject a substituted Projects symlink before advertising it.
+  }
+  const socket=net.createConnection({host:'127.0.0.1',port:Number(process.argv.at(-1))});
   socket.setNoDelay(true);
   const input=lines(socket);
   socket.write(hello+'\n');
@@ -216,7 +274,7 @@ async function main() {
         if(event.kind==='closed') release(thread);
         else if(event.kind==='idle') retire(thread);
       };
-      thread.opening=openDurable(dir,thread,emit,launch,seed).then(runtime=>Object.assign(thread,runtime));
+      thread.opening=openDurable(dir,thread,emit,launch,seed,login).then(runtime=>Object.assign(thread,runtime));
     }
     thread.holds++;
     try {await thread.opening;}
@@ -244,7 +302,7 @@ async function main() {
       child.holds--;retire(child);
     }
   }
-  send({kind:'connected',home});
+  send({kind:'connected',home:projects});
   try {
     for await(const raw of input) {
       const req=JSON.parse(raw);
@@ -253,6 +311,7 @@ async function main() {
       const respond=data=>send({kind:type,id,epoch,session,...data});
       try {
         if(type==='browse') send({kind:'folders',id,...browse(req.path)});
+        else if(embedded && type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);

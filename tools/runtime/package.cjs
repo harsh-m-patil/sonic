@@ -1,0 +1,92 @@
+'use strict';
+// Run on the ARM64 Termux build host only. Android installs the ELF files
+// in nativeLibraryDir. The data archive contains no executable binaries.
+const fs = require('node:fs');
+const path = require('node:path');
+const {execFileSync:exec} = require('node:child_process');
+const {createHash} = require('node:crypto');
+const prefix=process.env.PREFIX;
+if(process.platform!=='android' || process.arch!=='arm64' || !prefix) throw Error('Build in ARM64 Termux.');
+const root=process.cwd(), data=path.join(root,'runtime'), lib=path.join(root,'lib/arm64-v8a');
+const asset=path.join(root,'bundle/runtime.zip');
+const modules=fs.existsSync(path.join(__dirname,'node_modules')) ? path.join(__dirname,'node_modules') : path.resolve('../durable/node_modules');
+const lock=require('./package-lock.json');
+const installed=require(path.join(modules,'.package-lock.json')).packages;
+for(const [id,pkg] of Object.entries(lock.packages)) {
+  if(id && !pkg.optional && installed[id]?.integrity!==pkg.integrity)
+    throw Error('Missing or changed '+id+'. Run npm ci --prefix tools/runtime --ignore-scripts');
+}
+for(const id of Object.keys(installed)) if(!lock.packages[id] || lock.packages[id].integrity!==installed[id].integrity)
+  throw Error('Unexpected dependency '+id);
+const mkdir=dir=>fs.mkdirSync(dir,{recursive:true});
+const copy=(src,dest)=>{mkdir(path.dirname(dest));fs.copyFileSync(src,dest);};
+mkdir(lib);mkdir(path.dirname(asset));
+const native=new Map(),links=new Map();
+function include(file,alias) {
+  file=fs.realpathSync(file);
+  if(!file.startsWith(prefix+'/')) throw Error('Unexpected native source '+file);
+  if(!native.has(file)) {
+    const name=`libsonic_${native.size}.so`;
+    copy(file,path.join(lib,name));native.set(file,name);
+  }
+  links.set(alias,native.get(file));
+}
+const commands=['node','git','bash','rg','fd','grep','sed','find','diff','coreutils','curl','gawk'];
+for(const command of [...commands,'git-remote-http']) {
+  const file=path.join(prefix,command==='git-remote-http'?'libexec/git-core':'bin',command);
+  include(file,'bin/'+command);
+  // Bionic reports the transitive closure; keep platform libraries on Android.
+  const listing=exec('/system/bin/linker64',['--list',file],{encoding:'utf8',env:{}});
+  for(const [,dependency] of listing.matchAll(/=> (\/\S+) /g)) {
+    if(dependency.startsWith(prefix+'/lib/')) include(dependency,'lib/'+path.basename(dependency));
+    else if(!/^\/(apex|system)\//.test(dependency)) throw Error('Unknown native dependency '+dependency);
+  }
+}
+// Include the unversioned and SONAME links too (e.g. libsqlite3.so has no SONAME).
+for(const name of fs.readdirSync(prefix+'/lib')) {
+  const file=prefix+'/lib/'+name;
+  if(!/^lib[\w+.\-]+\.so[\d.]*$/.test(name) || !fs.existsSync(file)) continue;
+  const target=native.get(fs.realpathSync(file));
+  if(target) links.set('lib/'+name,target);
+}
+for(const [alias,command] of Object.entries({sh:'bash',awk:'gawk','git-remote-https':'git-remote-http','git-upload-pack':'git','git-receive-pack':'git'}))
+  links.set('bin/'+alias,links.get('bin/'+command));
+for(const name of fs.readdirSync(prefix+'/bin')) {
+  if(/^[a-z0-9_-]+$/.test(name) && fs.existsSync(prefix+'/bin/'+name) && fs.realpathSync(prefix+'/bin/'+name)===prefix+'/bin/coreutils')
+    links.set('bin/'+name,links.get('bin/coreutils'));
+}
+const metadata=prefix+'/etc/tls/cert.pem';
+copy(metadata,data+'/cert.pem');
+const files=[...native.keys(),metadata,prefix+'/lib/node_modules/npm/package.json'];
+const owners=exec('dpkg-query',['-S',...files],{encoding:'utf8'}).trim().split('\n');
+const packages=[...new Set(owners.map(line=>line.split(':')[0]))].sort();
+const versions=exec('dpkg-query',['-W','-f=${Package} ${Version}\n',...packages],{encoding:'utf8'});
+for(const pkg of packages) {
+  const docs=prefix+'/share/doc/'+pkg;
+  if(!fs.existsSync(docs)) continue;
+  for(const file of fs.readdirSync(docs)) if(/^(copyright|licen[cs]e|copying|notice)/i.test(file) && fs.statSync(path.join(docs,file)).isFile())
+    copy(path.join(docs,file),`${data}/notices/${pkg}/${file}`);
+}
+fs.writeFileSync(data+'/packages.txt',versions+'\nTermux recipes: https://github.com/termux/termux-packages\n'+owners.map(s=>s.replace(prefix+'/','')).join('\n')+'\n');
+fs.writeFileSync(data+'/links.properties',[...links].map(([k,v])=>k+'='+v+'\n').join(''));
+fs.writeFileSync(data+'/bash-env',`npm() { node "$PREFIX/npm/bin/npm-cli.js" "$@"; }
+npx() { node "$PREFIX/npm/bin/npx-cli.js" "$@"; }
+`);
+function scripts(from,to,relative='') {
+  for(const entry of fs.readdirSync(from,{withFileTypes:true})) {
+    const file=entry.name,src=path.join(from,file),dest=path.join(to,file),id=relative+file;
+    if(file==='.bin' || file==='.package-lock.json' || /\.(?:map|[cm]?tsx?)$/.test(file)) continue;
+    if(id==='@earendil-works/pi-tui/native' || /^@earendil-works\/[^/]+\/(?:docs|examples|dist\/bundle)$/.test(id)) continue;
+    if(entry.isDirectory()) scripts(src,dest,id+'/');
+    else if(entry.isFile() && (!/\.(?:node|so|exe|dll)$/.test(file) ||
+      (id.startsWith('quickjs-wasi/extensions/') && fs.readFileSync(src).toString('ascii',0,4)==='\0asm'))) copy(src,dest);
+    else throw Error('Unexpected runtime entry: '+src);
+  }
+}
+scripts(modules,data+'/node_modules');
+scripts(prefix+'/lib/node_modules/npm',data+'/npm');
+copy(path.join(__dirname,'package-lock.json'),data+'/pi-lock.json');
+exec('jar',['--create','--no-manifest','--file',asset,'-C',data,'.']);
+const hash=createHash('sha256').update(fs.readFileSync(asset)).digest('hex');
+fs.writeFileSync(root+'/bundle/runtime.id',hash);
+console.log(`Bundled ${native.size} native files, ${links.size} links, Pi and npm. See build/standalone-packages.txt.`);

@@ -5,8 +5,10 @@ import android.content.*;
 import android.os.*;
 import org.json.*;
 import java.io.*;
+import java.lang.Process;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.concurrent.*;
@@ -19,6 +21,7 @@ public final class Pocket extends Application {
     private final ExecutorService writes=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile Link current;
+    volatile Path runtime;
     private MainActivity ui;
     private NotificationManager notifications;
     private String connected,thread;
@@ -29,6 +32,7 @@ public final class Pocket extends Application {
     private final HashMap<String,String> results=new HashMap<>();
     private final HashMap<String,JSONObject> newThreads=new HashMap<>();
     boolean running() {return !runs.isEmpty();}
+    boolean embedded() {return "dev.pipocket.alpha".equals(getPackageName());}
 
     @Override public void onCreate() {
         super.onCreate();
@@ -83,7 +87,7 @@ public final class Pocket extends Application {
                 ui.emit(event.toString());
             } catch(JSONException e){offline("Could not restore connection.");}
         } else if(current==null) {
-            current=new Link();new Thread(current,"Termux link").start();
+            current=new Link();new Thread(current,"Sonic link").start();
         }
     }
     void detach(MainActivity activity) {
@@ -142,7 +146,7 @@ public final class Pocket extends Application {
         writes.execute(()->{
             if(link!=current || link.writer==null) return;
             try {link.writer.write(line+"\n");link.writer.flush();}
-            catch(IOException e){link.fail("Connection lost. Reconnect to Termux.");}
+            catch(IOException e){link.fail(embedded()?"Sonic stopped. Try again to resume.":"Connection lost. Reconnect to Termux.");}
         });
     }
 
@@ -151,6 +155,7 @@ public final class Pocket extends Application {
         volatile ServerSocket listener;
         volatile Socket socket;
         volatile BufferedWriter writer;
+        volatile Process child;
         String secret() {
             byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
             StringBuilder out=new StringBuilder();
@@ -160,6 +165,11 @@ public final class Pocket extends Application {
         void close() {
             try {if(listener!=null) listener.close();} catch(IOException ignored){}
             try {if(socket!=null) socket.close();} catch(IOException ignored){}
+            Process local=child;
+            // Give the bridge time to close its SQLite writers on socket EOF.
+            if(local!=null && local.isAlive()) main.postDelayed(()->{
+                if(local.isAlive()) local.destroyForcibly();
+            },3000);
         }
         void fail(String msg) {main.post(()->{if(current==this) offline(msg);});}
         void launch(int port,String program,String keys) {
@@ -173,6 +183,28 @@ public final class Pocket extends Application {
                 .putExtra(COMMAND+"_COMMAND_LABEL",getString(R.string.app_name));
             try {if(startService(job)==null) fail("Termux command service not found.");}
             catch(RuntimeException e){fail("Could not start Termux: "+e.getMessage());}
+        }
+        void launchEmbedded(int port,String script,String proof) throws IOException {
+            try(InputStream version=getAssets().open("runtime.id");InputStream zip=getAssets().open("runtime.zip")) {
+                byte[] id=new byte[64];new DataInputStream(version).readFully(id);
+                runtime=EmbeddedRuntime.install(getCodeCacheDir(),new File(getApplicationInfo().nativeLibraryDir),
+                    new String(id,StandardCharsets.US_ASCII),zip);
+            }
+            if(current!=this) return;
+            String login=ProviderKeys.payload(Pocket.this);
+            File sink=new File("/dev/null");
+            child=EmbeddedRuntime.process(runtime,new File(getFilesDir(),"home"),new File(getCacheDir(),"tmp"),script,port)
+                .redirectOutput(sink).redirectError(sink).start();
+            if(current!=this) {child.destroyForcibly();return;}
+            try(OutputStream in=child.getOutputStream()) {
+                in.write((proof+" "+login+"\n").getBytes(StandardCharsets.US_ASCII));
+            }
+            new Thread(()->{
+                try {
+                    int status=child.waitFor();
+                    if(current==this) fail("The local runtime exited ("+status+"). Try again to resume.");
+                } catch(InterruptedException e) {Thread.currentThread().interrupt();}
+            },"Sonic runtime").start();
         }
         String program() throws IOException {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -191,7 +223,8 @@ public final class Pocket extends Application {
                 String hello=secret(),reply=secret(),script=program();
                 listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
                 int port=listener.getLocalPort();
-                main.post(()->launch(port,script,hello+" "+reply));
+                if(embedded()) launchEmbedded(port,script,hello+" "+reply);
+                else main.post(()->launch(port,script,hello+" "+reply));
                 long end=SystemClock.elapsedRealtime()+15000;
                 while(current==this) {
                     int left=(int)(end-SystemClock.elapsedRealtime());
@@ -211,10 +244,10 @@ public final class Pocket extends Application {
                         String record=line;
                         main.post(()->{if(current==this) receive(record);});
                     }
-                    fail("Termux disconnected. Reconnect to resume.");return;
+                    fail(embedded()?"Sonic stopped. Try again to resume.":"Termux disconnected. Reconnect to resume.");return;
                 }
-            } catch(SocketTimeoutException e){fail("No reply from Termux. Check the setup command, then reopen Termux and retry.");}
-            catch(IOException e){fail("Termux connection: "+e.getMessage());}
+            } catch(SocketTimeoutException e){fail(embedded()?"Sonic took too long to start. Try again.":"No reply from Termux. Check the setup command, then reopen Termux and retry.");}
+            catch(IOException | RuntimeException e){fail((embedded()?"Sonic runtime: ":"Termux connection: ")+e.getMessage());}
             finally {close();}
         }
     }

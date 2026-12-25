@@ -22,6 +22,7 @@ public final class MainActivity extends Activity {
     private SharedPreferences preferences;
     private Pocket pocket;
     private final ImageInput images=new ImageInput(this);
+    private final ProjectPicker archives=new ProjectPicker(this);
     private static final int DICTATE=10;
     private int dictationEpoch;
     private boolean imeVisible;
@@ -109,6 +110,7 @@ public final class MainActivity extends Activity {
     private void problem(String reason) {emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");}
     private void startLink() {
         if(web==null) return;
+        if(pocket.embedded()) {pocket.connect(this);return;}
         if(getPackageManager().getLaunchIntentForPackage("com.termux")==null) {
             problem("Install and open Termux from F-Droid or GitHub first.");return;
         }
@@ -126,6 +128,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request==ImageInput.PICK) images.result(result,data);
+        if(request==ProjectPicker.PICK) archives.result(result,data);
         if(request==DICTATE) {
             var words=result==RESULT_OK && data!=null ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
             String text=words==null || words.isEmpty() ? "" : words.get(0);
@@ -155,6 +158,24 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void pickImage(int epoch) {runOnUiThread(()->images.pick(epoch));}
         @JavascriptInterface public void paste(int epoch) {runOnUiThread(()->images.paste(epoch));}
+        @JavascriptInterface public boolean embedded() {return pocket.embedded();}
+        @JavascriptInterface public String provider() {return embedded()?ProviderKeys.provider(MainActivity.this):"";}
+        @JavascriptInterface public void importZip(String id,String name) {
+            if(embedded() && id!=null && name!=null) runOnUiThread(()->archives.pick(id,name));
+        }
+        @JavascriptInterface public void exportZip(String cwd) {
+            if(embedded() && cwd!=null) runOnUiThread(()->archives.pick(null,cwd));
+        }
+        @JavascriptInterface public void manageProvider() {
+            if(!embedded()) return;
+            runOnUiThread(()->{
+                if(web==null || pocket.running()) return;
+                ProviderKeys.manage(MainActivity.this,()->{
+                    if(web==null || pocket.running()) return;
+                    pocket.offline("");startLink();
+                });
+            });
+        }
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
         @JavascriptInterface public void disconnect() {runOnUiThread(()->pocket.offline(""));}
         @JavascriptInterface public void notifications() {

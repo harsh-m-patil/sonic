@@ -88,6 +88,12 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 #settings {margin:4px auto auto}
 #setup.reconnecting h1,#setup.reconnecting p,#setup.reconnecting .steps,#setup.reconnecting header,#setup.reconnecting #settings {display:none}
 #setup.reconnecting #connect {margin:0 auto auto;background:none;color:var(--dim);opacity:1}
+#setup.standalone .intro {text-align:center;margin-bottom:16px}
+#setup.standalone #connect:disabled {margin-bottom:auto;background:none;color:var(--accent);opacity:1}
+#setup.standalone #connect:disabled::before {content:'';width:8px;height:8px;background:currentColor;border-radius:50%}
+@media (prefers-reduced-motion:no-preference) {
+  #setup.standalone #connect:disabled::before {animation:pulse 900ms ease-in-out infinite alternate}
+}
 
 /* Inbox */
 #projects {display:flex;flex-direction:column}
@@ -95,8 +101,13 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 #projects header {margin-inline:-4px -10px;gap:4px}
 #projects header button,.group-title button {width:44px;padding:0;border-radius:50%}
 #projects header svg {width:24px;height:24px}
+#projects header .settings-link {width:auto;padding-inline:4px 12px;color:var(--dim);font-weight:500;border-radius:var(--pill)}
 #projects #disconnect svg {width:36px;height:36px;padding:6px;color:var(--bg);background:var(--ink);border-radius:50%}
 #projects h1 {font-size:1.4375rem;letter-spacing:-.035em;margin:18px 0 28px}
+#providerIntro {margin:-8px -4px 16px;padding:16px;border-radius:17px;background:var(--tint)}
+#providerIntro p,.project-note {margin:6px 0;font-size:.875rem}
+#chatProvider {margin:0 auto 4px;color:var(--accent)}
+#chatProvider svg {width:16px;height:16px}
 .inbox-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-inline:-4px;grid-auto-rows:1fr}
 .inbox-grid button {display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;min-height:clamp(108px,29vw,136px);text-align:left;border-radius:17px;background:var(--bg-elevated);border:1px solid var(--line);padding:12px;gap:4px;font-size:1rem;line-height:1.25;letter-spacing:-.025em;font-weight:450;overflow-wrap:normal}
 .inbox-grid svg {width:22px;height:22px;margin-bottom:6px}
@@ -336,6 +347,7 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #content .loading {padding:20px 0;text-align:center}
 #content .levels {flex-wrap:wrap;gap:4px}
 .levels button,.path-input button {background:var(--panel);min-width:44px}
+.path-input small {flex:none}
 .levels button.selected {background:var(--tint);color:var(--accent)}
 .appearance button {flex:1}
 .preview-link {font-size:.8125rem}
