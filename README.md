@@ -1,14 +1,29 @@
 # Sonic
 
-Android client for Pi Durable in Termux. The APK contains a Java activity, an offline WebView UI and a Node bridge that loads the agent runtime locally. It uses your existing Pi login and provider configuration; no web server or desktop computer is required.
+Android coding assistant powered by Pi Durable. The Java activity, offline WebView interface and coding tools run locally on your phone. Model requests, including relevant code and attachments, go to your chosen AI provider.
 
 See the [architecture map](architecture.html) for components, data flow and trust boundaries.
 
 ## Install
 
-### Prepare Termux
+1. On an **ARM64** Android phone (8.0+), open **`Sonic.apk`** from a trusted build and approve installation. First launch prepares the bundled tools locally. No Termux is required for the default **bundled** runtime.
+2. Tap **Sign in or add API key**. Choose an account under **Sign in**, or switch to the **API key** tab. API usage can be billed separately from chat subscriptions. You can browse and create projects without signing in.
+3. Tap **New Project**, name it, create it, clone a public HTTPS GitHub repository, or import a ZIP. Enter a task and review shell commands before they run. Allow notifications when prompted if you want background completion and approval alerts.
 
-Install Termux from GitHub or F-Droid. Sonic requires Android 8.0 (API 26) or later and Node 22.19+ with `node:sqlite` support. Run:
+### Provider sign-in
+
+Sonic uses the bundled Pi runtime's provider catalog and `ModelRuntime.login()` rather than a separate list of supported keys. Choose **Sign in with ChatGPT** for OpenAI or **ChatGPT via Codex** for Codex. Other account options include GitHub Copilot, Anthropic, Kimi, Meta, xAI, Radius and OpenRouter. Access depends on the provider and plan. Gemini API keys are supported; Google AI Ultra sign-in requires a separate OAuth client registered for Sonic and is not offered.
+
+- For browser login, complete sign-in on this phone and return to Sonic. The browser confirms the redirect only; look for the active provider in Sonic after token exchange and storage. If Pi cannot receive the redirect, expand **Having trouble?** and paste the redirect URL or code in the sign-in sheet, never in chat. Close other pending Pi or Codex browser logins first, as they can share a callback port.
+- If direct ChatGPT sign-in fails, **Try ChatGPT via Codex** offers Pi’s separate Codex login, including device codes. It uses Codex models and plan limits. For troubleshooting, report the error category and HTTP status only, not codes or redirect URLs.
+- For device login, open the provider page, enter the displayed code and return to Sonic. Only approve requests you started.
+- **Settings → Model provider** or **Model and reasoning → Switch or manage providers** lets you add providers, activate a saved connection or sign out locally. One connection per provider is saved. A successful login makes it active; changing it restarts the bridge and changes where future prompts and relevant history go. Finish active tasks first. Signing out does not cancel a subscription or revoke access on the provider's website.
+
+### Optional Termux runtime
+
+Open **Settings → Runtime → Termux** to use an existing Termux environment instead of bundled tools. Finish active tasks before switching.
+
+Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid or GitHub, then run:
 
 ```sh
 pkg install nodejs git
@@ -19,22 +34,11 @@ npm install --prefix ~/.pi/sonic --ignore-scripts --save-exact \
 pi
 ```
 
-Run `/login` in Pi before connecting. The global Pi command handles login; Sonic loads its separate runtime from `~/.pi/sonic/node_modules/`. Both runtime packages above are pinned to the tested version.
+Run `/login` in Pi before connecting in Sonic. Complete Sonic’s Termux setup steps, tap **Connect to Termux**, and grant **Run commands in Termux** when asked. Sonic then uses your Termux home, tools and Pi login. Switch back to **Bundled tools** in **Settings → Runtime** anytime.
 
-### Install and connect
+**Back up work before uninstalling.** Projects and history are private to this installation. Choose **⋯ → Export project ZIP** in a thread to save the current folder with Android’s file picker. ZIP transfers are source snapshots (128 MiB unpacked, 10,000 entries), not full backups: no `.git` or `node_modules`; export skips symbolic links and can include hidden secrets such as `.env`. Imports start a new Git repository. GitHub clones are shallow and do not support private credentials.
 
-From the repository root in Termux:
-
-```sh
-termux-open --view --content-type application/vnd.android.package-archive ./Sonic.apk
-```
-
-Approve the installation in Android, then:
-
-1. Open Sonic, tap **Copy setup**, paste and run in Termux. This sets `allow-external-apps = true` in `~/.termux/termux.properties` and reloads settings. It affects all apps with the Termux RUN_COMMAND permission. Only grant this to trusted apps. To undo, set the property to false, reload settings and revoke the app permission.
-2. Tap **Connect to Termux** and grant the Android permission. If denied, check App info → Permissions → Additional permissions. If the bridge times out, reopen Termux and check `node --version` and `pi --version`.
-3. Open a trusted folder and send a coding task. Sonic is **agent-only**. Pi reads and edits files directly with Termux permissions. Before running a shell command, it asks you to **Allow once**, **Allow for task** (including subsequent commands until Pi settles), or **Deny**. This is not a sandbox. Model requests go to your configured provider. The runtime registers Sonic’s coding tools and command-approval extension; it does not discover project extensions, MCP, skills or prompt templates.
-4. Allow Android notifications when prompted on your first task for background completion, errors and approval requests. To change permissions later, tap the Sonic icon in **Inbox** or **Workspaces**, then **Notification permissions**. Denying notifications does not approve commands or prevent in-app use.
+**Trust boundary:** Pi edits files without approval. Shell commands require review and run as Sonic, not in a per-project sandbox. A command can access other Sonic projects and modify runtime data. Only use trusted code. Pi handles account login and token refresh. Sonic stores provider credentials encrypted with Android Keystore. Sonic's offline WebView renders the provider sheet, including device codes and transient inputs such as manually entered keys or redirects. The sheet does not store them in chat or local storage. Stored credentials and tokens exchanged by Pi travel over private process pipes, not WebView messages, the shell environment, command-line arguments or Pi's `auth.json`. A previously saved API key is migrated automatically on next login. This does not isolate credentials from malicious code running with Sonic's privileges. Bundled tools do not include the full Termux package ecosystem; downloaded native executables and some npm scripts will not run under Android restrictions.
 
 ## Appearance
 
@@ -44,7 +48,7 @@ Sonic follows the Android theme by default. Select **System**, **Light** or **Da
 
 Press Back in a thread or choose **Workspaces → Inbox**. Tap **All Agents** to see recent threads, **Working** for running tasks, or **In Review** for commands waiting for approval. **Needs Attention** collects failures and replies finished in other threads until you open them.
 
-**Workspaces** groups recent threads by folder. Use **New Project** to pin an existing Termux folder to **Projects**. Unpinning only removes the shortcut. Tap the search icon to find a folder or thread, or the folder-plus icon to open another folder.
+**Workspaces** groups recent threads by folder. Use **New Project** to create a workspace or pin an existing folder. Unpinning only removes the shortcut. Tap the search icon to find a folder or thread, or the folder-plus icon to open another folder.
 
 Type or dictate in the bottom bar, then choose a workspace. Sonic opens a new thread with the draft for review; nothing is sent automatically.
 
@@ -74,37 +78,45 @@ Tap the branch bar below the chat header to see **Thread lineage** and jump betw
 
 Pi Durable stores each thread in a separate SQLite database under `~/.pi/pocket/<workspace hash>/`. Existing Pi JSONL sessions are imported when first opened without replaying their user prompts as new requests.
 
-Sonic remembers recent threads, the active workspace and drafts on the device. Reopening reconnects to the last thread and restores its full stored message history. History is read in pages, and missed live updates are backfilled automatically. A foreground service holds the link until the last task finishes, including when the activity closes. Reopening during a run reattaches to the live bridge and restores running and pending approval indicators. Android can still stop Sonic or Termux; a stopped process cannot continue executing. Task-wide command grants do not survive a runtime restart. If a prompt was not saved, the app tries to recover it as a draft rather than sending it as a new task. **Disconnect Termux** stops execution across all threads and disables automatic reconnection until you connect again.
+Sonic remembers recent threads, the active workspace and drafts on the device. Reopening reconnects to the last thread and restores its full stored message history. History is read in pages, and missed live updates are backfilled automatically. A foreground service holds the link until the last task finishes, including when the activity closes. Reopening during a run reattaches to the live bridge and restores running and pending approval indicators. Android can still stop Sonic or Termux; a stopped process cannot continue executing. Task-wide command grants do not survive a runtime restart. If a prompt was not saved, the app tries to recover it as a draft rather than sending it as a new task. In Termux runtime, **Disconnect** stops execution across all threads until you connect again.
 
-## Build in Termux
+## Build
 
 Prerequisites:
 
 - JDK 21 and Node 22.19+.
 - An API 35 `android.jar` at `build/android.jar`.
-- Termux `aapt` and `zipalign` under `build/tools/bin/`.
+- Termux `aapt` and `zipalign` under `build/tools/bin/` (or equivalent on your build host).
 - `d8` and `apksigner` on `PATH`, or their JARs under `build/tools/share/java/` or `$PREFIX/share/java/`.
 
-Override `ANDROID_JAR` and `TOOLS` with absolute paths if needed. From the repository root, run:
+Use a trusted **ARM64** build host with a consistent tool chain. Override `ANDROID_JAR` and `TOOLS` with absolute paths if needed.
+
+From the repository root:
 
 ```sh
-bash build.sh
+pkg install nodejs npm git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates
+npm ci --prefix tools/runtime --ignore-scripts
+bash build.sh                 # Sonic.apk (dev.pipocket.app)
+bash tools/runtime/smoke.sh   # offline checks using files from the signed APK
+node tools/runtime/serve.cjs  # optional: serve Sonic.apk on localhost; Ctrl+C stops it
 ```
 
-The script produces and verifies `Sonic.apk`. Keep `build/pocket.jks` to sign compatible local updates. This debug signing key is not for distribution. Normal builds use bundled Markdown and Mermaid assets; see [vendor maintenance](android/assets/vendor/README.md) to refresh them.
+`tools/runtime/package.cjs` stages the build host's installed native tools and transitive shared libraries, CA certificates, npm and pinned Pi modules. Android installs ARM64 binaries in `nativeLibraryDir`. First launch unpacks JS and data into a versioned code cache and links the native tools and library names there. `EmbeddedRuntime` supplies isolated paths, Git helpers and certificate settings, and starts the authenticated bridge. No native downloads or lowered target SDK. The smoke test runs this installer under the host JDK, not the Android package manager or Activity.
+
+Keep `build/pocket.jks` for compatible local updates. **These are local test builds.** Before publishing, replace debug signing, audit the packages and notices, and provide corresponding source and build recipes for redistributed copyleft binaries as required. See `build/bundled-packages.txt` and the APK's `assets/runtime.zip` (`notices/`, `packages.txt` and `pi-lock.json`). Normal builds use bundled Markdown and Mermaid assets; see [vendor maintenance](android/assets/vendor/README.md) to refresh them.
 
 ## Tests
 
-From the repository root in Termux:
+From the repository root on a machine with Node 22.19+ and SQLite support:
 
 ```sh
 npm install --prefix build/test-deps --ignore-scripts linkedom@0.18.15
 npm install --prefix build/durable --ignore-scripts --save-exact \
   @earendil-works/pi-coding-agent@1.11.0 \
   @earendil-works/pi-durable@1.11.0
-node --test tests/*.test.cjs
+TMPDIR=/tmp node --test tests/*.test.cjs
 ```
 
-UI and Markdown tests use a test-only DOM library and simulated device events. Bridge tests load the runtime from `build/durable` (or `SONIC_RUNTIME`), use isolated temporary homes, and communicate with a loopback test provider rather than a live model provider. Run them in Termux with `TMPDIR` set and Node’s SQLite support available.
+UI and Markdown tests use a test-only DOM library and simulated device events. Bridge tests load the runtime from `build/durable` (or `SONIC_RUNTIME`), use isolated temporary homes, and communicate with a loopback test provider rather than a live model provider.
 
-In the installed APK, manually check notification permission, background/recents reattachment, native dialogs, drag gestures, the software keyboard and system bar spacing.
+Embedded bridge tests use Pi's browser callback on 127.0.0.1:1455 and mock provider traffic for login and refresh. Leave that port free and run the suite and APK smoke test separately. On an ARM64 phone, test first launch, create and reopen a workspace, round-trip a ZIP, clone a small public repo, complete browser and device sign-in, switch providers and runtimes, run an approved command and sign out. Confirm that upgrading preserves projects and threads. Manually check notification permission, background/recents reattachment, native dialogs, drag gestures, the software keyboard and system bar spacing.

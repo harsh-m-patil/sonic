@@ -1,6 +1,7 @@
-// Appended to bridge.cjs. Resolve pinned modules only from Sonic's Termux install,
-// never from a repository's node_modules. Pi's model runtime owns login/refresh.
+// Appended to bridge.cjs. Resolve pinned modules only from Sonic's runtime,
+// never from a repository's node_modules.
 async function loadEngine() {
+  if(embedded && !process.env.SONIC_RUNTIME) throw Error('Sonic runtime not found.');
   const base=path.join(process.env.SONIC_RUNTIME || path.join(home,'.pi','sonic'),'node_modules','@earendil-works');
   const load=file=>import(require('node:url').pathToFileURL(path.join(base,file+'.js')).href);
   const core=file=>load('pi-coding-agent/dist/core/'+file);
@@ -11,7 +12,9 @@ async function loadEngine() {
       load('pi-ai/dist/models'),core('model-runtime'),core('model-resolver'),...['ls','find','grep'].map(name=>core('tools/'+name))
     ]);
     return {durable,ctx:context.BACKGROUND_CONTEXT,schema,storage,environment,coding,ai,runtime,resolver,search,core};
-  } catch(err) {throw Error('Install Pi Durable with Copy setup in Termux, then reconnect. '+err.message);}
+  } catch(err) {
+    throw Error((embedded?'Could not load the bundled Sonic runtime. ':'Install Pi Durable with Copy setup in Termux, then reconnect. ')+err.message);
+  }
 }
 
 // An old Pi session is a tree. Import the selected context, never replay its
@@ -52,17 +55,32 @@ async function transcriptEntries(root,previous,next,replay,ctx) {
   return entries;
 }
 
-async function openDurable(dir,{cwd,session},emit,launch,seed) {
-  const engine=await loadEngine();
-  const {durable,ctx,schema,storage,environment,coding,ai,runtime,resolver,search}=engine;
-  const {Harness,createRegistry,defineExtension,defineTool,defineSignal,hook,ToolTask,GenerationTask}=durable;
+async function prepareModels({runtime,resolver},login) {
+  if(embedded) {
+    // No auth.json, models.json, catalog cache or user-selected API endpoints.
+    const models=await runtime.ModelRuntime.create({credentials:login.store,modelsPath:null});
+    if(!login.provider) return {models,initial:{},available:[]};
+    const available=await models.getAvailable(login.provider);
+    const preferred=resolver.findProviderDefault(models,login.provider,available) || available[0];
+    const initial=preferred ? await resolver.findInitialModel({modelRuntime:models,scopedModels:[{model:preferred}]}) : {};
+    return {models,initial,available};
+  }
   const models=await runtime.ModelRuntime.create();
   const settingsFile=path.join(home,'.pi','agent','settings.json');
   const settings=fs.existsSync(settingsFile)?JSON.parse(fs.readFileSync(settingsFile,'utf8')):{};
   const initial=await resolver.findInitialModel({modelRuntime:models,scopedModels:[],defaultProvider:settings.defaultProvider,
     defaultModelId:settings.defaultModel,defaultThinkingLevel:settings.defaultThinkingLevel,modelThinkingLevels:settings.modelThinkingLevels});
+  return {models,initial};
+}
+
+async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
+  const engine=await loadEngine();
+  const {durable,ctx,schema,storage,environment,coding,ai,search}=engine;
+  const {Harness,createRegistry,defineExtension,defineTool,defineSignal,hook,ToolTask,GenerationTask}=durable;
+  const {models,initial,available}=await prepareModels(engine,login);
   const ref=m=>({provider:m.provider,modelId:m.id});
-  const agent={cwd,instructions:'You are Sonic, a coding assistant in Termux on Android. Work in '+cwd+'. Inspect files before editing. Ask before destructive changes. Never retry a denied command.'};
+  const platform=embedded?'in Sonic’s private Android workspace':'in Termux on Android';
+  const agent={cwd,instructions:`You are Sonic, a coding assistant ${platform}. Work in ${cwd}. Inspect files before editing. Ask before destructive changes. Never retry a denied command.`};
   if(initial.model) Object.assign(agent,{model:ref(initial.model),thinkingLevel:ai.clampThinkingLevel(initial.model,initial.thinkingLevel)});
   if(seed) {
     Object.assign(agent,seed.settings);
@@ -114,7 +132,13 @@ async function openDurable(dir,{cwd,session},emit,launch,seed) {
   const Approval=defineSignal({name:'sonic.approval',version:1,schema:schema.obj({allow:schema.bool()})});
   let granted=false,pending,shown,stopping=false;
   registry.install(defineExtension({name:'sonic',tools,hooks:[
-    hook(GenerationTask,{onRunEnd(){granted=false;}}),
+    hook(GenerationTask,{
+      onRunEnd(){granted=false;},
+      afterResponse(message) {
+        // Provider errors can echo a rejected key. Redact before Durable stores it.
+        if(login && message.errorMessage) message.errorMessage=login.redact(message.errorMessage);
+      }
+    }),
     hook(ToolTask,{async beforeTool(call,api,context) {
       if(call.name!=='bash') return;
       const decision=await api.readSignal(Approval,'decision',context);
@@ -143,6 +167,13 @@ async function openDurable(dir,{cwd,session},emit,launch,seed) {
     const root=await harness.root(ctx,{agent});
     const saved=await root.agent(ctx);
     let current=saved.model && models.getModel(saved.model.provider,saved.model.modelId),level=saved.thinkingLevel;
+    // A restored root ignores the initial agent. Keep an explicit selection for
+    // the same provider, but switch the actual Durable agent on login changes.
+    if(embedded && (!current || current.provider!==login.provider || !available.some(m=>m.id===current.id))) {
+      current=initial.model;
+      level=agent.thinkingLevel;
+      if(current) await root.configure({model:ref(current),thinkingLevel:level},ctx);
+    }
     lineage=await harness.snapshot(Lineage,ctx);
     if(seed && !lineage?.self) {
       await harness.commit(async tx=>{(await tx.doc(Lineage)).self=seed.info;},ctx);
@@ -248,11 +279,12 @@ async function openDurable(dir,{cwd,session},emit,launch,seed) {
           if(result.status==='rejected') throw result.reason;
           return;
         }
-        case 'get_available_models':return emit({kind:'models',models:(await models.getAvailable()).map(model)});
+        case 'get_available_models':return emit({kind:'models',models:embedded && !login.provider?[]:(await models.getAvailable(login?.provider)).map(model)});
         case 'get_available_thinking_levels':return emit({kind:'levels',levels:levels()});
         case 'set_model': {
           const m=models.getModel(req.provider,req.modelId);
-          if(!m) throw Error('Unknown model');
+          if(!m || embedded && (m.provider!==login.provider || !(await models.getAvailable(login.provider)).some(item=>item.id===m.id)))
+            throw Error('Unknown model');
           const thinkingLevel=ai.clampThinkingLevel(m,level);
           await root.configure({model:ref(m),thinkingLevel},ctx);
           current=m;level=thinkingLevel;return emit({kind:'changed'});
@@ -273,7 +305,7 @@ async function openDurable(dir,{cwd,session},emit,launch,seed) {
         }
         case 'abort':stopping=true;granted=false;await root.abort(ctx);return;
         case 'prompt':case 'steer': {
-          if(!current) throw Error('No model available. Run /login in Pi and reopen the thread.');
+          if(!current) throw Error(embedded?'Sign in to a provider or add an API key in Sonic.':'No model available. Run /login in Pi and reopen the thread.');
           const steering=req.type==='steer';
           const content=req.images?.length?[...(req.message?[{type:'text',text:req.message}]:[]),...req.images]:req.message;
           await root.submit({type:'input',content,...(steering?{whenBusy:'steer',whenIdle:'reject'}:{whenBusy:'reject'})},ctx);

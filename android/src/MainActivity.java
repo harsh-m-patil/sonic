@@ -21,7 +21,9 @@ public final class MainActivity extends Activity {
     private FrameLayout host;
     private SharedPreferences preferences;
     private Pocket pocket;
+    ProviderLogin providers;
     private final ImageInput images=new ImageInput(this);
+    private final ProjectPicker archives=new ProjectPicker(this);
     private static final int DICTATE=10;
     private int dictationEpoch;
     private boolean imeVisible;
@@ -30,6 +32,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         pocket=(Pocket)getApplication();
+        providers=new ProviderLogin(this,pocket);
         preferences=getPreferences(MODE_PRIVATE);
         host=new FrameLayout(this);
         web=new WebView(this);
@@ -60,7 +63,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","vendor/marked.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","app.js","style.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                for(String asset:new String[]{"index.html","vendor/marked.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","app.js","style.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -108,8 +111,10 @@ public final class MainActivity extends Activity {
         web.evaluateJavascript("window.receive(JSON.parse("+safe+"))",null);
     }
     private void problem(String reason) {emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");}
+    private boolean bundledRuntime() {return pocket.embedded() && !"termux".equals(preferences.getString("runtime","bundled"));}
     private void startLink() {
         if(web==null) return;
+        if(bundledRuntime()) {pocket.connect(this);return;}
         if(getPackageManager().getLaunchIntentForPackage("com.termux")==null) {
             problem("Install and open Termux from F-Droid or GitHub first.");return;
         }
@@ -127,6 +132,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request==ImageInput.PICK) images.result(result,data);
+        if(request==ProjectPicker.PICK) archives.result(result,data);
         if(request==DICTATE) {
             var words=result==RESULT_OK && data!=null ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
             String text=words==null || words.isEmpty() ? "" : words.get(0);
@@ -156,6 +162,27 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void pickImage(int epoch) {runOnUiThread(()->images.pick(epoch));}
         @JavascriptInterface public void paste(int epoch) {runOnUiThread(()->images.paste(epoch));}
+        @JavascriptInterface public boolean embedded() {return pocket.embedded();}
+        @JavascriptInterface public String runtime() {return bundledRuntime()?"bundled":"termux";}
+        @JavascriptInterface public void setRuntime(String mode) {
+            if(!embedded() || mode==null) return;
+            if(!"bundled".equals(mode) && !"termux".equals(mode)) return;
+            preferences.edit().putString("runtime",mode).apply();
+        }
+        @JavascriptInterface public String provider() {return bundledRuntime()?ProviderKeys.provider(MainActivity.this):"";}
+        @JavascriptInterface public void importZip(String id,String name) {
+            if(bundledRuntime() && id!=null && name!=null) runOnUiThread(()->archives.pick(id,name));
+        }
+        @JavascriptInterface public void exportZip(String cwd) {
+            if(bundledRuntime() && cwd!=null) runOnUiThread(()->archives.pick(null,cwd));
+        }
+        @JavascriptInterface public void manageProvider(String id) {
+            if(bundledRuntime() && id!=null) runOnUiThread(()->{if(web!=null) providers.open(id);});
+        }
+        @JavascriptInterface public void providerAction(String id,String action,String item,String value) {
+            if(!bundledRuntime() || id==null || action==null || item==null || value==null) return;
+            runOnUiThread(()->{if(web!=null) providers.action(id,action,item,value);});
+        }
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
         @JavascriptInterface public void disconnect() {runOnUiThread(()->pocket.offline(""));}
         @JavascriptInterface public void notifications() {
@@ -194,6 +221,6 @@ public final class MainActivity extends Activity {
         web.evaluateJavascript("window.goBack && window.goBack()",result->{if(!"true".equals(result)) moveTaskToBack(true);});
     }
     @Override protected void onDestroy() {
-        pocket.detach(this);web.destroy();web=null;super.onDestroy();
+        providers.close();pocket.detach(this);web.destroy();web=null;super.onDestroy();
     }
 }

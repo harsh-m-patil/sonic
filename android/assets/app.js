@@ -1,5 +1,13 @@
 'use strict';
 const $ = id => document.getElementById(id);
+const embedded=globalThis.Device?.embedded?.()===true;
+const runtimeMode=()=>embedded?(Device.runtime?.()||'bundled'):'termux';
+const standalone=()=>embedded && runtimeMode()!=='termux';
+const termuxRuntime=()=>!standalone();
+const accessNote='Shell commands and file edits have the same access as Sonic. Only work with code you trust.';
+const storageNote='Projects are private to Sonic and removed when you uninstall the app.';
+let provider='';
+const needsProvider=()=>standalone() && !provider;
 const el = (tag,cls='',text='') => {
   const node = document.createElement(tag);
   if (cls) node.className=cls;
@@ -32,7 +40,7 @@ let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
-let pendingImages=[], threadTokens=0, outcome='Ready';
+let pendingImages=[], reconnectImages, threadTokens=0, outcome='Ready';
 setupAttachments();
 function store(key,value) {
   try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.');}
@@ -65,8 +73,9 @@ function appearanceOptions() {
 }
 $('theme').onclick=()=>{modal('appearance','Appearance');panel.append(appearanceOptions());};
 function persistDraft() {if(current) store('draft:'+current.session,draft.value);}
-const pathLabel=p=>p===home?'~':p.startsWith(home+'/')?'~'+p.slice(home.length):p;
-const base=p=>p===home?'Home':p.split('/').pop() || '/';
+const rootLabel=standalone()?'Projects':'~';
+const pathLabel=p=>p===home?rootLabel:p.startsWith(home+'/')?rootLabel+p.slice(home.length):p;
+const base=p=>p===home?(standalone()?'Projects':'Home'):p.split('/').pop() || '/';
 function rpc(type, props={}) {
   const id=String(++seq);
   Device.send(JSON.stringify({type,epoch,id,session:current?.session,...props}));return id;
@@ -85,6 +94,7 @@ function backSheet() {
   if(sheet==='artifact' && reviewBack) reviewBack(); else close();
 }
 function modal(id,title) {
+  if(sheet==='provider' && id!=='provider') endLogin();
   if(!sheet) trigger=document.activeElement;
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
@@ -97,6 +107,7 @@ function modal(id,title) {
 }
 function close() {
   if(!sheet) return;
+  if(sheet==='provider') endLogin();
   sheet='';$('sheetExtra').hidden=true;resetDrag();veil.classList.remove('open');veil.inert=true;
   for(const page of document.querySelectorAll('body > section')) page.inert=false;
   trigger?.focus({preventScroll:true});trigger=null;
@@ -193,17 +204,94 @@ $('copySetup').onclick=()=>{
   Device.copy(setupCommand);copied($('copySetup'),'Copy setup');toast('Paste and run the command in Termux.');
 };
 $('settings').onclick=()=>Device.settings();$('termux').onclick=()=>Device.termux();
-$('connect').onclick=()=>{
-  $('connect').disabled=true;$('connect').querySelector('span').textContent='Connecting…';$('problem').hidden=true;Device.connect();
-};
+function connecting() {
+  $('connect').disabled=true;$('problem').hidden=true;
+  if(standalone()) {
+    $('connect').querySelector('span').textContent='Starting Sonic…';
+    $('settings').hidden=true;
+    $('setupTitle').textContent='Getting ready';
+    $('setupNote').textContent=localStorage.getItem('configured')?'Opening your projects…':'Setting up the tools included with Sonic. This may take a moment the first time.';
+  } else $('connect').querySelector('span').textContent='Connecting…';
+}
+$('connect').onclick=()=>{connecting();Device.connect();};
+function manageProvider() {
+  if(!standalone()) return;
+  if(busy || runs.size) return toast('Wait for all tasks to finish before changing providers.');
+  if(creating) return toast('Wait for project creation to finish first.');
+  persistDraft();startLogin();
+}
+function runtimeOptions() {
+  const wrap=el('div','line levels');
+  wrap.setAttribute('role','group');wrap.setAttribute('aria-label','Runtime');
+  const mode=runtimeMode();
+  for(const [value,label] of [['bundled','Bundled tools'],['termux','Termux']]) {
+    const option=button(label,()=>chooseRuntime(value),value===mode?'selected':'');
+    option.setAttribute('aria-pressed',String(value===mode));wrap.append(option);
+  }
+  return wrap;
+}
+function chooseRuntime(next) {
+  if(next===runtimeMode()) return;
+  if(busy || runs.size) return toast('Wait for all tasks to finish before changing runtime.');
+  if(creating) return toast('Wait for project creation to finish first.');
+  Device.setRuntime(next);provider='';disconnect();applyRuntimeUI();
+  toast(next==='termux'?'Switched to Termux. Finish setup, then connect.':'Switched to bundled tools.');
+  if(next==='bundled') $('connect').click();
+}
+function applyRuntimeUI() {
+  if(!embedded) return;
+  const stand=standalone();
+  document.title=$('setup').querySelector('header b').textContent='Sonic';
+  $('setup').classList.toggle('standalone',stand);
+  for(const id of ['steps','copySetup','termux']) {const node=$(id);if(node) node.hidden=stand;}
+  $('install').hidden=stand;
+  $('settings').textContent=stand?'Manage providers':'Appearance';
+  $('settings').onclick=stand?manageProvider:()=>{modal('appearance','Appearance');panel.append(appearanceOptions());};
+  $('settings').hidden=false;
+  const settingsLabel=stand?'Sonic settings and providers':'Sonic settings and runtime';
+  for(const id of ['disconnect','workspaceSettings']) $(id).setAttribute('aria-label',settingsLabel);
+  $('disconnect').classList.toggle('settings-link',stand);
+  if(stand && !$('disconnect').querySelector('span')) $('disconnect').append(el('span','','Settings'));
+  else if(!stand) $('disconnect').querySelector('span')?.remove();
+  $('addProvider').onclick=$('chatProvider').onclick=manageProvider;
+  $('providerIntro').hidden=termuxRuntime() || !!provider;
+  $('chatProvider').hidden=termuxRuntime() || !!provider;
+  $('welcomeNote').textContent=stand?accessNote:'Pi can edit files directly. You’ll review commands before they run in Termux.';
+  if($('exportZip')) $('exportZip').hidden=termuxRuntime();
+  if(!stand) {
+    $('setupTitle').textContent='Code from your phone';
+    $('setupNote').textContent='Connect Pi to your local projects in Termux using your existing Pi login.';
+    $('connect').querySelector('span').textContent='Connect to Termux';
+  }
+}
+if(embedded) {
+  const archive=row('folder','Export project ZIP','',()=>{
+    if(runs.size) return toast('Wait for active tasks to finish before exporting.');
+    const cwd=current.cwd;
+    modal('export','Export '+base(cwd));
+    panel.append(el('p','','Includes hidden files such as .env that may contain secrets. Save to a trusted location.'),
+      el('p','','Excludes Git history, node_modules and symbolic links. Up to 128 MiB and 10,000 entries.'),
+      button('Choose where to save',()=>{close();Device.exportZip(cwd);},'primary'));
+  });
+  archive.id='exportZip';$('threadActions').append(archive);
+  applyRuntimeUI();
+}
 function disconnect(){store('active','');store('configured','');Device.disconnect();close();}
 function connectionOptions() {
-  modal('connection','Termux connected');
+  modal('connection',embedded?'Settings':'Termux connected');
   const permissions=row('shield','Notification permissions','',()=>Device.settings());
   permissions.append(icon('external'));
-  panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions,
-    el('p','','Disconnecting closes the bridge and stops Pi in all threads.'),
-    button('Disconnect Termux',disconnect,'secondary danger'));
+  if(embedded) {
+    panel.append(el('div','caption','Runtime'),runtimeOptions(),
+      el('p','','Bundled tools use Sonic’s private Projects folder and in-app sign-in. Termux uses your existing Pi login, tools and folders.'));
+  }
+  if(standalone()) {
+    const key=row('layers',provider || 'Sign in or add API key',provider?'Switch provider, add an account or sign out':'Connect a model provider to send tasks',manageProvider);
+    key.append(icon('right'));panel.append(el('div','caption','Model provider'),key);
+  }
+  panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
+  if(standalone()) panel.append(el('div','caption','Project access'),el('p','',accessNote),el('p','',storageNote));
+  if(termuxRuntime()) panel.append(el('p','','Disconnecting closes the bridge and stops Pi in all threads.'),button('Disconnect',disconnect,'secondary danger'));
 }
 $('disconnect').onclick=$('workspaceSettings').onclick=connectionOptions;
 function saveThread(title) {
@@ -299,7 +387,14 @@ function uuid(){
   return Array.from(bytes,(b,i)=>([4,6,8,10].includes(i)?'-':'')+b.toString(16).padStart(2,'0')).join('');
 }
 let folderMode,folderRequest;
+function inProjects(path) {
+  return typeof path==='string' && (path===home || path.startsWith(home+'/')) && !path.split('/').includes('..');
+}
 function browse(path='~',mode='open') {
+  if(standalone()) {
+    if(path==='~') path=home;
+    if(!inProjects(path)) return toast('Choose a folder inside Projects.');
+  }
   folderMode=mode;
   modal('folders',mode==='project'?'Add project folder':'Open folder');
   panel.append(el('p','loading','Reading folders…'));folderRequest=rpc('browse',{path});
@@ -310,20 +405,32 @@ function showFolders(data) {
   panel.replaceChildren();
   const line=el('div','line path-input'), field=el('input');
   field.enterKeyHint='go';field.autocomplete='off';
-  field.value=data?pathLabel(data.cwd):'~';field.spellcheck=false;field.autocapitalize='off';
-  field.setAttribute('aria-label','Termux folder path');
+  if(standalone() && data && !inProjects(data.cwd)) {
+    panel.append(el('p','error','Choose a folder inside Projects.'),button('Back to Projects',()=>browse(home,folderMode)));return;
+  }
+  field.value=standalone()?(data?.cwd || home).slice(home.length+1):data?pathLabel(data.cwd):'~';
+  field.spellcheck=false;field.autocapitalize='off';
+  field.setAttribute('aria-label',standalone()?'Folder inside Projects':'Termux folder path');
+  if(standalone()) line.append(el('small','','Projects /'));
   const navigate=path=>browse(path,folderMode);
-  const go=()=>navigate(field.value.trim() || '~');field.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing) go()};
+  const go=()=>{
+    const path=field.value.trim();
+    navigate(standalone()?(path?home+'/'+path:home):path || '~');
+  };
+  field.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing) go()};
   line.append(field,button('Go',go,''));panel.append(line);
   if(!data) return;
-  const list=el('div','dirs scroll');
-  if(data.cwd!==data.parent) list.append(row('up','Parent folder','',()=>navigate(data.parent)));
+  const list=el('div','dirs scroll'),root=standalone() && data.cwd===home;
+  if(data.cwd!==data.parent && (!standalone() || !root && inProjects(data.parent))) list.append(row('up','Parent folder','',()=>navigate(data.parent)));
   for(const name of data.names) {
     const item=row('folder',name,'',()=>navigate(data.cwd+'/'+name));
     item.append(icon('right'));list.append(item);
   }
-  if(!data.names.length) list.append(el('p','notice','No visible subfolders. You can open this folder.'));
+  if(!data.names.length) list.append(el('p','notice',root?'No projects yet. Create one to get started.':'No visible subfolders. You can open this folder.'));
   if(data.more) list.append(el('p','','Showing 500 folders. Type a path above for others.'));
+  if(root) {
+    panel.append(list,button('New Project',()=>newProject(folderMode==='quick'),'primary'));return;
+  }
   const select=button('',()=>{
     if(folderMode==='project') return pinProject(data.cwd,true);
     if(folderMode==='quick') return startQuick(data.cwd);
@@ -342,11 +449,12 @@ function open(thread,resume=false) {
   activity='';outcome='Ready';setTokens(0);
   importing=false;pendingImages=[];setImages([]);sync();
   rpc('open',{cwd:current.cwd,session:current.session,resume});
-  clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed('Pi did not start. Check that pi --version works in Termux.'),30000);
+  clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed(standalone()?'The workspace took too long to open. Try again.':'Pi did not start. Check that pi --version works in Termux.'),30000);
 }
 function failed(error) {
   clearTimeout(startupTimer);phase='failed';busy=false;approval=null;close();tools.reset();sync();
-  log.append(el('div','error',error),button('Restart Pi',()=>open(current)),button('Choose a folder',()=>browse()),button('Disconnect',disconnect));
+  log.append(el('div','error',error),button(standalone()?'Try again':'Restart Pi',()=>open(current)),button('Choose a folder',()=>browse()));
+  if(termuxRuntime()) log.append(button('Disconnect',disconnect));
   $('welcome').hidden=true;
 }
 $('more').onclick=()=>modal('options',base(current.cwd));
@@ -373,6 +481,7 @@ $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
   item.append(icon('insert'));return item;
 }));
 $('model').onclick=()=>{
+  if(needsProvider()) return manageProvider();
   modal('models','Model');
   models=null;levels=null;panel.append(el('p','','Loading models…'));
   rpc('get_available_models');rpc('get_available_thinking_levels');
@@ -395,7 +504,12 @@ function showModels() {
     }
     panel.append(wrap);
   }
-  if(!models.length) {panel.append(el('p','','Open Pi in Termux and use /login, then reconnect.'));return;}
+  if(!models.length) {
+    if(standalone()) panel.append(el('p','','No models available. Try reconnecting your provider.'),button('Manage providers',manageProvider));
+    else panel.append(el('p','','Open Pi in Termux and use /login, then reconnect.'));
+    return;
+  }
+  if(standalone()) panel.append(row('layers',provider,'Switch or manage providers',manageProvider));
   const active=selectedModel && models.find(m=>m.id===selectedModel.id && m.provider===selectedModel.provider);
   const rest=models.filter(m=>!active || m.id!==active.id || m.provider!==active.provider);
   if(active) {
@@ -459,7 +573,7 @@ function showApproval() {
   modal('approval','Run this command?');
   if(current.title) panel.append(el('p','',current.title));
   panel.append(el('p','path',pathLabel(current.cwd)),el('pre','command',approval.body),
-    el('p','','Commands run with Termux permissions. Only approve commands you trust.'));
+    el('p','',standalone()?accessNote:'Commands run with Termux permissions. Only approve commands you trust.'));
   for(const value of ['Allow once','Allow for task','Deny']) {
     panel.append(button(value,()=>{
       if(request!==approval?.id) return;
@@ -474,7 +588,7 @@ function sync() {
   $('model').replaceChildren(el('span','',modelName),icon('down'));
   $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
   $('chooseModel').disabled=$('model').disabled=!ready || busy;$('changes').disabled=$('artifacts').disabled=!ready;
-  $('newSubagent').disabled=!ready || stopping;
+  $('newSubagent').disabled=!ready || stopping || needsProvider();
   $('newSubagent').hidden=current?.depth>=2;
   $('welcome').hidden=!ready || !!log.childElementCount || busy;
   $('activity').hidden=!busy && phase!=='starting';
@@ -497,8 +611,8 @@ function resize() {
   $('attachMenu').disabled=$('dictate').disabled=$('paste').disabled=phase!=='ready' || importing;
   $('attach').disabled=$('paste').disabled || images.length>=imageLimit;
   $('send').hidden=!busy && !canSend;
-  $('send').disabled=phase!=='ready' || stopping || (!busy && !canSend);
-  $('steer').hidden=!busy || !canSend || stopping;
+  $('send').disabled=phase!=='ready' || stopping || (!busy && (!canSend || needsProvider()));
+  $('steer').hidden=!busy || !canSend || stopping || needsProvider();
   $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
 }
 draft.onfocus=()=>{editing=true;resize()};
@@ -579,7 +693,7 @@ function recover(text,photos=[]) {
 }
 function takeDraft() {
   const message=draft.value.trim();
-  if(importing || phase!=='ready' || (!message && !images.length)) return;
+  if(importing || phase!=='ready' || (!message && !images.length) || needsProvider()) return;
   if(images.length>imageLimit) return toast('Remove images to send up to three at once.');
   if(images.length && selectedModel?.vision===false) return toast('Choose a model that supports images.');
   const payload=images.length ? {message,images} : {message};
@@ -640,6 +754,7 @@ function background(e) {
   }
 }
 window.receive=e=>{
+  if(standalone() && e.kind==='provider') return loginEvent(e);
   if(e.kind==='subagent') {
     const t=e.thread;
     rememberAgents([t]);
@@ -648,18 +763,39 @@ window.receive=e=>{
     return;
   }
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
+  if(standalone() && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
   switch(e.kind) {
     case 'offline':
+      // Keep unsent photos in memory for the same thread across a key change.
+      if(standalone() && current && images.length) reconnectImages={session:current.session,images};
       clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();syncThought();persistDraft();current=null;close();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
-      $('connect').disabled=false;$('connect').querySelector('span').textContent='Connect to Termux';$('problem').textContent=e.error;$('problem').hidden=!e.error;
+      if(standalone()) {
+        creating=null;
+        // A key change restarts the runtime natively; don't start a second connection.
+        if(!e.error) {connecting();break;}
+        $('setupTitle').textContent='Couldn’t start Sonic';
+        $('setupNote').textContent='Check the details below, then try again.';
+        $('settings').hidden=false;
+      } else if(embedded) applyRuntimeUI();
+      $('connect').disabled=false;
+      $('connect').querySelector('span').textContent=standalone()?'Try again':(embedded?'Connect to Termux':'Connect to Termux');
+      $('problem').textContent=e.error;$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
       break;
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');
+      if(standalone()) {
+        provider=Device.provider();
+        if(loginComplete) {
+          loginComplete=false;
+          toast(provider?'Active provider: '+provider:'Signed out');
+        }
+        $('providerIntro').hidden=$('chatProvider').hidden=!!provider;
+      }
       runs.clear();
       rememberAgents(e.subagents || []);
       for(const [session,result] of Object.entries(e.results || {})) setRun(session,null,result);
@@ -668,7 +804,11 @@ window.receive=e=>{
       const last=e.live || saved;
       const target=last && (recent.find(t=>t.session===last.session) || {cwd:last.cwd,session:last.session});
       if(e.live?.epoch) epoch=e.live.epoch;
-      if(target && !localStorage.getItem('inboxOpen')) open(target,!!e.live);else projects();break;
+      if(target && !localStorage.getItem('inboxOpen')) {
+        open(target,!!e.live);
+        if(reconnectImages && reconnectImages.session===target.session) setImages(reconnectImages.images);
+      } else projects();
+      reconnectImages=null;break;
     }
     case 'folders':showFolders(e);break;
     case 'changes':case 'artifacts':case 'artifact':reviewResult(e);break;
@@ -731,6 +871,8 @@ window.receive=e=>{
   }
 };
 setupInbox();
-if(localStorage.getItem('configured')) {
+$('setup').hidden=false;
+if(standalone()) $('connect').click();
+else if(localStorage.getItem('configured')) {
   $('setup').classList.add('reconnecting');$('connect').click();
 }

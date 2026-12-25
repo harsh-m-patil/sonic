@@ -5,20 +5,35 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['bridge.cjs','durable.cjs'].map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n');
+const source = ['bridge.cjs','durable.cjs','providers.cjs'].map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n');
 
-async function connect(t, valid=true, existingHome) {
-  const home = existingHome || fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-')); 
+async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}) {
+  const home = existingHome || fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));
   const server = net.createServer();
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const connected = new Promise(resolve=>server.once('connection',resolve));
-  const child = spawn(process.execPath,['-e',source,String(server.address().port)],{
-    env:{PATH:process.env.PATH, PREFIX:process.env.PREFIX, TMPDIR:process.env.TMPDIR, HOME:home, PI_OFFLINE:'1',
-      SONIC_RUNTIME:process.env.SONIC_RUNTIME || path.join(__dirname,'../build/durable')},
-    stdio:['pipe','inherit','inherit']});
+  const child = spawn(process.execPath,['-e',source+'\n'+prelude,String(server.address().port)],{
+    env:{...(process.env.SONIC_EMBEDDED==='1' ? process.env : {}),
+      PATH:process.env.PATH, PREFIX:process.env.PREFIX, TMPDIR:process.env.TMPDIR, HOME:home, PI_OFFLINE:'1',
+      SONIC_RUNTIME:process.env.SONIC_RUNTIME || path.join(__dirname,'../build/durable'),
+      ...(login ? {SONIC_EMBEDDED:'1'} : {}),...env},
+    stdio:['pipe',login?'pipe':'inherit','inherit']});
   const exited = new Promise(r=>child.on('exit',r));
   const keys = [0,1].map(()=>randomBytes(32).toString('hex'));
-  child.stdin.end(keys.join(' ')+'\n');
+  if(login) keys.push(Buffer.from(JSON.stringify(login)).toString('base64'));
+  const native=login && require('node:readline').createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  const control=message=>child.stdin.write(JSON.stringify(message)+'\n');
+  async function event(action) {
+    const line=await native.next();assert(!line.done,'Native provider pipe closed');
+    const message=JSON.parse(line.value);assert.equal(message.action,action);return message;
+  }
+  async function store(ok=true) {
+    const {id,payload}=await event('store');
+    control({action:'saved',id,ok});
+    return JSON.parse(Buffer.from(payload,'base64').toString());
+  }
+  child.stdin.write(keys.join(' ')+'\n');
+  if(!login) child.stdin.end();
   const socket = await connected;
   server.close();
   t.after(async()=>{socket.destroy(); await exited; if(!existingHome) fs.rmSync(home,{recursive:true,force:true})});
@@ -32,6 +47,7 @@ async function connect(t, valid=true, existingHome) {
   socket.write((valid?keys[1]:'incorrect')+'\n');
   async function next(kind) {
     const raw = await reader.next();
+    if(login?.key && !raw.done) assert(!raw.value.includes(login.key),'API key leaked to the UI');
     if (!kind) return raw;
     assert(!raw.done,'Disconnected');
     const data = JSON.parse(raw.value);
@@ -46,7 +62,7 @@ async function connect(t, valid=true, existingHome) {
     }
     assert.fail('Missing '+kind);
   }
-  return {home,next,until,kill:async()=>{child.kill('SIGKILL');await exited;},send:req=>socket.write(JSON.stringify({epoch:1,...req})+'\n')};
+  return {home,next,until,control,event,store,kill:async()=>{child.kill('SIGKILL');await exited;},send:req=>socket.write(JSON.stringify({epoch:1,...req})+'\n')};
 }
 
 async function mockProvider(t,home,reply) {
@@ -281,4 +297,240 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   send({type:'bash',command:'pwd'});await next('error');
   send({type:'steer',message:'idle'});await next('error');
   send({...open,resume:true,epoch:2});await next('state');await next('history');await next('ready');
+});
+
+test('embedded: keyless Projects browsing, safe creation, Git and file previews', {timeout:30000},async t=>{
+  const {home,next,send}=await connect(t,true,null,{login:{}});
+  const root=path.join(home,'Projects');
+  assert.deepEqual(await next('connected'),{kind:'connected',home:root});
+  assert(fs.statSync(root).isDirectory());
+  const outside=path.join(home,'Projects-other');fs.mkdirSync(outside);
+  fs.symlinkSync(outside,path.join(root,'escape'));
+  fs.symlinkSync('missing',path.join(root,'dangling'));
+  send({type:'browse',path:'~'});
+  const folders=await next('folders');
+  assert.deepEqual(folders.names,[]);
+  for(const field of ['home','cwd','parent']) assert.equal(folders[field],root);
+  for(const cwd of ['..','~/../Projects-other',home,'escape']) {
+    send({type:'browse',path:cwd});assert.equal((await next('error')).command,'browse');
+    send({type:'open',cwd,session:randomUUID()});assert.equal((await next('error')).command,'open');
+  }
+  const create={type:'createProject',id:'request',name:'My project-1'};
+  for(const name of ['','.', '..','../escape','a/b','a\\b','-flags','.hidden','a\n','a'.repeat(256),'escape','dangling',null]) {
+    send({...create,name});assert.equal((await next('error')).command,'createProject');
+  }
+  for(const url of ['git@github.com:user/repo','file:///tmp/repo','--upload-pack=bad','http://github.com/a/b',
+    'https://github.com.evil/a/b','https://user:password@github.com/a/b','https://github.com/a/..',
+    'https://github.com/a/b?token=x','https://github.com/a/b#ref','https://github.com/a/b/extra','https://github.com/a/b%2F..',123]) {
+    send({...create,url});const err=await next('error');assert.equal(err.id,create.id);assert.match(err.error,/GitHub/);
+  }
+  send(create);
+  const cwd=path.join(root,create.name);
+  assert.deepEqual(await next('createProject'),{kind:create.type,id:create.id,cwd});
+  assert(fs.statSync(path.join(cwd,'.git','HEAD')).isFile());
+  fs.writeFileSync(path.join(cwd,'hello.md'),'hello');
+  send(create);assert.match((await next('error')).error,/already exists/);
+  send({type:'browse',path:'~/'+create.name});assert.equal((await next('folders')).parent,root);
+  send({type:'open',cwd,session:randomUUID()});assert.equal((await next('state')).model,undefined);
+  await next('history');await next('ready');
+  send({type:'changes',id:'list'});assert.equal((await next('changes')).files[0].path,'hello.md');
+  send({type:'artifact',path:'hello.md'});assert.equal((await next('artifact')).body,'hello');
+  send({type:'get_available_models'});assert.deepEqual((await next('models')).models,[]);
+  send({type:'prompt',message:'hello'});assert.match((await next('error')).error,/API key/);
+});
+
+test('embedded: public GitHub clone is shallow, noninteractive and ignores user config', {timeout:10000},async t=>{
+  const prefix=fs.mkdtempSync(path.join(process.env.TMPDIR,'test-prefix-'));
+  t.after(()=>fs.rmSync(prefix,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(prefix,'bin'));
+  fs.writeFileSync(path.join(prefix,'bin/git'),`#!${process.execPath}
+    require('node:fs').writeFileSync('invocation',JSON.stringify({args:process.argv.slice(2),env:process.env}));
+  `,{mode:0o700});
+  const {next,send}=await connect(t,true,null,{login:{},env:{PREFIX:prefix,GIT_ASKPASS:'unsafe',GIT_CONFIG_COUNT:'1',GITHUB_TOKEN:'unsafe'}});
+  await next('connected');
+  const url='https://github.com/Example-Owner/Some_Repo.git';
+  send({type:'createProject',name:'Clone',url,id:1});
+  const {cwd}=await next('createProject');
+  const {args,env}=JSON.parse(fs.readFileSync(path.join(cwd,'invocation')));
+  assert(args.includes('clone') && args.includes('--depth=1') && args.includes('http.followRedirects=false'));
+  assert.deepEqual(args.slice(-3),['--',url,'.']);
+  assert.equal(env.GIT_ALLOW_PROTOCOL,'https');assert.equal(env.GIT_TERMINAL_PROMPT,'0');
+  assert.equal(env.GIT_CONFIG_GLOBAL,'/dev/null');assert.equal(env.GIT_CONFIG_NOSYSTEM,'1');
+  assert(!env.GIT_ASKPASS && !env.GIT_CONFIG_COUNT && !env.GITHUB_TOKEN);
+});
+
+// Inject only a test transport. Use the real bundled provider, model catalog,
+// credentials, Durable SQLite layer, write tool and approval-gated Bash tool.
+function mockDeepSeek(expectedHash) {
+  let count=0;
+  globalThis.fetch=async(url,options)=>{
+    const key=new Headers(options.headers).get('authorization')?.replace(/^Bearer /,'');
+    if(new URL(url).hostname!=='api.deepseek.com' || !key || createHash('sha256').update(key).digest('hex')!==expectedHash ||
+      JSON.stringify([process.env,process.argv,process.execArgv]).includes(key)) throw Error('Wrong endpoint or credential handling');
+    const body=JSON.parse(options.body);
+    if(!body.model.startsWith('deepseek') || /Termux/.test(options.body)) throw Error('Unexpected model or instructions');
+    if(++count===4) return Response.json({error:{message:'Rejected '+key}},{status:401});
+    const call=count===1?{name:'write',arguments:JSON.stringify({path:'note.md',content:'from Pi'})}:
+      count===2?{name:'bash',arguments:JSON.stringify({command:'cat note.md; env > shell-env.txt'})}:null;
+    const delta=call?{role:'assistant',tool_calls:[{index:0,type:'function',id:'cmd'+count,function:call}]}:{role:'assistant',content:'Done'};
+    const chunks=[{index:0,delta,finish_reason:null},{index:0,delta:{},finish_reason:call?'tool_calls':'stop'}];
+    return new Response(chunks.map(choice=>'data: '+JSON.stringify({id:'test',object:'chat.completion.chunk',model:body.model,created:1,choices:[choice]})+'\n\n').join('')+'data: [DONE]\n\n',
+      {headers:{'Content-Type':'text/event-stream'}});
+  };
+}
+
+test('embedded: in-memory login, provider change on reopen and real Pi file/shell tools', {timeout:35000},async t=>{
+  const key=randomBytes(24).toString('hex');
+  let {home,next,until,send,kill}=await connect(t,true,null,{login:{provider:'openai',key}});
+  const {home:root}=await next('connected');
+  const agent=path.join(home,'.pi','agent');fs.mkdirSync(agent,{recursive:true});
+  fs.writeFileSync(path.join(agent,'settings.json'),'invalid user settings');
+  fs.writeFileSync(path.join(agent,'models.json'),JSON.stringify({providers:{deepseek:{baseUrl:'https://invalid.test'}}}));
+  const open={type:'open',cwd:root,session:randomUUID()};send(open);
+  const previous=(await next('state')).model;assert.equal(previous.provider,'openai');await until('ready');
+  await kill();
+  const hash=createHash('sha256').update(key).digest('hex');
+  ({next,until,send,kill}=await connect(t,true,home,{login:{provider:'deepseek',key},prelude:`(${mockDeepSeek})('${hash}');`}));
+  await next('connected');send(open);
+  const selected=(await next('state')).model;assert.equal(selected.provider,'deepseek');await until('ready');
+  send({type:'get_available_models'});const {models}=await next('models');
+  assert(models.some(m=>m.id===selected.id) && models.every(m=>m.provider==='deepseek'));
+  send({type:'set_model',provider:previous.provider,modelId:previous.id});await next('error');
+  send({type:'prompt',message:'Write a note, then read it from Bash.'});
+  const approval=await until('approval');
+  assert.equal(fs.readFileSync(path.join(root,'note.md'),'utf8'),'from Pi');
+  assert(!fs.existsSync(path.join(root,'shell-env.txt')));
+  send({type:'decision',request:approval.id,value:'Allow once'});
+  assert.match((await until('result')).body,/from Pi/);await until('idle');
+  assert(fs.existsSync(path.join(root,'shell-env.txt')));
+  send({type:'prompt',message:'Test a rejected key'});
+  assert.match((await until('answer')).error,/\[redacted\]/);await until('idle');
+  await kill();
+  assert(!fs.existsSync(path.join(agent,'auth.json')));
+  for(const file of fs.readdirSync(home,{recursive:true})) {
+    const target=path.join(home,file);
+    if(fs.statSync(target).isFile()) assert(!fs.readFileSync(target).includes(key),'Key persisted in '+file);
+  }
+});
+
+test('embedded: Pi catalog, native-only API login, cancel, persistence, switching and logout', {timeout:35000},async t=>{
+  const key=randomUUID();
+  const {next,send,control,event,store,home}=await connect(t,true,null,{login:{provider:'openai',key}});
+  await next('connected');
+  send({type:'login',provider:'openai'});assert.equal((await next('error')).command,'login');
+  control({action:'catalog',flow:'catalog'});
+  const catalog=await event('catalog');
+  assert.equal(catalog.active,'openai');assert(!JSON.stringify(catalog).includes(key));
+  for(const id of ['openai','openai-codex','github-copilot','anthropic','kimi-coding','meta','xai','radius','openrouter'])
+    assert(catalog.providers.find(p=>p.id===id)?.oauth,id);
+  assert(!catalog.providers.some(p=>p.id==='google-ai-ultra'));
+  assert(catalog.providers.filter(p=>p.apiKey).length>20);
+  const login={action:'login',method:'api_key',provider:'deepseek'};
+  control({...login,flow:'a'});const a=await event('prompt');assert.equal(a.prompt.type,'secret');
+  control({action:'cancel',flow:'a'});
+  control({...login,flow:'b'});const b=await event('prompt');
+  control({action:'answer',flow:'b',id:a.id,value:'stale'});
+  control({action:'answer',flow:'b',id:b.id,value:'not-stored'});
+  await store(false);assert.equal((await event('error')).reason,'storage');
+  control({...login,flow:'c'});const c=await event('prompt');
+  control({action:'answer',flow:'c',id:c.id,value:'new-key'});
+  const valid=await store();await event('done');
+  assert.equal(valid.provider,'deepseek');assert.equal(valid.credentials.openai.key,key);
+  assert.deepEqual(valid.credentials.deepseek,{type:'api_key',key:'new-key'});
+  control({action:'use',provider:'openai',flow:'d'});assert.equal((await store()).provider,'openai');await event('done');
+  control({action:'logout',provider:'openai',flow:'e'});const removed=await store();await event('done');
+  assert.equal(removed.provider,'deepseek');assert(!removed.credentials.openai);
+  control({action:'logout',provider:'deepseek',flow:'f'});assert.deepEqual(await store(),{});await event('done');
+  send({type:'browse',path:'~'});await next('folders'); // no credentials or prompts on the task socket
+  assert(!fs.existsSync(path.join(home,'.pi','agent','auth.json')));
+});
+
+// Use Pi's real callback server and OAuth adapters. Only token/provider HTTP
+// traffic is simulated. No account, API credits or external service is needed.
+function mockOAuth() {
+  globalThis.fetch=async(url,{body})=>{
+    if(String(url).endsWith('deviceauth/usercode')) return Response.json({device_auth_id:'private',user_code:'TEST-CODE',interval:1});
+    if(String(url).endsWith('deviceauth/token')) return Response.json({authorization_code:'test',code_verifier:'test'});
+    if(String(url)==='https://auth.openai.com/oauth/token') {
+      const claims={'https://api.openai.com/auth':{chatgpt_account_id:'test-account'}};
+      return Response.json({access_token:'test.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.test',refresh_token:'fake-refresh',expires_in:3600});
+    }
+    if(String(url)!=='https://auth.openai.com/api/accounts/oauth/token') return Response.json({error:{message:'offline'}},{status:401});
+    const refresh=body.get('grant_type')==='refresh_token';
+    if(body.get('client_id')!=='sonic-test' || (refresh?body.get('refresh_token')!=='first-refresh':body.get('code')!=='test-code'))
+      throw Error('Unexpected token exchange');
+    return Response.json({access_token:refresh?'next-access':'first-access',refresh_token:refresh?'next-refresh':'first-refresh',
+      expires_in:3600,id_token:'placeholder',scope:'chatgpt.tokens.use.direct'});
+  };
+}
+
+test('embedded: Pi Codex device login offers methods and stores only after the provider approves', {timeout:25000},async t=>{
+  const {control,event,store,next}=await connect(t,true,null,{login:{},prelude:`(${mockOAuth})();`});
+  await next('connected');
+  control({action:'login',provider:'openai-codex',method:'oauth',flow:'device'});
+  const methods=await event('prompt');assert.equal(methods.prompt.type,'select');
+  assert(methods.prompt.options.some(o=>o.id==='browser'));
+  control({action:'answer',flow:'device',id:methods.id,value:'device_code'});
+  const {event:device}=await event('notify');assert.equal(device.type,'device_code');assert.equal(device.userCode,'TEST-CODE');
+  assert(!JSON.stringify(device).includes('private'));
+  const saved=await store();assert.equal(saved.provider,'openai-codex');
+  assert.equal(saved.credentials['openai-codex'].accountId,'test-account');await event('done');
+});
+
+test('embedded: ChatGPT distinguishes exchange, permission, TLS and post-save sync failures without leaking responses', {timeout:35000},async t=>{
+  const prelude=`(${mockOAuth})();
+    const success=globalThis.fetch;
+    globalThis.fetch=async(url,options)=>{
+      switch(options.body.get('code')) {
+        case 'refused':return new Response('private-token-response',{status:403});
+        case 'scope':return Response.json({access_token:'private',refresh_token:'private',expires_in:3600,id_token:'private',scope:'openid'});
+        case 'tls':throw new TypeError('fetch failed',{cause:{code:'CERT_HAS_EXPIRED'}});
+        default:return success(url,options);
+      }
+    };
+    const engine=loadEngine;
+    loadEngine=async()=>{
+      const deps=await engine();
+      deps.runtime.ModelRuntime.prototype.synchronizeCredentialState=async function(id,op,c){
+        throw new deps.runtime.CredentialSynchronizationError(id,op,c);
+      };
+      return deps;
+    };`;
+  const {control,event,store,next}=await connect(t,true,null,{login:{},prelude});await next('connected');
+  for(const [code,detail] of [['refused',{reason:'exchange',status:403}],['scope',{reason:'scope'}],['tls',{reason:'tls'}],['test-code',null]]) {
+    control({action:'login',provider:'openai',method:'oauth',deviceId:randomUUID(),flow:code});
+    const auth=new URL((await event('notify')).event.url);await event('prompt');
+    const target=new URL(auth.searchParams.get('redirect_uri'));
+    target.search=new URLSearchParams({code,client_id:'sonic-test',state:auth.searchParams.get('state')});
+    const page=await fetch(target);assert.equal(page.status,200);
+    if(process.env.SONIC_EMBEDDED==='1') assert.match(await page.text(),/Return to Sonic/);
+    assert.equal((await event('notify')).event.type,'progress');
+    if(detail) assert.deepEqual(await event('error'),{action:'error',flow:code,...detail});
+    else {assert.equal((await store()).provider,'openai');await event('done');}
+  }
+});
+
+test('embedded: ChatGPT browser callback, login restore and Pi token rotation', {timeout:35000},async t=>{
+  const prelude=`(${mockOAuth})();`,deviceId=randomUUID();
+  const first=await connect(t,true,null,{login:{},prelude});await first.next('connected');
+  first.control({action:'login',provider:'openai',method:'oauth',deviceId,flow:'browser'});
+  const {event:browser}=await first.event('notify');assert.equal(browser.type,'auth_url');
+  const auth=new URL(browser.url);assert.equal(auth.hostname,'auth.openai.com');
+  assert.equal(auth.searchParams.get('ext_agent_host_id'),'urn:uuid:'+deviceId);
+  assert.equal((await first.event('prompt')).prompt.type,'manual_code');
+  const callback=new URL(auth.searchParams.get('redirect_uri'));assert.equal(callback.hostname,'127.0.0.1');
+  callback.searchParams.set('code','test-code');callback.searchParams.set('client_id','sonic-test');
+  callback.searchParams.set('state','wrong');assert.equal((await fetch(callback)).status,400);
+  callback.searchParams.set('state',auth.searchParams.get('state'));assert.equal((await fetch(callback)).status,200);
+  assert.equal((await first.event('notify')).event.type,'progress');
+  const login=await first.store();await first.event('done');await first.kill();
+  assert.equal(login.credentials.openai.refresh,'first-refresh');login.credentials.openai.expires=1;
+  const second=await connect(t,true,first.home,{login,prelude});
+  const {home:cwd}=await second.next('connected');
+  second.send({type:'open',cwd,session:randomUUID()});
+  assert.equal((await second.next('state')).model.provider,'openai');await second.until('ready');
+  second.send({type:'prompt',message:'Test refresh'});
+  const refreshed=await second.store();assert.equal(refreshed.credentials.openai.refresh,'next-refresh');
+  assert.equal(refreshed.credentials.openai.access,'next-access');
+  await second.kill();
 });

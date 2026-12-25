@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowDown, ArrowUp, ArrowUpRight, BatteryFull, Check, ChevronDown, Copy,
+  ArrowDown, ArrowUp, ArrowUpRight, BatteryFull, Check, ChevronDown,
   FileCode2, GitBranch, GitCompareArrows, Github, Layers, Menu, Plus,
   RotateCcw, ShieldCheck, Signal, SquareTerminal, Terminal, Wifi, X,
 } from 'lucide-react'
@@ -81,51 +81,33 @@ function Preview() {
 }
 
 const features = [
-  [SquareTerminal, 'Local workspaces', 'Open a project in Termux. Pi reads and edits files directly on your phone.'],
+  [SquareTerminal, 'Local workspaces', 'Create a workspace, import a ZIP, or clone a public GitHub project. Pi edits files on your phone.'],
   [ShieldCheck, 'Command approvals', 'Inspect shell commands before they run. Allow one command, approve the task, or deny it.'],
   [GitCompareArrows, 'Git diff review', 'See staged and unstaged changes together in a native Android diff viewer.'],
 ]
 
-const commands = `pkg install nodejs git
-npm install -g --ignore-scripts @earendil-works/pi-coding-agent
-pi`
-
 function Setup() {
-  const [label, setLabel] = useState('Copy')
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(commands)
-      setLabel('Copied')
-    } catch {
-      setLabel('Select text to copy')
-    }
-    setTimeout(() => setLabel('Copy'), 2500)
-  }
   return <section className="split" id="setup">
     <h2>Get started</h2>
     <ol>
-      <li><h3>Install Pi in Termux</h3>
-        <p>Install <a href="https://f-droid.org/packages/com.termux/">Termux</a>, run these commands, then type <code>/login</code> in Pi to connect your provider.</p>
-        <div className="snippet">
-          <button onClick={copy} aria-live="polite"><Copy />{label}</button>
-          <pre>{commands}</pre>
-        </div>
+      <li><h3>Install Sonic</h3>
+        <p>Open <b>Sonic.apk</b> on an ARM64 Android phone. Sonic prepares its tools automatically. See the <a href={`${repo}#build`}>build instructions</a> to create a local APK.</p>
       </li>
-      <li><h3>Build and install Sonic</h3>
-        <p>Follow the <a href={`${repo}#build-in-termux`}>build instructions</a> to create your local Sonic.apk. Open the APK on Android and approve installation.</p>
+      <li><h3>Connect a provider</h3>
+        <p>Tap <b>Sign in or add API key</b>. Use your provider’s account sign-in where supported, or enter a key. Credentials are encrypted on your device. Provider usage may cost extra.</p>
       </li>
-      <li><h3>Connect your workspace</h3>
-        <p>Tap <b>Copy setup</b> in Sonic and run the copied command in Termux. Return to Sonic, tap <b>Connect to Termux</b> and grant permission. Open a trusted project to start.</p>
+      <li><h3>Start a project</h3>
+        <p>Choose <b>New Project</b> to start from scratch, import a ZIP or clone a public GitHub repo. Describe what you want to build.</p>
       </li>
     </ol>
   </section>
 }
 
 const questions = [
-  ['Do I need a computer?', 'No. Pi runs in Termux on your Android device. You can build Sonic and work on your projects without a desktop or a separate web server.'],
-  ['Does my code stay on my phone?', 'Project files live on your phone, but Pi sends model requests, including relevant code and attached images, to your configured provider. Sonic uses your existing Pi login.'],
-  ['What does Termux access allow?', 'Setup enables external commands for all apps with the Termux RUN_COMMAND permission. Grant it only to trusted apps. Pi can read and edit files directly with Termux permissions. Command approval is not a sandbox.'],
-  ['Can I leave a task running?', 'Yes. Enable notifications for completion and approval requests. Reopening Sonic reconnects to the active task unless Android has stopped Sonic or Termux.'],
+  ['Do I need Termux or a computer?', 'No for the default bundled runtime. You can optionally switch to Termux in Settings if you already use Pi there.'],
+  ['Does my code stay on my phone?', 'Project files live on your phone, but Pi sends model requests, including relevant code and attached images, to your configured provider. Export project ZIPs before uninstalling.'],
+  ['What can Pi access?', 'Pi reads and edits files directly. Commands require approval and have the same access as Sonic, including other projects. Only work with code you trust.'],
+  ['Can I leave a task running?', 'Yes. Enable notifications for completion and approval requests. Reopening Sonic reconnects to the active task unless Android has stopped the runtime.'],
 ]
 
 function App() {
@@ -136,7 +118,7 @@ function App() {
         <div className="intro">
           <div className="eyebrow"><Terminal /> Sonic for Android</div>
           <h1>Your code,<br /><em>in your pocket.</em></h1>
-          <p>Bring the Pi coding agent to your phone. Edit files, approve commands, and review diffs in your Termux projects.</p>
+          <p>Build with the Pi coding agent on Android. Edit files, approve commands, and review diffs without setting up a terminal.</p>
           <div className="actions">
             <a className="pill" href="#setup">Get started <ArrowDown /></a>
             <a href="#demo" onClick={e => {

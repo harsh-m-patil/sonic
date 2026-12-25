@@ -16,6 +16,17 @@ test('web, launcher and notification icons share the Inbox mark', () => {
   assert.match(read('android/res/drawable/sonic.xml'), /<monochrome android:drawable="@drawable\/sonic_foreground"/);
 });
 
+test('Sonic manifest is the bundled app with optional Termux runtime', () => {
+  const manifest = read('android/AndroidManifest.xml');
+  assert.match(manifest, /package="dev\.pipocket\.app"/);
+  assert.match(manifest, /android:label="@string\/app_name"/);
+  assert.match(manifest, /android:icon="@drawable\/sonic"/);
+  assert.match(manifest, /android:extractNativeLibs="true"/);
+  assert.match(manifest, /com\.termux\.permission\.RUN_COMMAND/);
+  assert.match(manifest, /<package android:name="com\.termux" \/>/);
+  assert.doesNotMatch(manifest, /pipocket\.alpha|sonic-alpha|alpha_app_name/);
+});
+
 test('app badges use theme-aware monochrome colors', () => {
   const css = read('android/assets/style.css');
   for (const selector of ['.logo', '#projects #disconnect svg']) {

@@ -5,8 +5,10 @@ import android.content.*;
 import android.os.*;
 import org.json.*;
 import java.io.*;
+import java.lang.Process;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.concurrent.*;
@@ -19,6 +21,7 @@ public final class Pocket extends Application {
     private final ExecutorService writes=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private volatile Link current;
+    volatile Path runtime;
     private MainActivity ui;
     private NotificationManager notifications;
     private String connected,thread;
@@ -29,6 +32,21 @@ public final class Pocket extends Application {
     private final HashMap<String,String> results=new HashMap<>();
     private final HashMap<String,JSONObject> newThreads=new HashMap<>();
     boolean running() {return !runs.isEmpty();}
+    private boolean signingIn;
+    boolean signingIn() {return signingIn;}
+    // Keep Pi's callback listener or device poller alive while a browser is foregrounded.
+    void signingIn(boolean active) {
+        if(signingIn==active) return;
+        signingIn=active;
+        if(active) startTaskService();
+        else if(!running()) stopService(new Intent(this,TaskService.class));
+    }
+    boolean embedded() {return true;}
+    // Bundled tools are the default runtime; Termux is opt-in under Settings.
+    boolean bundledRuntime() {
+        if(!embedded()) return false;
+        return !"termux".equals(getSharedPreferences(MainActivity.class.getName(),MODE_PRIVATE).getString("runtime","bundled"));
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -55,13 +73,15 @@ public final class Pocket extends Application {
     private void begin(String session) {
         boolean first=!running();
         runs.putIfAbsent(session,false);
-        if(!first) return;
+        if(first) startTaskService();
+    }
+    private void startTaskService() {
         try {startForegroundService(new Intent(this,TaskService.class));}
         catch(RuntimeException ignored) { /* Android can restrict service starts during backgrounding. */ }
     }
     private void end(String session,boolean error,boolean stopped) {
         if(runs.remove(session)==null) return;
-        if(!running()) stopService(new Intent(this,TaskService.class));
+        if(!running() && !signingIn) stopService(new Intent(this,TaskService.class));
         if(!runs.containsValue(true)) notifications.cancel(3);
         if(!stopped) {
             if(ui==null) results.put(session,error?"Failed":"Finished");
@@ -83,7 +103,7 @@ public final class Pocket extends Application {
                 ui.emit(event.toString());
             } catch(JSONException e){offline("Could not restore connection.");}
         } else if(current==null) {
-            current=new Link();new Thread(current,"Termux link").start();
+            current=new Link();new Thread(current,"Sonic link").start();
         }
     }
     void detach(MainActivity activity) {
@@ -98,7 +118,10 @@ public final class Pocket extends Application {
             runs.clear();stopService(new Intent(this,TaskService.class));notifications.cancel(3);
             if(!reason.isEmpty()) alert(2,"Connection lost",reason);
         }
-        if(ui!=null) ui.emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");
+        if(ui!=null) {
+            ui.providers.close();
+            ui.emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");
+        }
     }
     private void receive(String line) {
         try {
@@ -125,6 +148,20 @@ public final class Pocket extends Application {
         if(ui!=null) ui.emit(line);
         else if(!running()) offline("");
     }
+    // Login responses are never routed through the WebView or task socket.
+    boolean providerRequest(JSONObject request) {
+        Link link=current;
+        if(!bundledRuntime() || link==null || connected==null || link.child==null) return false;
+        writes.execute(()->{
+            if(link!=current) return;
+            try {
+                if("login".equals(request.optString("action")) && "openai".equals(request.optString("provider")))
+                    request.put("deviceId",ProviderKeys.deviceId(this));
+                link.control(request);
+            } catch(IOException | JSONException e) {link.fail("Provider connection lost. Please reconnect.");}
+        });
+        return true;
+    }
     void send(String line) {
         Link link=current;
         if(link==null || line.indexOf('\n')>=0 || line.indexOf('\r')>=0) return;
@@ -142,7 +179,7 @@ public final class Pocket extends Application {
         writes.execute(()->{
             if(link!=current || link.writer==null) return;
             try {link.writer.write(line+"\n");link.writer.flush();}
-            catch(IOException e){link.fail("Connection lost. Reconnect to Termux.");}
+            catch(IOException e){link.fail(bundledRuntime()?"Sonic stopped. Try again to resume.":"Connection lost. Reconnect to Termux.");}
         });
     }
 
@@ -151,6 +188,7 @@ public final class Pocket extends Application {
         volatile ServerSocket listener;
         volatile Socket socket;
         volatile BufferedWriter writer;
+        volatile Process child;
         String secret() {
             byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
             StringBuilder out=new StringBuilder();
@@ -160,6 +198,11 @@ public final class Pocket extends Application {
         void close() {
             try {if(listener!=null) listener.close();} catch(IOException ignored){}
             try {if(socket!=null) socket.close();} catch(IOException ignored){}
+            Process local=child;
+            // Give the bridge time to close its SQLite writers on socket EOF.
+            if(local!=null && local.isAlive()) main.postDelayed(()->{
+                if(local.isAlive()) local.destroyForcibly();
+            },3000);
         }
         void fail(String msg) {main.post(()->{if(current==this) offline(msg);});}
         void launch(int port,String program,String keys) {
@@ -174,10 +217,49 @@ public final class Pocket extends Application {
             try {if(startService(job)==null) fail("Termux command service not found.");}
             catch(RuntimeException e){fail("Could not start Termux: "+e.getMessage());}
         }
+        void launchEmbedded(int port,String script,String proof) throws IOException {
+            try(InputStream version=getAssets().open("runtime.id");InputStream zip=getAssets().open("runtime.zip")) {
+                byte[] id=new byte[64];new DataInputStream(version).readFully(id);
+                runtime=EmbeddedRuntime.install(getCodeCacheDir(),new File(getApplicationInfo().nativeLibraryDir),
+                    new String(id,StandardCharsets.US_ASCII),zip);
+            }
+            if(current!=this) return;
+            String login=ProviderKeys.payload(Pocket.this);
+            File sink=new File("/dev/null");
+            child=EmbeddedRuntime.process(runtime,new File(getFilesDir(),"home"),new File(getCacheDir(),"tmp"),script,port)
+                .redirectError(sink).start();
+            if(current!=this) {child.destroyForcibly();return;}
+            OutputStream in=child.getOutputStream();
+            in.write((proof+" "+login+"\n").getBytes(StandardCharsets.US_ASCII));in.flush();
+            new Thread(this::providerEvents,"Provider events").start();
+            new Thread(()->{
+                try {
+                    int status=child.waitFor();
+                    if(current==this) fail("The local runtime exited ("+status+"). Try again to resume.");
+                } catch(InterruptedException e) {Thread.currentThread().interrupt();}
+            },"Sonic runtime").start();
+        }
+        synchronized void control(JSONObject message) throws IOException {
+            OutputStream stream=child.getOutputStream();
+            stream.write((message.toString()+"\n").getBytes(StandardCharsets.UTF_8));stream.flush();
+        }
+        void providerEvents() {
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(child.getInputStream(),StandardCharsets.UTF_8))) {
+                String line;
+                while((line=reader.readLine())!=null && current==this) {
+                    if(!line.startsWith("{\"action\":")) continue;
+                    JSONObject event=new JSONObject(line);
+                    if("store".equals(event.getString("action"))) {
+                        boolean ok=ProviderKeys.save(Pocket.this,event.getString("payload"));
+                        control(new JSONObject().put("action","saved").put("id",event.getString("id")).put("ok",ok));
+                    } else main.post(()->{if(current==this && ui!=null) ui.providers.receive(event);});
+                }
+            } catch(IOException | JSONException e) {fail("Provider connection lost. Please reconnect.");}
+        }
         String program() throws IOException {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] bytes=new byte[4096];
-            for(String asset:new String[]{"bridge.cjs","durable.cjs"}) {
+            for(String asset:new String[]{"bridge.cjs","durable.cjs","providers.cjs"}) {
                 try(InputStream in=getAssets().open(asset)) {
                     int size;
                     while((size=in.read(bytes))!=-1) out.write(bytes,0,size);
@@ -191,7 +273,8 @@ public final class Pocket extends Application {
                 String hello=secret(),reply=secret(),script=program();
                 listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
                 int port=listener.getLocalPort();
-                main.post(()->launch(port,script,hello+" "+reply));
+                if(bundledRuntime()) launchEmbedded(port,script,hello+" "+reply);
+                else main.post(()->launch(port,script,hello+" "+reply));
                 long end=SystemClock.elapsedRealtime()+15000;
                 while(current==this) {
                     int left=(int)(end-SystemClock.elapsedRealtime());
@@ -211,10 +294,10 @@ public final class Pocket extends Application {
                         String record=line;
                         main.post(()->{if(current==this) receive(record);});
                     }
-                    fail("Termux disconnected. Reconnect to resume.");return;
+                    fail(bundledRuntime()?"Sonic stopped. Try again to resume.":"Termux disconnected. Reconnect to resume.");return;
                 }
-            } catch(SocketTimeoutException e){fail("No reply from Termux. Check the setup command, then reopen Termux and retry.");}
-            catch(IOException e){fail("Termux connection: "+e.getMessage());}
+            } catch(SocketTimeoutException e){fail(bundledRuntime()?"Sonic took too long to start. Try again.":"No reply from Termux. Check the setup command, then reopen Termux and retry.");}
+            catch(IOException | RuntimeException e){fail((bundledRuntime()?"Sonic runtime: ":"Termux connection: ")+e.getMessage());}
             finally {close();}
         }
     }

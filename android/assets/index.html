@@ -13,6 +13,7 @@
 <script src="review.js" defer></script>
 <script src="attachments.js" defer></script>
 <script src="inbox.js" defer></script>
+<script src="login.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -55,7 +56,7 @@
 <symbol id="stop" viewBox="0 0 24 24"><rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2"/></symbol>
 <symbol id="edit" viewBox="0 0 24 24"><path d="M19 13v7H4V5h8m-3 9 1-4 8-8 4 4-8 8-5 1z"/></symbol>
 </defs></svg>
-<section id="setup" class="scroll">
+<section id="setup" class="scroll" hidden>
  <div class="page">
   <header><svg class="logo"><use href="#mark"/></svg><b>Sonic</b><span class="spacer"></span><button id="install"><svg><use href="#help"/></svg>Install Pi</button><button id="theme" aria-label="Appearance"><svg><use href="#appearance"/></svg></button></header>
   <div class="intro">
@@ -70,10 +71,10 @@
      <use href="#mark" width="24" height="24" transform="matrix(1.35 .7 -1.35 .7 0 -17)"/>
     </g>
    </svg>
-   <h1>Code from your phone</h1>
-   <p>Connect Pi to your local projects in Termux using your existing Pi login.</p>
+   <h1 id="setupTitle">Code from your phone</h1>
+   <p id="setupNote">Connect Pi to your local projects in Termux using your existing Pi login.</p>
   </div>
-  <div class="steps">
+  <div id="steps" class="steps">
    <div class="step"><strong>1</strong><div><h2>Set up Termux</h2><p>Run the setup command once in Termux to allow external commands.</p></div></div>
    <div class="setup-actions">
     <button id="copySetup"><svg><use href="#copy"/></svg><span>Copy setup</span></button>
@@ -95,6 +96,11 @@
    <button id="browse" aria-label="Open folder to start a new thread"><svg><use href="#addFolder"/></svg></button>
   </header>
   <h1>Inbox</h1>
+  <div id="providerIntro" hidden>
+   <h2>Connect a model provider</h2>
+   <p>Sign in with an account or use an API key. You can create and browse projects without signing in.</p>
+   <button id="addProvider" class="primary">Sign in or add API key</button>
+  </div>
   <div class="inbox-grid">
    <button id="allAgents"><svg aria-hidden="true"><use href="#agentsIcon"/></svg><span>All Agents <b id="allCount"></b></span></button>
    <button id="attention"><svg aria-hidden="true"><use href="#alert"/></svg><span>Needs Attention <b id="attentionCount"></b></span><small id="attentionNote" hidden></small></button>
@@ -125,7 +131,7 @@
  <main id="transcript" class="scroll">
   <div id="welcome">
    <svg class="logo" aria-hidden="true"><use href="#mark"/></svg>
-   <h1>What should we build?</h1><p>Pi can edit files directly. You’ll review commands before they run in Termux.</p>
+   <h1>What should we build?</h1><p id="welcomeNote">Pi can edit files directly. You’ll review commands before they run in Termux.</p>
    <div id="ideas"></div>
   </div>
   <div id="messages" aria-live="polite"></div>
@@ -136,6 +142,7 @@
    <div id="activity" hidden role="status"><i></i><span id="activityLabel"></span><span id="thought" aria-hidden="true" hidden><span id="thoughtElapsed"></span></span></div>
    <button id="review" hidden>Review</button>
   </div>
+  <button id="chatProvider" hidden>Connect a provider to send tasks<svg><use href="#right"/></svg></button>
   <div id="composer">
    <button id="collapse" aria-label="Dismiss keyboard" hidden></button>
    <div id="attachments" class="photos" aria-live="polite"></div>
