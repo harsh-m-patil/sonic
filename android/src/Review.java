@@ -4,12 +4,12 @@ import android.app.*;
 import android.graphics.*;
 import android.content.Context;
 import android.content.res.Configuration;
-import android.util.Base64;
 import android.view.*;
 import android.webkit.*;
 import android.widget.*;
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
 import org.json.JSONObject;
 import java.util.*;
 import java.util.regex.*;
@@ -54,17 +54,22 @@ final class Review extends Dialog {
         WebSettings settings=preview.getSettings();
         settings.setJavaScriptEnabled(false);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
         settings.setBlockNetworkLoads(true);settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
+        final String documentUrl="https://artifact.invalid/preview.html";
+        String policy="<meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\"><meta name=viewport content=\"width=device-width, initial-scale=1\">";
+        final byte[] document=(policy+source).getBytes(StandardCharsets.UTF_8);
         preview.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request) {
-                return new WebResourceResponse("text/plain","UTF-8",null);
+                // Serve only the top-level document; never fetch artifact URLs.
+                if(request.isForMainFrame() && documentUrl.equals(request.getUrl().toString()))
+                    return new WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(document));
+                return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
             }
         });
-        String policy="<meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\"><meta name=viewport content=\"width=device-width, initial-scale=1\">";
         root.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
         setOnDismissListener(d->{root.removeView(preview);preview.destroy();});
         show();
-        preview.loadData(Base64.encodeToString((policy+source).getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP),"text/html","base64");
+        preview.loadUrl(documentUrl);
     }
     void diagram(String source,boolean dark) {
         // JS is needed by Mermaid, but NEVER add a JavascriptInterface here.

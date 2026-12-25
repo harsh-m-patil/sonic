@@ -1,3 +1,5 @@
+@font-face {font-family:Geist;src:url('fonts/Geist.ttf') format('truetype');font-style:normal;font-weight:100 900;font-display:swap}
+@font-face {font-family:'Geist Mono';src:url('fonts/GeistMono.ttf') format('truetype');font-style:normal;font-weight:100 900;font-display:swap}
 :root {
   color-scheme:dark;
   --bg:#141414; --bg-elevated:#202020; --panel:#242424; --raised:#303030; --code:#1c1c1c; --sheet:#202020;
@@ -5,9 +7,9 @@
   --accent:#80b4fa; --tint:#1e2d48; --primary:#89b4ff; --on-primary:#0c1424;
   --compact:#414141; --compact-button:#505050; --compact-ink:#ddd;
   --red:#f0a39e; --error:#3a2426; --shade:#040508c0;
-  --mono:ui-monospace,SFMono-Regular,monospace; --radius:12px; --small:8px; --gutter:20px; --pill:999px;
+  --mono:'Geist Mono',ui-monospace,monospace; --radius:12px; --small:8px; --gutter:20px; --pill:999px;
   --ease:cubic-bezier(.23,1,.32,1); --slide:cubic-bezier(.32,.72,0,1);
-  font:100%/1.5 system-ui,-apple-system,BlinkMacSystemFont,sans-serif; color:var(--ink); background:var(--bg);
+  font:100%/1.5 Geist,system-ui,sans-serif; color:var(--ink); background:var(--bg);
   -webkit-tap-highlight-color:transparent; -webkit-text-size-adjust:100%; accent-color:var(--accent);
   font-feature-settings:"kern" 1,"liga" 1;
 }
@@ -204,7 +206,7 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #composer {
   --surface:var(--bg-elevated);--action:var(--raised);--action-ink:var(--dim);
   --grip:0px;--editor:clamp(48px,18vh,94px);
-  display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto;align-items:center;
+  display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto auto;align-items:center;
   grid-template-rows:var(--grip) auto var(--editor) minmax(44px,auto);
   border-radius:28px;padding:6px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)
 }
@@ -231,9 +233,10 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #model {grid-area:4/2;justify-self:start;max-width:100%;padding:6px 8px 6px 16px;gap:4px;font-size:.9375rem;font-weight:450;color:var(--dim)}
 #model svg {width:16px;height:16px}
 #model:disabled {opacity:1}
-#steer {grid-area:4/3}
-#dictate {grid-column:4}
-#send {grid-column:5;--action:var(--ink);--action-ink:var(--bg)}
+#paste {grid-column:3}
+#steer {grid-area:4/4}
+#dictate {grid-column:5}
+#send {grid-column:6;--action:var(--ink);--action-ink:var(--bg)}
 #send svg {stroke-width:2.2}
 #steer,#review {flex:none;color:var(--accent);padding-inline:12px}
 .photos {display:flex;flex-wrap:wrap;gap:8px}

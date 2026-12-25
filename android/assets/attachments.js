@@ -64,11 +64,16 @@ function setupAttachments() {
     pick.disabled=$('attach').disabled;
     panel.append(pick,row('clipboard','Paste image or text','',()=>{close();$('paste').click()}));
   };
-  // Leave ordinary text paste to the editor. Some WebViews expose an image as
-  // a File, while others only expose it through Android's clipboard service.
+  // Leave ordinary text paste to the editor. Android can emit a paste event
+  // without exposing any clipboard data; use the native bridge in that case.
   draft.addEventListener('paste',async event=>{
     const file=Array.from(event.clipboardData?.files || []).find(f=>f.type.startsWith('image/'));
-    if(!file) return;
+    if(!file) {
+      if(!event.clipboardData?.getData?.('text/plain')) {
+        event.preventDefault();$('paste').click();
+      }
+      return;
+    }
     event.preventDefault();
     if(images.length>=imageLimit) return toast('Attach up to three images per message.');
     if(!beginImport()) return;

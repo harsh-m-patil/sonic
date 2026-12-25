@@ -427,6 +427,7 @@ function resize() {
   if(composer.dataset.mode!==mode) {composer.dataset.mode=mode;scroll();}
   $('collapse').hidden=!editing;
   $('model').hidden=mode==='compact';
+  $('paste').hidden=mode==='compact';
   const canSend=!importing && !!(draft.value.trim() || images.length);
   $('attachMenu').disabled=$('dictate').disabled=$('paste').disabled=phase!=='ready' || importing;
   $('attach').disabled=$('paste').disabled || images.length>=imageLimit;

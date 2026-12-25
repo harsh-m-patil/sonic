@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data:; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Sonic</title>
 <link rel="stylesheet" href="style.css">
 <script src="vendor/marked.js" defer></script>
@@ -118,7 +118,7 @@
    <button id="dictate" class="icon-btn" aria-label="Dictate message" hidden><svg><use href="#mic"/></svg></button>
    <button id="send" class="icon-btn" aria-label="Send" hidden><svg><use href="#up"/></svg></button>
    <button id="attach" hidden aria-label="Attach image"></button>
-   <button id="paste" hidden aria-label="Paste text or image"></button>
+   <button id="paste" class="icon-btn" hidden aria-label="Paste text or image"><svg><use href="#clipboard"/></svg></button>
   </div>
  </footer>
 </section>

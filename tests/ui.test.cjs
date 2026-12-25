@@ -209,7 +209,9 @@ test('composer stays stable across focus, long input, steering, stop and IME dis
   const editor=$('draft'),mode=()=>$('composer').dataset.mode;
   assert.equal(mode(),'compact');assert($('send').hidden && $('model').hidden && !$('dictate').hidden);
   assert(!$('send').classList.contains('primary'));
+  assert($('paste').hidden);
   editor.focus();assert.equal(mode(),'editing');assert(!$('model').hidden);
+  assert(!$('paste').hidden);
   window.innerWidth=360;window.innerHeight=460;window.dispatchEvent(new window.Event('resize'));
   editor.value='test\n'.repeat(100);editor.oninput();
   assert.equal(mode(),'editing');assert(!editor.style.height);assert(!$('send').hidden);
@@ -302,7 +304,7 @@ test('text paste replaces the selection and stale or failed image imports do not
 
 test('WebView paste consumes an image file but leaves text paste to the editor',async()=>{
   let released=false;
-  const {$,start,window,document,sent}=app([],false,null,{
+  const {$,start,window,document,sent,emit}=app([],false,null,{
     createImageBitmap:async()=>({width:3200,height:1800,close(){released=true}})
   });
   const canvas=document.createElement('canvas');
@@ -311,11 +313,14 @@ test('WebView paste consumes an image file but leaves text paste to the editor',
   const create=document.createElement.bind(document);
   document.createElement=tag=>tag==='canvas'?canvas:create(tag);
   start();
-  const paste=files=>{
-    const event=new window.Event('paste',{cancelable:true});event.clipboardData={files};
+  const paste=(files,text='')=>{
+    const event=new window.Event('paste',{cancelable:true});event.clipboardData={files,getData:()=>text};
     $('draft').dispatchEvent(event);return event.defaultPrevented;
   };
-  assert(!paste([]));assert(paste([{type:'image/png',size:3200}]));
+  assert(!paste([],'ordinary text'));
+  assert(paste([]));assert.equal(sent.at(-1).type,'paste');
+  emit('attachment',{epoch:sent.at(-1).epoch});
+  assert(paste([{type:'image/png',size:3200}]));
   await new Promise(resolve=>setImmediate(resolve));
   assert(released);assert.equal(canvas.width,1600);assert.equal(canvas.height,900);
   $('send').click();assert.deepEqual(sent.at(-1).images,[{type:'image',mimeType:'image/jpeg',data:'YQ=='}]);
