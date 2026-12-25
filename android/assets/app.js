@@ -421,6 +421,7 @@ function showFolders(data) {
   line.append(field,button('Go',go,''));panel.append(line);
   if(!data) return;
   const list=el('div','dirs scroll'),root=standalone() && data.cwd===home;
+  const termuxHome=termuxRuntime() && data.cwd===home;
   if(data.cwd!==data.parent && (!standalone() || !root && inProjects(data.parent))) list.append(row('up','Parent folder','',()=>navigate(data.parent)));
   for(const name of data.names) {
     const item=row('folder',name,'',()=>navigate(data.cwd+'/'+name));
@@ -428,7 +429,7 @@ function showFolders(data) {
   }
   if(!data.names.length) list.append(el('p','notice',root?'No projects yet. Create one to get started.':'No visible subfolders. You can open this folder.'));
   if(data.more) list.append(el('p','','Showing 500 folders. Type a path above for others.'));
-  if(root) {
+  if(root || termuxHome && folderMode==='project') {
     panel.append(list,button('New Project',()=>newProject(folderMode==='quick'),'primary'));return;
   }
   const select=button('',()=>{
@@ -763,7 +764,7 @@ window.receive=e=>{
     return;
   }
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
-  if(standalone() && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
+  if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
   switch(e.kind) {

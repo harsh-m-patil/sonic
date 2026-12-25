@@ -87,8 +87,12 @@ function newProject(quick=false,values=creating,error='') {
   }
   field('Project name',name);field('Public GitHub URL (optional)',url);
   submit.setAttribute('aria-live','polite');update();
-  panel.append(el('p','project-note',storageNote),message,submit,archive,
-    el('p','project-note','ZIP imports start a fresh Git history. Up to 128 MiB unpacked and 10,000 entries.'));
+  const note=inboxStandalone()?storageNote:'Folders are created in your Termux home.';
+  const tail=inboxTermuxRuntime()?
+    el('p','project-note','Use a public HTTPS GitHub URL for a shallow clone, or leave it blank for an empty folder with Git initialized.'):
+    el('p','project-note','ZIP imports start a fresh Git history. Up to 128 MiB unpacked and 10,000 entries.');
+  panel.append(el('p','project-note',note),message,submit);
+  if(!inboxTermuxRuntime()) panel.append(archive,tail);else panel.append(tail);
 }
 function projectResult(e) {
   if(!creating || e.id!==creating.id) return;
@@ -232,7 +236,7 @@ function chooseWorkspace() {
   const paths=workspacePaths();
   if(inboxTermuxRuntime() && !paths.length) return browse('~','quick');
   modal('chooseWorkspace','New thread in…');
-  if(inboxStandalone()) panel.append(row('plus','New Project','',()=>newProject(true)));
+  if(inboxStandalone() || inboxTermuxRuntime()) panel.append(row('plus','New Project','',()=>newProject(true)));
   panel.append(row('addFolder','Open another folder','',()=>browse('~','quick')));
   if(paths.length) filterList(panel,paths.map(cwd=>({text:pathLabel(cwd).toLowerCase(),value:cwd})),
     'Search folders',cwd=>folderRow(cwd,startQuick));
@@ -256,7 +260,7 @@ function setupInbox() {
   for(const [id,filter] of Object.entries(inboxFilters)) $(id).onclick=()=>showAgents(filter);
   $('inboxSearch').onclick=()=>showAgents(inboxFilters.allAgents,true);
   $('addProject').onclick=()=>browse('~','project');
-  $('newProject').onclick=inboxStandalone()?()=>newProject():$('addProject').onclick;
+  $('newProject').onclick=(inboxStandalone() || inboxTermuxRuntime())?()=>newProject():$('addProject').onclick;
   const quick=$('quickDraft');
   quick.value=localStorage.getItem('inboxDraft') || '';
   quick.oninput=updateQuickDraft;updateQuickDraft();

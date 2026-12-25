@@ -304,7 +304,7 @@ async function main() {
       const respond=data=>send({kind:type,id,epoch,session,...data});
       try {
         if(type==='browse') send({kind:'folders',id,...browse(req.path)});
-        else if(embedded && type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
+        else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);
