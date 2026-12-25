@@ -60,7 +60,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","vendor/marked.js","markdown.js","operations.js","review.js","attachments.js","app.js","style.css"}) {
+                for(String asset:new String[]{"index.html","vendor/marked.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","app.js","style.css"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith("js")?"application/javascript":asset.endsWith("css")?"text/css":"text/html";
                     try {return new WebResourceResponse(mime,"UTF-8",getAssets().open(asset));}

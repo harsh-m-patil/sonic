@@ -31,7 +31,7 @@ async function importLegacy(dir,session,root,engine) {
   },ctx);
 }
 
-async function openDurable(dir,{cwd,session},emit) {
+async function openDurable(dir,{cwd,session},emit,launch,seed) {
   const engine=await loadEngine();
   const {durable,ctx,schema,storage,environment,coding,ai,runtime,resolver,search}=engine;
   const {Harness,createRegistry,defineExtension,defineTool,defineSignal,hook,ToolTask,GenerationTask}=durable;
@@ -43,6 +43,13 @@ async function openDurable(dir,{cwd,session},emit) {
   const ref=m=>({provider:m.provider,modelId:m.id});
   const agent={cwd,instructions:'You are Sonic, a coding assistant in Termux on Android. Work in '+cwd+'. Inspect files before editing. Ask before destructive changes. Never retry a denied command.'};
   if(initial.model) Object.assign(agent,{model:ref(initial.model),thinkingLevel:ai.clampThinkingLevel(initial.model,initial.thinkingLevel)});
+  if(seed) {
+    Object.assign(agent,seed.settings);
+    agent.instructions+=' You are a subagent. Work on the assigned task and report your findings concisely. Other agents share this workspace; avoid conflicting edits.';
+  }
+  const Lineage=durable.defineDoc({scope:'session',kind:'sonic.lineage',version:1,
+    initial:()=>({children:[]}),checkpointWhen:()=>true});
+  let lineage;
   const registry=createRegistry();
   registry.install(coding.createCodingTools());
   const tools=[search[0].createLsTool(cwd),search[1].createFindTool(cwd),search[2].createGrepTool(cwd)].map(t=>defineTool({
@@ -52,6 +59,35 @@ async function openDurable(dir,{cwd,session},emit) {
       return {output:response.content};
     }
   }));
+  // A tool replay reuses the same child IDs, and each child's first input
+  // has a durable requestId. Neither side of a restart duplicates work.
+  async function delegate(tasks,settings,api,context) {
+    const depth=(lineage?.self?.depth || 0)+1;
+    if(depth>2) throw Error('Subagents can nest two levels deep.');
+    if(tasks.some(task=>!task.trim())) throw Error('Provide a task for each subagent.');
+    const plan=tasks.map(task=>({session:randomUUID(),parent:session,cwd,depth,time:Date.now(),
+      title:task.trim().replace(/\s+/g,' ').slice(0,80)}));
+    const children=api ? await api.memo('subagents',plan,context) : plan;
+    await harness.commit(async tx=>{
+      const doc=await tx.doc(Lineage);
+      for(const child of children) if(!doc.children.some(c=>c.session===child.session)) doc.children.push(child);
+    },context || ctx);
+    lineage=await harness.snapshot(Lineage,ctx);
+    return Promise.allSettled(children.map((child,i)=>launch(child,tasks[i],settings,context)));
+  }
+  const subagent=defineTool({
+    name:'subagent',replay:'safe',
+    description:'Delegate 1–3 independent tasks to parallel, user-visible agents in this workspace. Each gets only its task, not your chat. Supply self-contained instructions. Waits for their final reports. Avoid overlapping edits and never delegate to bypass a denied command.',
+    parameters:schema.obj({tasks:schema.arr(schema.str({minLength:1,maxLength:16000}),{minItems:1,maxItems:3})}),
+    async execute({tasks},api,context) {
+      const {model,thinkingLevel}=await api.agent(context);
+      const results=await delegate(tasks,{model,thinkingLevel},api,context);
+      const reports=results.map((r,i)=>`Subagent ${i+1}: `+(r.status==='fulfilled'?r.value:`Failed: ${r.reason.message}`));
+      return {isError:results.every(r=>r.status==='rejected'),output:[{type:'text',text:reports.join('\n\n')}]};
+    }
+  });
+  tools.push(subagent);
+  if(seed?.info.depth>=2) agent.tools={remove:[subagent]};
   // Each signal belongs to one tool task. Park before execution; only the
   // explicit decision persists. A task-wide grant never survives a restart.
   const Approval=defineSignal({name:'sonic.approval',version:1,schema:schema.obj({allow:schema.bool()})});
@@ -72,11 +108,11 @@ async function openDurable(dir,{cwd,session},emit) {
   // lock on process death, including SIGKILL, without stale PID files.
   const file=path.join(dir,session+'.sqlite');
   const lock=new (require('node:sqlite').DatabaseSync)(file+'.lock');
-  let harness,watch,closing=false;
+  let harness,watch,graph,closing=false;
   async function close() {
     closing=true;
-    try {await watch?.stop();await harness?.close(ctx);}
-    finally {lock.close();}
+    try {await graph?.stop();await watch?.stop();await harness?.close(ctx);}
+    finally {lock.close();await models.dispose();}
   }
   try {
     lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
@@ -86,11 +122,16 @@ async function openDurable(dir,{cwd,session},emit) {
     const root=await harness.root(ctx,{agent});
     const saved=await root.agent(ctx);
     let current=saved.model && models.getModel(saved.model.provider,saved.model.modelId),level=saved.thinkingLevel;
-    const state=()=>emit({kind:'state',model:model(current),level});
+    lineage=await harness.snapshot(Lineage,ctx);
+    if(seed && !lineage?.self) {
+      await harness.commit(async tx=>{(await tx.doc(Lineage)).self=seed.info;},ctx);
+      lineage=await harness.snapshot(Lineage,ctx);
+    }
+    const state=()=>emit({kind:'state',model:model(current),level,lineage});
     const levels=()=>current?ai.getSupportedThinkingLevels(current):[];
     if(! (await root.entries({},1,undefined,ctx)).items.length) await importLegacy(dir,session,root,engine);
     watch=await root.watch(ctx,{min:150,max:300});
-    let view=watch.value,partial='',busy=false,activity='';
+    let view=watch.value,partial='',busy=!!view.docs['pi.live']?.run,activity='',failed=false;
     function update(next,replay=false) {
       const live=next.docs['pi.live'] || {};
       const last=view.entries.at(-1)?.id;
@@ -111,7 +152,13 @@ async function openDurable(dir,{cwd,session},emit) {
         for(const image of row.images) budget-=image.data.length;
         if(budget<0) delete row.images;
       }
-      for(const row of rows) {if(row.kind==='answer') partial='';emit(row);}
+      for(const row of rows) {
+        if(row.kind==='answer') {
+          partial='';
+          if(!replay) failed=!!row.error;
+        }
+        emit(row);
+      }
       const generation=live.generation;
       const body=text(generation?.message?.content);
       if(body.length>partial.length) emit({kind:'delta',body:body.slice(partial.length)});
@@ -120,11 +167,14 @@ async function openDurable(dir,{cwd,session},emit) {
       if(live.runFailure && live.runFailure.reason!=='aborted' && (replay || wasBusy && !busy) && !rows.some(r=>r.error)) {
         emit({kind:'answer',body:'',history:replay,error:live.runFailure.detail || live.runFailure.reason});
       }
-      if(replay) emit({kind:'ready',busy});
+      if(replay) emit({kind:'ready',busy,stopping});
       if(!busy) {
         pending=null;shown=null;activity='';
-        if(!replay && wasBusy) emit({kind:'idle',aborted:stopping || live.runFailure?.reason==='aborted'});
-        stopping=false;
+        if(!replay && wasBusy) {
+          const aborted=stopping || live.runFailure?.reason==='aborted';
+          emit({kind:'idle',aborted,failed:!aborted && (failed || !!live.runFailure)});
+        }
+        stopping=failed=false;
         return;
       }
       // Only the current block indicates thinking, not the whole run or the
@@ -136,15 +186,41 @@ async function openDurable(dir,{cwd,session},emit) {
       if(status && activity!==status) emit({kind:'activity',body:status,thinking});
       else if(!status && activity==='Thinking…' && !rows.length) emit({kind:'activity',body:'Working…',thinking:false});
       activity=status;
-      if(pending && shown!==pending.id && live.tools?.some(t=>t.taskId===pending.task && t.status==='sleeping')) {
+      if(replay) publishApproval();
+    }
+    // After a restart the gate runs again but the conversation's tool slot
+    // can stay 'sleeping' throughout. Observe the actual task parking instead.
+    function publishApproval() {
+      if(pending && shown!==pending.id && graph.value.tasks[pending.task]?.state.status==='sleeping') {
         shown=pending.id;emit({kind:'approval',id:pending.id,body:pending.body});
       }
     }
+    graph=await harness.watchTaskGraph(ctx);
+    graph.start(async call=>{if(call.kind==='value') publishApproval();});
     watch.start(async call=>{if(call.kind==='value') update(call.value);});
+    // Schedule surviving runs only once the bridge can route their events.
+    function replay() {update(view,true);if(busy) harness.resume();}
+    async function startTask(content) {
+      return root.submit({type:'input',content,requestId:'sonic.initial',whenBusy:'reject'},ctx);
+    }
+    async function report(submission,context) {
+      const settled=await submission.wait(context);
+      if(settled.status!=='done') throw Error(settled.detail || settled.reason);
+      const entry=await root.commit(tx=>tx.entry(settled.answer),context);
+      const body=text(entry?.model?.find(m=>m.role==='assistant')?.content);
+      return body.length>16000?body.slice(0,16000)+'\n… Report truncated':body || 'Completed without a text reply.';
+    }
     watch.closed.then(end=>{if(!closing) emit({kind:'closed',error:end.error?.message || 'Pi Durable stopped. Reopen the thread.'});});
     async function command(req) {
       switch(req.type) {
         case 'get_state':return state();
+        case 'subagent': {
+          if(!current) throw Error('Select a model first.');
+          if(typeof req.message!=='string' || req.message.length>16000) throw Error('Provide a task up to 16,000 characters.');
+          const [result]=await delegate([req.message],{model:ref(current),thinkingLevel:level});
+          if(result.status==='rejected') throw result.reason;
+          return;
+        }
         case 'get_available_models':return emit({kind:'models',models:(await models.getAvailable()).map(model)});
         case 'get_available_thinking_levels':return emit({kind:'levels',levels:levels()});
         case 'set_model': {
@@ -178,6 +254,6 @@ async function openDurable(dir,{cwd,session},emit) {
         }
       }
     }
-    return {close,command,replay:()=>update(view,true)};
+    return {close,command,startTask,report,isBusy:()=>busy,replay};
   } catch(err) {await close();throw err;}
 }

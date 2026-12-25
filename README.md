@@ -38,10 +38,28 @@ Approve the installation in Android, then:
 
 ## Appearance
 
-Sonic follows the Android theme by default. Select **System**, **Light** or **Dark** from the appearance icon during setup, the **Termux** menu on Workspaces, or the workspace menu in a thread.
+Sonic follows the Android theme by default. Select **System**, **Light** or **Dark** from the appearance icon during setup, the Sonic icon in the Inbox, or the workspace menu in a thread.
+
+## Inbox
+
+Press Back in a thread or choose **Workspaces → Inbox**. Tap **All Agents** to see recent threads, **Working** for running tasks, or **In Review** for commands waiting for approval. **Needs Attention** collects failures and replies finished in other threads until you open them.
+
+**Workspaces** groups recent threads by folder. Use **New Project** to pin an existing Termux folder to **Projects**. Unpinning only removes the shortcut. Tap the search icon to find a folder or thread, or the folder-plus icon to open another folder.
+
+Type or dictate in the bottom bar, then choose a workspace. Sonic opens a new thread with the draft for review; nothing is sent automatically.
+
+## Subagents
+
+Ask Pi to delegate work, for example: “Use two subagents: one to inspect the UI and one to review the tests. Summarize their findings.” The `subagent` tool runs up to three independent tasks per call in parallel and returns their final reports to the parent. Subagents can nest two levels below the original thread. Each uses the parent’s workspace, model and reasoning level, with its own history and shell approvals. Each makes its own provider requests.
+
+You can also use **⋯ → New subagent** to start a linked thread yourself without interrupting the parent. These manually started tasks report in their own thread, not automatically into the parent’s conversation.
+
+Tap the branch bar below the chat header to see **Thread lineage** and jump between the parent, siblings and children. Subagents also appear in the Inbox. Open one to steer it, review commands, stop it or send follow-ups. Stopping a parent leaves its running children independent; stopping a delegated child reports the interruption to the waiting parent. After a bridge restart, reopen the parent to resume a pending delegation.
 
 ## Working in a thread
 
+- Start another task with **⋯ → New thread**, or go back to **Workspaces** to switch threads or folders. Running tasks keep going. Recent threads show **Running** or **Review**; a dot on the back arrow means another thread needs command approval.
+- Open a thread to steer, stop or approve commands for that thread only. Threads in the same folder share files, so avoid having them edit the same files at once.
 - The header shows execution status and the thread’s cumulative token usage when reported by Pi. Open **⋯ → Model and reasoning** for the exact count. This is not the remaining context window.
 - Tap the message bar to expand the editor. Tap its top handle to dismiss the keyboard. The microphone opens Android’s speech recognizer, if installed. The recognizer may process audio online; the returned text goes into the draft for review, not directly to Pi.
 - The activity line shows the current action. Tap a tool row or an operations summary to see individual commands, errors and output. If you dismiss a command request, tap **Review** to reopen it.
@@ -54,9 +72,9 @@ Sonic follows the Android theme by default. Select **System**, **Light** or **Da
 
 ## Resume and disconnect
 
-Pi Durable stores conversations in SQLite under `~/.pi/pocket/<workspace hash>/`, with one active thread per bridge. Existing Pi JSONL sessions are imported when first opened without replaying their user prompts as new requests.
+Pi Durable stores each thread in a separate SQLite database under `~/.pi/pocket/<workspace hash>/`. Existing Pi JSONL sessions are imported when first opened without replaying their user prompts as new requests.
 
-Sonic remembers recent threads, the active workspace and drafts on the device. Reopening reconnects to the last thread and shows up to 150 recent messages. A foreground service holds the link during a user-started task, including when the activity closes. Reopening during a run reattaches to the same live bridge and runtime. Android can still stop Sonic or Termux; a stopped process cannot continue executing. Task-wide command grants do not survive a runtime restart. If a prompt was not saved, the app tries to recover it as a draft rather than sending it as a new task. **Disconnect Termux** ends the link and disables automatic reconnection until you connect again.
+Sonic remembers recent threads, the active workspace and drafts on the device. Reopening reconnects to the last thread and shows up to 150 recent messages. A foreground service holds the link until the last task finishes, including when the activity closes. Reopening during a run reattaches to the live bridge and restores running and pending approval indicators. Android can still stop Sonic or Termux; a stopped process cannot continue executing. Task-wide command grants do not survive a runtime restart. If a prompt was not saved, the app tries to recover it as a draft rather than sending it as a new task. **Disconnect Termux** stops execution across all threads and disables automatic reconnection until you connect again.
 
 ## Build in Termux
 

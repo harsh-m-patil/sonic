@@ -4,7 +4,7 @@ const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const {execFile} = require('node:child_process');
-const {createHash} = require('node:crypto');
+const {createHash,randomUUID} = require('node:crypto');
 const home = process.env.HOME;
 const bin = path.join(process.env.PREFIX,'bin');
 const run = require('node:util').promisify(execFile);
@@ -125,7 +125,8 @@ function text(content) {
   return typeof content==='string' ? content : (content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n');
 }
 function tool(id,name,args) {
-  const label=args?.command || (args?.pattern ? args.pattern+(args.path?' in '+args.path:'') : args?.path);
+  const label=name==='subagent' && Array.isArray(args?.tasks) ? args.tasks.join(' · ') :
+    args?.command || (args?.pattern ? args.pattern+(args.path?' in '+args.path:'') : args?.path);
   return {kind:'tool',id,name,label:String(label || '').slice(0,2000)};
 }
 function result(id,r,failed) {
@@ -166,7 +167,7 @@ function message(m,history=false) {
   return [];
 }
 const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
-const commands=new Set(['prompt','steer','abort','decision','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level']);
+const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level']);
 async function main() {
   const timeout=setTimeout(()=>process.exit(1),15000);
   const {value:pair}=await lines(process.stdin).next();
@@ -178,39 +179,82 @@ async function main() {
   socket.write(hello+'\n');
   if((await input.next()).value!==reply) {clearTimeout(timeout);socket.destroy();return;}
   clearTimeout(timeout);
-  let active;
+  // Only the selected view accepts commands. Other running sessions retain
+  // their own harness and approval gate, but don't stream transcripts to Android.
+  const threads=new Map();
+  let selected,disconnected=false;
   const send=obj=>!socket.destroyed && socket.write(JSON.stringify(obj)+'\n');
-  async function stop() {
-    const previous=active; active=null;
-    await previous?.close();
+  function release(thread) {
+    if(selected===thread) selected=null;
+    return thread.closing ??= thread.opening.then(()=>thread.close()).catch(err=>console.error(err.message))
+      .finally(()=>threads.delete(thread.session));
+  }
+  function retire(thread) {
+    if(thread!==selected && !thread.holds && !thread.isBusy()) release(thread);
+  }
+  // A parent holds a reference while collecting the exact submission's answer.
+  // Changing the selected view never changes who receives that answer.
+  async function acquire(cwd,session,seed) {
+    if(!/^[a-f0-9-]{36}$/.test(session)) throw Error('Invalid session');
+    // A background run can finish just as it is reopened. Wait for its
+    // single-writer lock to be released before creating a replacement.
+    const closing=threads.get(session)?.closing;
+    if(closing) await closing;
+    if(disconnected) throw Error('Bridge disconnected');
+    let thread=threads.get(session);
+    if(thread && thread.cwd!==cwd) throw Error('Session already open in another workspace.');
+    if(!thread) {
+      const dir=path.join(home,'.pi','pocket',createHash('sha256').update(cwd).digest('hex'));
+      fs.mkdirSync(dir,{recursive:true,mode:0o700});
+      thread={cwd,session,holds:0};
+      threads.set(session,thread);
+      const emit=event=>{
+        if(threads.get(session)!==thread || thread.closing) return;
+        const background=thread!==selected;
+        if(!background || ['approval','idle','closed'].includes(event.kind))
+          send({...event,session,epoch:thread.epoch});
+        if(event.kind==='closed') release(thread);
+        else if(event.kind==='idle') retire(thread);
+      };
+      thread.opening=openDurable(dir,thread,emit,launch,seed).then(runtime=>Object.assign(thread,runtime));
+    }
+    thread.holds++;
+    try {await thread.opening;}
+    catch(err) {threads.delete(session);throw err;}
+    if(thread.closing) throw Error('Thread closed');
+    return thread;
   }
   async function open({cwd,session,epoch}) {
-    cwd=folder(cwd);
-    if(!/^[a-f0-9-]{36}$/.test(session)) throw Error('Invalid session');
-    if(active?.session===session && active.cwd===cwd) {
-      active.epoch=epoch;
-      return active.replay();
-    }
-    const dir=path.join(home,'.pi','pocket',createHash('sha256').update(cwd).digest('hex'));
-    fs.mkdirSync(dir,{recursive:true,mode:0o700});
-    await stop();
-    const thread={cwd,session,epoch};
-    const emit=event=>{if(active===thread) send({...event,epoch:thread.epoch});};
-    Object.assign(thread,await openDurable(dir,thread,emit));
-    active=thread;
+    const thread=await acquire(folder(cwd),session);
+    const previous=selected;
+    selected=thread;thread.holds--;
+    if(previous && previous!==thread) retire(previous);
+    thread.epoch=epoch;
     thread.replay();
+  }
+  async function launch(info,task,settings,context) {
+    const {session,cwd}=info;
+    const child=await acquire(cwd,session,{info,settings});
+    try {
+      context?.abortSignal?.throwIfAborted();
+      const submission=await child.startTask(task);
+      send({kind:'subagent',thread:info,busy:child.isBusy()});
+      if(context) return await child.report(submission,context);
+    } finally {
+      child.holds--;retire(child);
+    }
   }
   send({kind:'connected',home});
   try {
     for await(const raw of input) {
       const req=JSON.parse(raw);
-      const {type,epoch,id}=req, child=active;
-      const fail=err=>send({kind:'error',command:type,id,epoch,error:err.message});
-      const respond=data=>send({kind:type,id,epoch,...data});
+      const {type,epoch,id,session}=req, child=selected;
+      const fail=err=>send({kind:'error',command:type,id,epoch,session,error:err.message});
+      const respond=data=>send({kind:type,id,epoch,session,...data});
       try {
-        if(type==='browse') send({kind:'folders',...browse(req.path)});
+        if(type==='browse') send({kind:'folders',id,...browse(req.path)});
         else if(type==='open') await open(req);
-        else if(!child || child.epoch!==epoch) throw Error('Open a project first.');
+        else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);
         else if(type==='diff') diff(child,req).then(respond,fail);
         else if(type==='artifacts') respond(artifacts(child.cwd,req.path));
@@ -223,6 +267,6 @@ async function main() {
         } else throw Error('Unknown request');
       } catch(err) {fail(err);}
     }
-  } finally {socket.destroy();await stop();}
+  } finally {disconnected=true;socket.destroy();await Promise.all([...threads.values()].map(release));}
 }
 main().catch(err=>{console.error(err.message);process.exitCode=1});

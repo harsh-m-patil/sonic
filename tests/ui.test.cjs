@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','markdown.js','operations.js','review.js','attachments.js','app.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','app.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -81,6 +81,62 @@ test('appearance follows the system unless overridden and persists across screen
   assert.equal(b.$('content').querySelector('.appearance .selected').textContent,'Light');
   b.$('content').querySelector('.appearance button').click();
   assert.equal(b.document.documentElement.dataset.theme,'dark');
+});
+
+test('inbox cards track live approvals, completed replies and failures without switching threads',()=>{
+  const threads=['a','b','c','d'].map(session=>({session,cwd:home,title:'Task '+session}));
+  const {$,emit,sent,local}=app(threads);
+  emit('connected',{home,runs:{a:false,b:true,c:false,d:false}});
+  const counts=()=>['allCount','workingCount','reviewCount','attentionCount'].map(id=>$(id).textContent);
+  assert.deepEqual(counts(),['4','3','1','0']);
+  $('working').click();assert.equal($('content').querySelectorAll('.row').length,3);
+  emit('approval',{session:'c',body:'echo private'});
+  assert.deepEqual(counts(),['4','2','2','0']);
+  assert.doesNotMatch($('content').textContent,/Task c|private/);
+  $('close').click();$('inReview').click();assert.equal($('content').querySelectorAll('.row').length,2);
+  emit('idle',{session:'b',aborted:true});emit('idle',{session:'d',failed:true});emit('idle',{session:'a'});
+  assert.deepEqual(counts(),['4','0','1','2']);
+  assert.equal($('attentionNote').textContent,'1 failed · +1 finished');
+  $('close').click();$('attention').click();assert.equal($('content').querySelectorAll('.row').length,2);
+  $('content').querySelector('.row').click();assert.equal(sent.at(-1).session,'a');emit('ready',{session:'a'});
+  const restored=app([],false,local);restored.emit('connected',{home,results:{c:'Finished'}});
+  restored.emit('ready',{session:'a'});restored.window.goBack();restored.$('attention').click();
+  assert.match(restored.$('content').textContent,/Task c.*Finished.*Task d.*Failed/);
+  assert.doesNotMatch(restored.$('content').textContent,/Task a|Task b/);
+});
+
+test('inbox groups folders, pins projects locally, searches and starts threads in the chosen workspace',()=>{
+  const cwd=home+'/repo',threads=['1','2'].map(session=>({session,cwd,title:'Fix '+session}));
+  const {$,emit,sent,local}=app(threads);emit('connected',{home});
+  assert.equal($('workspaceList').querySelectorAll('.row').length,1);
+  assert.equal($('workspaceList').querySelector('.folder-total').textContent,'2');
+  $('newProject').click();emit('folders',{id:sent.at(-1).id,cwd,parent:home,names:[]});
+  $('content').querySelector('.path-open').click();
+  assert.equal($('projectList').querySelectorAll('.row').length,1);
+  assert(!sent.some(e=>e.type==='open'));assert.deepEqual(JSON.parse(local.get('projects')),[cwd]);
+  $('projectList').querySelector('.row').click();assert.equal($('content').querySelectorAll('.threads .row').length,2);
+  $('content').querySelector('.row').click();assert.deepEqual(JSON.parse(local.get('projects')),[]);
+  $('inboxSearch').click();const filter=$('content').querySelector('input');filter.value='fix 2';filter.oninput();
+  assert.equal($('content').querySelectorAll('.row').length,1);assert.match($('content').textContent,/Fix 2/);
+  $('close').click();$('workspaceList').querySelector('.row').click();$('content').querySelector('.primary').click();
+  assert.equal(sent.at(-1).cwd,cwd);assert(!['1','2'].includes(sent.at(-1).session));
+});
+
+test('inbox dictation and draft follow a new workspace, never a running thread or an automatic prompt',()=>{
+  const {$,start,emit,sent,window,local}=app();start();
+  $('draft').value='Run';$('draft').oninput();$('send').click();const first=sent.at(-1);
+  $('draft').value='Steer later';$('draft').oninput();window.goBack();
+  $('quickMic').click();assert.equal(sent.at(-1).type,'dictate');
+  const {epoch}=sent.at(-1);emit('attachment',{epoch,text:'Investigate'});
+  assert.equal($('quickDraft').value,'Investigate');assert(!$('quickNext').hidden);
+  $('quickNext').click();$('close').click();assert.equal(local.get('inboxDraft'),'Investigate');
+  const restored=app([],false,local);restored.emit('connected',{home,live:{...first,cwd:home},runs:{[first.session]:false}});
+  assert(!restored.$('projects').hidden);assert.equal(restored.$('quickDraft').value,'Investigate');
+  restored.$('quickNext').click();restored.$('content').querySelector('.folder-row').click();
+  assert.equal(restored.sent.at(-1).type,'open');assert.notEqual(restored.sent.at(-1).session,first.session);
+  restored.emit('ready');assert.equal(restored.$('draft').value,'Investigate');assert.equal(restored.$('quickDraft').value,'');
+  assert.equal(local.get('draft:'+first.session),'Steer later');
+  assert.equal(restored.sent.filter(r=>r.type==='prompt' || r.type==='steer').length,0);
 });
 
 test('recent threads and models filter long labels, paths and providers',()=>{
@@ -204,7 +260,7 @@ test('thread usage includes tool-only turns, never double-counts replay, and res
   emit('answer',{error:'Provider error'});emit('idle');assert.equal($('status').textContent,'Failed');
 });
 
-test('composer stays stable across focus, long input, steering, stop and IME dismissal',()=>{
+test('composer compacts after sending and steering, while preserving unsent drafts',()=>{
   const {$,start,emit,window,sent}=app();start();
   const editor=$('draft'),mode=()=>$('composer').dataset.mode;
   assert.equal(mode(),'compact');assert($('send').hidden && $('model').hidden && !$('dictate').hidden);
@@ -216,13 +272,17 @@ test('composer stays stable across focus, long input, steering, stop and IME dis
   editor.value='test\n'.repeat(100);editor.oninput();
   assert.equal(mode(),'editing');assert(!editor.style.height);assert(!$('send').hidden);
   $('send').click();assert.equal(sent.at(-1).type,'prompt');
-  assert.equal(mode(),'editing');assert.equal($('send').getAttribute('aria-label'),'Stop');
-  editor.value='follow up';editor.oninput();
+  assert.equal(mode(),'compact');assert.equal(editor.value,'');
+  assert($('collapse').hidden && $('model').hidden && $('paste').hidden);
+  assert.equal($('send').getAttribute('aria-label'),'Stop');
+  editor.focus();editor.value='follow up';editor.oninput();
   assert(!$('steer').hidden && $('dictate').hidden && !$('send').disabled);
   $('steer').click();assert.equal(sent.at(-1).type,'steer');
-  assert($('steer').hidden && !$('dictate').hidden);
+  assert.equal(mode(),'compact');assert.equal(editor.value,'');
+  assert($('steer').hidden && $('dictate').hidden);
   window.innerHeight=760;window.dispatchEvent(new window.Event('resize'));
-  assert.equal(mode(),'editing');window.imeDismissed();
+  assert.equal(mode(),'compact');
+  editor.focus();assert.equal(mode(),'editing');window.imeDismissed();
   assert.equal(mode(),'compact');assert(!$('send').hidden && $('dictate').hidden);
   emit('idle');assert($('send').hidden && !$('dictate').hidden);
   assert.equal(editor.placeholder,'Follow up…');
@@ -453,6 +513,93 @@ test('steering preserves stop and failed directions, approvals can be reopened',
   emit('approval',{id:'a1',body:'echo <script>'});assert.equal($('content').querySelector('script'),null);
   $('close').click();assert(!$('review').hidden);$('review').click();$('content').querySelector('.danger').click();
   assert.equal(sent.at(-1).request,'a1');assert.equal(sent.at(-1).value,'Deny');assert($('review').hidden);
+});
+
+test('a user can launch and steer a subagent, navigate lineage and reopen the parent',()=>{
+  const {$,emit,start,sent,local}=app();start();
+  const parent=sent.at(-1).session;
+  $('draft').value='Build feature';$('draft').oninput();$('send').click();
+  $('draft').value='Parent draft';$('draft').oninput();
+  $('more').click();assert(!$('newSubagent').disabled);$('newSubagent').click();
+  $('subtask').value='Check tests';$('subtask').oninput();$('content').querySelector('.primary').click();
+  assert.equal(sent.at(-1).type,'subagent');assert.equal(sent.at(-1).session,parent);
+  const child={parent,cwd:home,title:'Check tests',session:'child',depth:1,time:Date.now()};
+  emit('subagent',{thread:child,busy:true});emit('subagent',{thread:child,busy:true});
+  assert.equal($('draft').value,'Parent draft');assert.equal($('projectTitle').textContent,'Build feature');
+  assert.match($('lineage').textContent,/1 subagent · 1 running/);
+  emit('approval',{session:'child',body:'echo secret',id:'question'});
+  assert.match($('lineage').textContent,/1 to review/);
+  $('lineage').click();const rows=$('content').querySelectorAll('.row');
+  assert.equal(rows.length,2);assert.match(rows[1].textContent,/Check tests.*Subagent of Build feature.*Review/);
+  rows[1].click();assert.equal(sent.at(-1).session,'child');
+  emit('state',{session:'child',lineage:{self:child,children:[]}});emit('ready',{busy:true});
+  assert.match($('lineage').textContent,/Parent: Build feature/);
+  $('draft').value='Try unit tests';$('draft').oninput();$('steer').click();
+  assert.equal(sent.at(-1).session,'child');assert.equal(sent.at(-1).type,'steer');
+  $('lineage').click();$('content').querySelector('.row').click();assert.equal(sent.at(-1).session,parent);
+  emit('ready',{busy:true});assert.equal($('draft').value,'Parent draft');
+  assert.equal(JSON.parse(local.get('threads')).filter(t=>t.parent===parent).length,1);
+});
+
+test('subagents appear live in inbox filters and retain nested lineage on reattach',()=>{
+  const root={session:'parent',cwd:home,title:'Task'},child={session:'child',parent:'parent',depth:1,cwd:home,title:'Worker'};
+  const leaf={session:'leaf',parent:'child',depth:2,cwd:home,title:'Leaf'};
+  const {$,emit,sent,local}=app([root]);emit('connected',{home,runs:{parent:false}});
+  $('working').click();emit('subagent',{thread:child,busy:true});
+  assert.equal($('workingCount').textContent,'2');assert.match($('content').textContent,/Worker.*Subagent of Task/);
+  const b=app([],false,local);b.emit('connected',{home,subagents:[leaf],runs:{parent:false,child:false,leaf:true}});
+  assert.equal(b.$('reviewCount').textContent,'1');b.$('inReview').click();b.$('content').querySelector('.row').click();
+  assert.equal(b.sent.at(-1).session,'leaf');b.emit('ready',{busy:true});assert(b.$('newSubagent').hidden);
+  b.$('lineage').click();assert.equal(b.$('content').querySelectorAll('.row').length,3);
+  assert.match(b.$('content').textContent,/Task.*Worker.*Leaf/);assert.equal(sent.length,0);
+});
+
+test('switch running threads without mixing drafts, approvals, steering, or stop',()=>{
+  const {$,start,emit,sent,window,local}=app();start();
+  const type=text=>{$('draft').value=text;$('draft').oninput();};
+  const first=sent.at(-1),a=first.session;
+  type('First task');$('send').click();assert.equal(sent.at(-1).session,a);
+  emit('activity',{body:'Thinking…'});type('First draft');
+  $('more').click();assert(!$('new').disabled);$('new').click();
+  const second=sent.at(-1),b=second.session;assert.notEqual(a,b);
+  assert($('thought').hidden);assert.equal($('draft').value,'');
+  emit('ready',{session:b,epoch:second.epoch});
+  type('Second task');$('send').click();type('Second draft');
+  const approval={session:a,epoch:first.epoch,id:'a1',body:'echo private'};
+  $('menu').click();assert.equal($('content').querySelectorAll('.thread-state').length,2);
+  emit('approval',approval);
+  assert.equal($('veil').dataset.view,'threads');assert($('menu').classList.contains('waiting'));
+  assert.match($('content').textContent,/First task.*Review/);assert.doesNotMatch($('content').textContent,/private/);
+  emit('answer',{session:a,epoch:second.epoch,body:'wrong thread'});
+  assert.doesNotMatch($('messages').textContent,/wrong thread/);
+  $('content').querySelectorAll('.threads .row')[1].click();
+  const reopened=sent.at(-1);assert.equal(reopened.session,a);assert(reopened.epoch>second.epoch);
+  emit('ready',{session:a,epoch:reopened.epoch,busy:true});
+  emit('approval',{...approval,epoch:reopened.epoch});
+  assert.equal($('content').querySelector('.command').textContent,'echo private');
+  $('content').querySelector('.danger').click();assert.equal(sent.at(-1).session,a);
+  assert.equal($('draft').value,'First draft');$('steer').click();
+  assert.equal(sent.at(-1).type,'steer');assert.equal(sent.at(-1).session,a);
+  assert(window.goBack());assert(!$('projects').hidden);
+  $('recent').querySelector('.row').click();assert.equal(sent.at(-1).session,b);
+  emit('ready',{session:b,busy:true});assert.equal($('draft').value,'Second draft');
+  emit('idle',{session:a,epoch:reopened.epoch});assert.equal(local.get('pending:'+a),'');
+  assert.equal(local.get('pending:'+b),'Second task');assert.equal($('status').textContent,'Running');
+  $('send').click();assert.equal(sent.at(-1).type,'abort');assert.equal(sent.at(-1).session,b);
+});
+
+test('reattached WebView shows pending and running threads while viewing an idle thread',()=>{
+  const threads=['a','b','c'].map(session=>({cwd:home,session,title:'Task '+session}));
+  const {$,sent,emit}=app(threads);
+  emit('connected',{home,live:{...threads[2],epoch:8},runs:{a:true,b:false}});
+  assert.equal(sent.at(-1).epoch,9);emit('ready',{session:'c'});
+  assert($('menu').classList.contains('waiting'));$('menu').click();
+  const states=Array.from($('content').querySelectorAll('.thread-state'));
+  assert.deepEqual(states.map(n=>n.textContent),['Review','Running','']);
+  emit('idle',{session:'b',epoch:6});assert.equal(states[1].textContent,'Finished');
+  assert($('menu').classList.contains('waiting'));
+  emit('closed',{session:'a',epoch:5,error:'stopped'});assert(!$('menu').classList.contains('waiting'));
+  assert.equal($('status').textContent,'Ready');assert.equal($('veil').dataset.view,'threads');
 });
 
 test('artifact browser renders Markdown as text, delegates HTML and supports images',()=>{

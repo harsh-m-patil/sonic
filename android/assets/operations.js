@@ -3,8 +3,8 @@
 // can arrive after another group starts, or in a different order on replay.
 function operationLog(log, add, previewFile) {
   const active=new Map();
-  const verbs={bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
-  const past={bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
+  const verbs={subagent:'Delegating',bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
+  const past={subagent:'Delegated',bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
   let group, serial=0;
   function describe() {
     if(!active.size) return '';
@@ -36,6 +36,7 @@ function operationLog(log, add, previewFile) {
     if(expandable) line.append(icon('down'));
     item.append(line);
     if(name==='bash' && label) item.append(codeBox(label,'command'));
+    if(name==='subagent') item.append(button('View thread lineage',showLineage,'preview-link'));
     if(result) {
       item.append(codeBox(result.body || 'No output','output'));
       if(!result.failed && ['write','edit','read'].includes(name) && isArtifact(label)) {

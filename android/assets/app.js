@@ -27,6 +27,7 @@ const panel=$('content'), log=$('messages'), draft=$('draft'), scroller=$('trans
 const veil=$('veil'), drawer=$('sheet'), grip=$('grip'), shade=$('shade');
 const ideas=[['plus','Implement a feature','Implement the following feature: '],['edit','Fix a bug','Find and fix the cause of this issue: '],['check','Run project checks','Find the project’s test commands and run the checks. Report any failures.']];
 let recent=JSON.parse(localStorage.getItem('threads') || '[]');
+const runs=new Map(); // Session -> status, independent of the displayed transcript.
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, models, levels;
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
@@ -68,9 +69,12 @@ const pathLabel=p=>p===home?'~':p.startsWith(home+'/')?'~'+p.slice(home.length):
 const base=p=>p===home?'Home':p.split('/').pop() || '/';
 function rpc(type, props={}) {
   const id=String(++seq);
-  Device.send(JSON.stringify({type,epoch,id,...props}));return id;
+  Device.send(JSON.stringify({type,epoch,id,session:current?.session,...props}));return id;
 }
-function page(id) {for(const item of ['setup','projects','chat']) $(item).hidden=item!==id;}
+function page(id) {
+  for(const item of ['setup','projects','chat']) $(item).hidden=item!==id;
+  if(id!=='setup') store('inboxOpen',id==='projects'?'1':'');
+}
 function toast(text) {
   clearTimeout(toastTimer);
   $('toast').textContent=text;$('toast').classList.add('show');
@@ -164,7 +168,7 @@ grip.onlostpointercapture=grip.onpointercancel=e=>{if(drag?.id===e.pointerId) re
 window.goBack=()=>{
   if(sheet){backSheet();return true;}
   if(editing){draft.blur();return true;}
-  if(!$('chat').hidden && !busy){projects();return true;}
+  if(!$('chat').hidden){projects();return true;}
   return false;
 };
 const setupCommand=`mkdir -p ~/.termux && (grep -Eq '^allow-external-apps[[:space:]]*=[[:space:]]*true' ~/.termux/termux.properties 2>/dev/null || printf '\\nallow-external-apps = true\\n' >> ~/.termux/termux.properties) && termux-reload-settings`;
@@ -192,22 +196,25 @@ $('connect').onclick=()=>{
   $('connect').disabled=true;$('connect').querySelector('span').textContent='Connecting…';$('problem').hidden=true;Device.connect();
 };
 function disconnect(){store('active','');store('configured','');Device.disconnect();close();}
-$('disconnect').onclick=()=>{
+function connectionOptions() {
   modal('connection','Termux connected');
-  panel.append(el('p','','Pi is running on this device. Disconnecting closes the bridge and stops Pi.'),
+  panel.append(el('p','','Disconnecting closes the bridge and stops Pi in all threads.'),
     el('div','caption','Appearance'),appearanceOptions(),button('Disconnect',disconnect,'secondary danger'));
-};
+}
+$('disconnect').onclick=connectionOptions;
 function saveThread(title) {
   if(!current.title && title) current.title=title.trim().replace(/\s+/g,' ').slice(0,80);
-  current.time=Date.now();recent=[current,...recent.filter(t=>t.session!==current.session)].slice(0,80);
-  store('threads',JSON.stringify(recent));store('active',JSON.stringify(current));
+  current.time=Date.now();recent=[current,...recent.filter(t=>t.session!==current.session)];
+  saveRecent();store('active',JSON.stringify(current));
 }
-function filterList(container,items,placeholder,render) {
+function filterList(container,items,placeholder,render,{search=false,match,empty}={}) {
   const list=el('div');
-  function update(query='') {
-    const rows=items.filter(item=>item.text.includes(query));
+  let query='';
+  function update() {
+    const all=typeof items==='function'?items():items;
+    const rows=all.filter(item=>item.text.includes(query) && (!match || match(item.value)));
     list.replaceChildren();
-    if(!rows.length) list.append(el('p','notice','No matches. Try another search.'));
+    if(!rows.length) list.append(el('p','notice',!query && empty ? empty : 'No matches. Try another search.'));
     let offset=0;
     function more() {
       const chunk=rows.slice(offset,offset+100);
@@ -218,72 +225,113 @@ function filterList(container,items,placeholder,render) {
     }
     more();
   }
-  if(items.length>5) {
+  if(search || (typeof items==='function'?items():items).length>5) {
     const wrap=el('label','search-field'),field=el('input');
     field.type='search';field.enterKeyHint='search';field.placeholder=placeholder;field.setAttribute('aria-label',placeholder);
     field.autocapitalize='off';field.spellcheck=false;
-    field.oninput=()=>update(field.value.trim().toLowerCase());
+    field.oninput=()=>{query=field.value.trim().toLowerCase();update();};
     wrap.append(icon('search'),field);container.append(wrap);
   }
-  container.append(list);update();
+  container.append(list);update();return update;
 }
-function historyRows(container) {
+// Running state is live only. A final result stays in the inbox until the
+// thread is reopened or starts a new task.
+function setRun(session,status,result=null) {
+  if(status) runs.set(session,status);else runs.delete(session);
+  const thread=recent.find(t=>t.session===session);
+  if(thread && (thread.result || null)!==result) {
+    if(result) thread.result=result;else delete thread.result;
+    store('threads',JSON.stringify(recent));
+  }
+  // Update in place so a background approval doesn't reset search or scroll.
+  for(const label of document.querySelectorAll('.thread-state')) {
+    if(label.dataset.session===session) {
+      label.textContent=status || thread?.result || '';
+      label.classList.toggle('minus',thread?.result==='Failed');
+    }
+  }
+  updateMenu();
+  if(!$('projects').hidden) updateInbox();
+}
+function updateMenu() {
+  updateLineage();
+  const waiting=[...runs].some(([id,state])=>id!==current?.session && state==='Review');
+  $('menu').classList.toggle('waiting',waiting);
+  $('menu').setAttribute('aria-label','Workspaces and threads'+(waiting?', approval needed':''));
+}
+function historyRows(container,threads=()=>recent,options={}) {
   container.replaceChildren();container.classList.add('threads');
-  if(!recent.length) {
+  if(!threads().length && !options.search) {
     const empty=el('div','empty');
     empty.append(icon('bubble'),el('b','','No threads yet'),el('p','','Open a folder and send a message to start your first thread.'));
     container.append(empty);return;
   }
   const dates=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
   const today=new Date().toDateString();
-  filterList(container,recent.map(t=>({value:t,text:`${t.title || ''} ${pathLabel(t.cwd)}`.toLowerCase()})),'Search threads or folders',t=>{
+  const items=()=>threads().map(t=>({value:t,text:`${t.title || ''} ${pathLabel(t.cwd)}`.toLowerCase()}));
+  return container.refreshThreads=filterList(container,items,'Search threads or folders',t=>{
+    if(!t.session) return folderRow(t.cwd);
     const active=current?.session===t.session;
-    const item=row('bubble',t.title || 'New thread',pathLabel(t.cwd),()=>{
-      if(active && phase==='ready'){close();page('chat');return;}
+    const note=t.parent?'Subagent of '+parentTitle(t):options.tree?'Root thread':pathLabel(t.cwd);
+    const item=row(t.parent?'branch':'bubble',t.title || 'New thread',note,()=>{
+      if(active && phase==='ready'){
+        if(!busy) setRun(t.session);
+        close();page('chat');showApproval();return;
+      }
       open(t);
     },active);
+    if(options.tree) item.style.setProperty('--depth',String(t.depth || 0));
+    const status=el('b',t.result==='Failed'?'thread-state minus':'thread-state',runs.get(t.session) || t.result || '');
+    status.dataset.session=t.session;item.append(status);
     const date=new Date(t.time);
     if(!active && !Number.isNaN(date.getTime())) item.append(el('time','',date.toDateString()===today?'Today':dates.format(date)));
     return item;
-  });
+  },options);
 }
-function projects(){close();page('projects');historyRows($('recent'));}
 function uuid(){
   const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
   return Array.from(bytes,(b,i)=>([4,6,8,10].includes(i)?'-':'')+b.toString(16).padStart(2,'0')).join('');
 }
-function browse(path='~') {
-  modal('folders','Open folder');panel.append(el('p','loading','Reading folders…'));rpc('browse',{path});
+let folderMode,folderRequest;
+function browse(path='~',mode='open') {
+  folderMode=mode;
+  modal('folders',mode==='project'?'Add project folder':'Open folder');
+  panel.append(el('p','loading','Reading folders…'));folderRequest=rpc('browse',{path});
 }
 $('browse').onclick=()=>browse();
 function showFolders(data) {
-  if(sheet!=='folders') return;
+  if(sheet!=='folders' || (data?.id && data.id!==folderRequest)) return;
   panel.replaceChildren();
   const line=el('div','line path-input'), field=el('input');
   field.enterKeyHint='go';field.autocomplete='off';
   field.value=data?pathLabel(data.cwd):'~';field.spellcheck=false;field.autocapitalize='off';
   field.setAttribute('aria-label','Termux folder path');
-  const go=()=>browse(field.value.trim() || '~');field.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing) go()};
+  const navigate=path=>browse(path,folderMode);
+  const go=()=>navigate(field.value.trim() || '~');field.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing) go()};
   line.append(field,button('Go',go,''));panel.append(line);
   if(!data) return;
   const list=el('div','dirs scroll');
-  if(data.cwd!==data.parent) list.append(row('up','Parent folder','',()=>browse(data.parent)));
+  if(data.cwd!==data.parent) list.append(row('up','Parent folder','',()=>navigate(data.parent)));
   for(const name of data.names) {
-    const item=row('folder',name,'',()=>browse(data.cwd+'/'+name));
+    const item=row('folder',name,'',()=>navigate(data.cwd+'/'+name));
     item.append(icon('right'));list.append(item);
   }
   if(!data.names.length) list.append(el('p','notice','No visible subfolders. You can open this folder.'));
   if(data.more) list.append(el('p','','Showing 500 folders. Type a path above for others.'));
-  const select=button('',()=>open({cwd:data.cwd,session:uuid()}),'primary path-open');
-  select.append(icon('folder'),el('span','','Open '+base(data.cwd)));
+  const select=button('',()=>{
+    if(folderMode==='project') return pinProject(data.cwd,true);
+    if(folderMode==='quick') return startQuick(data.cwd);
+    open({cwd:data.cwd,session:uuid()});
+  },'primary path-open');
+  select.append(icon('folder'),el('span','',(folderMode==='project'?'Add ':'Open ')+base(data.cwd)));
   panel.append(list,select);
 }
 function open(thread,resume=false) {
-  if(busy) return;
   persistDraft();current=thread;epoch++;store('active',JSON.stringify(current));
+  busy=stopping=false;syncThought();updateMenu();
   draft.value=localStorage.getItem('draft:'+current.session) || '';
   pendingText=localStorage.getItem('pending:'+current.session) || '';
-  close();page('chat');phase='starting';selectedModel=null;preview=approval=null;tools.reset();steering.clear();stopping=false;
+  close();page('chat');phase='starting';selectedModel=null;preview=approval=null;tools.reset();
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
   activity='';outcome='Ready';setTokens(0);
   importing=false;pendingImages=[];setImages([]);sync();
@@ -299,12 +347,11 @@ $('more').onclick=()=>modal('options',base(current.cwd));
 $('chooseModel').onclick=()=>$('model').click();
 $('new').onclick=()=>open({cwd:current.cwd,session:uuid()});
 $('menu').onclick=()=>{
-  if(busy){toast('Stop the current task before switching projects.');return;}
   modal('threads','Workspaces');
   const rows=el('div');historyRows(rows);
-  panel.append(el('p','path',pathLabel(current.cwd)),button('Open another folder',()=>browse(),'primary'),
+  panel.append(row('panel','Inbox','',projects),el('p','path',pathLabel(current.cwd)),button('Open another folder',()=>browse(),'primary'),
     el('div','caption','Appearance'),appearanceOptions(),el('div','caption','Recent threads'),rows,
-    button('Notification permissions',()=>Device.settings()),button('Disconnect Termux',disconnect,'secondary danger'));
+    button('Notification permissions',()=>Device.settings()),button('Disconnect Termux',()=>runs.size?connectionOptions():disconnect(),'secondary danger'));
 };
 $('artifacts').onclick=()=>reviewRequest('artifacts','Artifacts');
 $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
@@ -396,11 +443,13 @@ function showApproval() {
   if(!approval) return;
   const request=approval.id;
   modal('approval','Run this command?');
-  panel.append(el('p','path',pathLabel(current.cwd)),el('pre','command',approval.body),el('p','','Commands run with Termux permissions. Only approve commands you trust.'));
+  if(current.title) panel.append(el('p','',current.title));
+  panel.append(el('p','path',pathLabel(current.cwd)),el('pre','command',approval.body),
+    el('p','','Commands run with Termux permissions. Only approve commands you trust.'));
   for(const value of ['Allow once','Allow for task','Deny']) {
     panel.append(button(value,()=>{
       if(request!==approval?.id) return;
-      rpc('decision',{request,value});approval=null;close();updateActivity(value==='Deny'?'Command denied':'Running command…');
+      rpc('decision',{request,value});setRun(current.session,'Running');approval=null;close();updateActivity(value==='Deny'?'Command denied':'Running command…');
     },value==='Allow once'?'primary':value==='Deny'?'secondary danger':'secondary'));
   }
 }
@@ -410,7 +459,9 @@ function sync() {
   const modelName=selectedModel?.name || selectedModel?.id || 'Model';
   $('model').replaceChildren(el('span','',modelName),icon('down'));
   $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
-  $('chooseModel').disabled=$('model').disabled=!ready || busy;$('new').disabled=busy;$('changes').disabled=$('artifacts').disabled=!ready;
+  $('chooseModel').disabled=$('model').disabled=!ready || busy;$('changes').disabled=$('artifacts').disabled=!ready;
+  $('newSubagent').disabled=!ready || stopping;
+  $('newSubagent').hidden=current?.depth>=2;
   $('welcome').hidden=!ready || !!log.childElementCount || busy;
   $('activity').hidden=!busy && phase!=='starting';
   draft.placeholder=busy || log.childElementCount || current?.title?'Follow up…':'What should Pi do?';
@@ -469,7 +520,7 @@ function scroll() {
 $('latest').onclick=()=>{following=true;$('latest').hidden=true;scroll()};
 // Rotation, resizing a split-screen window and changing keyboard height are
 // not dismissals. Only collapse on blur or an actual IME visibility change.
-window.imeDismissed=()=>{if(editing && !sheet) draft.blur()};
+window.imeDismissed=()=>{if(!sheet) (editing?draft:$('quickDraft')).blur()};
 // Follow the latest message through the composer transition, unless the user scrolled up.
 if(window.ResizeObserver) new window.ResizeObserver(scroll).observe(scroller);
 else window.addEventListener('resize',()=>{if(!$('chat').hidden) scroll()});
@@ -518,14 +569,16 @@ function takeDraft() {
   if(images.length>imageLimit) return toast('Remove images to send up to three at once.');
   if(images.length && selectedModel?.vision===false) return toast('Choose a model that supports images.');
   const payload=images.length ? {message,images} : {message};
-  draft.value='';persistDraft();setImages([]);return payload;
+  // A submitted draft is finished: release focus/IME and return to the bottom bar.
+  // Only collapse after validation so rejected drafts remain editable.
+  draft.value='';editing=false;draft.blur();persistDraft();setImages([]);return payload;
 }
 $('send').onclick=()=>{
-  if(busy){stopping=true;approval=null;rpc('abort');sync();return;}
+  if(busy){stopping=true;approval=null;setRun(current.session,'Stopping');rpc('abort');sync();return;}
   const payload=takeDraft();if(!payload) return;
   if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
   pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
-  busy=true;outcome='Ready';activity='Sending task…';saveThread(pendingText || 'Image');
+  busy=true;outcome='Ready';activity='Sending task…';setRun(current.session,'Running');saveThread(pendingText || 'Image');
   $('projectTitle').textContent=current.title;sync();rpc('prompt',payload);
 };
 $('steer').onclick=()=>{
@@ -533,7 +586,8 @@ $('steer').onclick=()=>{
   const payload=takeDraft();if(payload) steering.set(rpc('steer',payload),payload);
 };
 function problem(e) {
-  if(e.command==='browse'){if(sheet==='folders'){showFolders(null);panel.append(el('p','error',e.error));}return;}
+  if(e.command==='subagent') {toast(e.error);return;}
+  if(e.command==='browse'){if(sheet==='folders' && (!e.id || e.id===folderRequest)){showFolders(null);panel.append(el('p','error',e.error));}return;}
   if(['open','get_messages','get_state'].includes(e.command)){failed(e.error);return;}
   if(['changes','artifacts','artifact'].includes(e.command)) return reviewResult(e);
   if(e.command==='diff') return diffResult(e);
@@ -545,15 +599,46 @@ function problem(e) {
     if(payload) recover(payload.message,payload.images);
   }
   if(e.command==='prompt') {
-    busy=stopping=false;outcome='Failed';recover(pendingText,pendingImages);clearPending();sync();
+    busy=stopping=false;setRun(current.session,null,'Failed');outcome='Failed';recover(pendingText,pendingImages);clearPending();sync();
   }
   add(el('div','error',e.error));
 }
+// Only lifecycle events cross views. Never render another thread's command,
+// message, or tool output in this transcript, even during a rapid switch.
+function background(e) {
+  const {session}=e;
+  const title=recent.find(t=>t.session===session)?.title || 'Another thread';
+  if(e.kind==='ready' && e.busy) setRun(session,'Running');
+  if(e.kind==='approval') {
+    setRun(session,'Review');toast('Approval needed: '+title);
+  }
+  if(e.kind==='idle' || e.kind==='closed' || (e.kind==='error' && e.command==='prompt')) {
+    setRun(session,null,e.aborted?null:e.failed || e.error?'Failed':'Finished');
+    if(e.kind==='idle') store('pending:'+session,'');
+    toast((e.aborted?'Stopped':e.failed || e.error?'Failed':'Done')+': '+title);
+  }
+  if(e.kind==='steered') steering.delete(e.id);
+  if(e.kind==='error' && e.command==='steer') {
+    const payload=steering.get(e.id);steering.delete(e.id);
+    const key='draft:'+session;
+    if(payload?.message) store(key,[payload.message,localStorage.getItem(key)].filter(Boolean).join('\n'));
+    toast('Direction not queued: '+title);
+  }
+}
 window.receive=e=>{
+  if(e.kind==='subagent') {
+    const t=e.thread;
+    rememberAgents([t]);
+    if(e.busy && !runs.has(t.session)) setRun(t.session,'Running');
+    if(e.busy) toast('Subagent: '+t.title);
+    return;
+  }
+  if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
+  if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
   switch(e.kind) {
     case 'offline':
-      clearTimeout(startupTimer);phase='offline';busy=false;syncThought();persistDraft();current=null;close();page('setup');
+      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();syncThought();persistDraft();current=null;close();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
       $('connect').disabled=false;$('connect').querySelector('span').textContent='Connect to Termux';$('problem').textContent=e.error;$('problem').hidden=!e.error;
@@ -561,17 +646,24 @@ window.receive=e=>{
       break;
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');
+      runs.clear();
+      rememberAgents(e.subagents || []);
+      for(const [session,result] of Object.entries(e.results || {})) setRun(session,null,result);
+      for(const [session,waiting] of Object.entries(e.runs || {})) setRun(session,waiting?'Review':'Running');
       const saved=JSON.parse(localStorage.getItem('active') || 'null');
-      const target=e.live ? recent.find(t=>t.session===e.live.session) || {cwd:e.live.cwd,session:e.live.session} : saved;
+      const last=e.live || saved;
+      const target=last && (recent.find(t=>t.session===last.session) || {cwd:last.cwd,session:last.session});
       if(e.live?.epoch) epoch=e.live.epoch;
-      if(target) open(target,!!e.live);else projects();break;
+      if(target && !localStorage.getItem('inboxOpen')) open(target,!!e.live);else projects();break;
     }
     case 'folders':showFolders(e);break;
     case 'changes':case 'artifacts':case 'artifact':reviewResult(e);break;
     case 'diff':diffResult(e);break;
-    case 'closed':failed(e.error);break;
+    case 'closed':setRun(current.session,null,'Failed');failed(e.error);break;
     case 'error':problem(e);break;
-    case 'state':selectedModel=e.model;level=e.level;sync();break;
+    case 'state':
+      if(e.lineage) rememberAgents([e.lineage.self,...e.lineage.children].filter(Boolean));
+      selectedModel=e.model;level=e.level;sync();break;
     case 'changed':rpc('get_state');break;
     case 'models':models=e.models;showModels();break;
     case 'levels':levels=e.levels;showModels();break;
@@ -579,7 +671,8 @@ window.receive=e=>{
       syncThought();activity='';setTokens(e.tokens || 0);
       if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
     case 'ready':
-      clearTimeout(startupTimer);phase='ready';busy=!!e.busy;
+      clearTimeout(startupTimer);phase='ready';busy=!!e.busy;stopping=busy && !!e.stopping;
+      setRun(current.session,stopping?'Stopping':busy?'Running':null);
       if(!busy) {
         tools.reset();
         if(pendingText && !Array.from(log.querySelectorAll('.user')).some(user=>user.textContent===pendingText)) {
@@ -590,7 +683,8 @@ window.receive=e=>{
       sync();following=true;scroll();break;
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
-      approval=e;updateActivity();showApproval();break;
+      approval=e;setRun(current.session,'Review');updateActivity();
+      if(!$('chat').hidden && !sheet) showApproval();break;
     case 'steered':steering.delete(e.id);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'attachment':attachmentResult(e);break;
@@ -614,12 +708,15 @@ window.receive=e=>{
     case 'tool':tools.start(e);updateActivity();scroll();break;
     case 'result':tools.finish(e);updateActivity('Reviewing results…');scroll();break;
     case 'idle':
-      busy=stopping=false;preview=approval=null;tools.reset();clearPending();
+      busy=stopping=false;
+      setRun(current.session,null,e.aborted?null:e.failed || outcome==='Failed'?'Failed':$('chat').hidden?'Finished':null);
+      preview=approval=null;tools.reset();clearPending();
       if(sheet==='approval') close();
       if(e.aborted) {outcome='Stopped';add(el('p','notice','Stopped.'));}
       sync();scroll();break;
   }
 };
+setupInbox();
 if(localStorage.getItem('configured')) {
   $('setup').classList.add('reconnecting');$('connect').click();
 }

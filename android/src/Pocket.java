@@ -8,6 +8,7 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.HashMap;
 import java.util.concurrent.*;
 
 // Own the authenticated socket independently of the Activity. While a user-
@@ -21,8 +22,13 @@ public final class Pocket extends Application {
     private MainActivity ui;
     private NotificationManager notifications;
     private String connected,thread;
-    private boolean waiting,failed;
-    boolean running;
+    // Main thread only. Presence keeps the service alive; true means the
+    // session is waiting for approval. Reattach even when viewing an idle chat.
+    private final HashMap<String,Boolean> runs=new HashMap<>();
+    // Deliver outcomes missed while the WebView was detached on its next connection.
+    private final HashMap<String,String> results=new HashMap<>();
+    private final HashMap<String,JSONObject> newThreads=new HashMap<>();
+    boolean running() {return !runs.isEmpty();}
 
     @Override public void onCreate() {
         super.onCreate();
@@ -37,26 +43,35 @@ public final class Pocket extends Application {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(ongoing).setAutoCancel(!ongoing)
             .setContentIntent(PendingIntent.getActivity(this,0,intent,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build();
     }
-    private void alert(String title,String message) {
+    private void alert(int id,String title,String message) {
         if(ui!=null && ui.visible) return;
-        if(notifications.areNotificationsEnabled()) notifications.notify(2,notification(title,message,false));
+        if(notifications.areNotificationsEnabled()) notifications.notify(id,notification(title,message,false));
     }
     void visible(boolean yes) {
-        if(yes) notifications.cancel(2);
-        else if(waiting) approvalAlert();
+        if(yes) {notifications.cancel(2);notifications.cancel(3);}
+        else if(runs.containsValue(true)) approvalAlert();
     }
-    private void approvalAlert() {alert("Approval needed","Review a command before Pi continues.");}
-    private void begin() {
-        running=true;waiting=failed=false;
+    private void approvalAlert() {alert(3,"Approval needed","Open Workspaces to review pending commands.");}
+    private void begin(String session) {
+        boolean first=!running();
+        runs.putIfAbsent(session,false);
+        if(!first) return;
         try {startForegroundService(new Intent(this,TaskService.class));}
         catch(RuntimeException ignored) { /* Android can restrict service starts during backgrounding. */ }
     }
-    private void end(boolean error,boolean stopped) {
-        if(!running) return;
-        running=waiting=false;
-        stopService(new Intent(this,TaskService.class));
-        notifications.cancel(2);
-        if(!stopped) alert(error?"Task failed":"Task complete",error?"Open Sonic to review the error.":"Your reply is ready in Sonic.");
+    private void end(String session,boolean error,boolean stopped) {
+        if(runs.remove(session)==null) return;
+        if(!running()) stopService(new Intent(this,TaskService.class));
+        if(!runs.containsValue(true)) notifications.cancel(3);
+        if(!stopped) {
+            if(ui==null) results.put(session,error?"Failed":"Finished");
+            alert(2,error?"Task failed":"Task complete",error?"Open Sonic to review the error.":"Your reply is ready in Sonic.");
+        }
+    }
+    private void attachInbox(JSONObject event) throws JSONException {
+        event.put("runs",new JSONObject(runs));
+        event.put("results",new JSONObject(results));results.clear();
+        event.put("subagents",new JSONArray(newThreads.values()));newThreads.clear();
     }
     void connect(MainActivity activity) {
         ui=activity;
@@ -64,6 +79,7 @@ public final class Pocket extends Application {
             try {
                 JSONObject event=new JSONObject(connected);
                 if(thread!=null) event.put("live",new JSONObject(thread));
+                attachInbox(event);
                 ui.emit(event.toString());
             } catch(JSONException e){offline("Could not restore connection.");}
         } else if(current==null) {
@@ -73,29 +89,41 @@ public final class Pocket extends Application {
     void detach(MainActivity activity) {
         if(ui!=activity) return;
         ui=null;
-        if(!running) offline("");
+        if(!running()) offline("");
     }
     void offline(String reason) {
         Link link=current;current=null;connected=thread=null;
         if(link!=null) link.close();
-        end(true,reason.isEmpty());
+        if(running()) {
+            runs.clear();stopService(new Intent(this,TaskService.class));notifications.cancel(3);
+            if(!reason.isEmpty()) alert(2,"Connection lost",reason);
+        }
         if(ui!=null) ui.emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");
     }
     private void receive(String line) {
         try {
             JSONObject e=new JSONObject(line);
+            String session=e.optString("session");
             switch(e.optString("kind")) {
-                case "connected": connected=line;break;
-                case "ready": if(e.optBoolean("busy") && !running) begin();break;
-                case "approval": waiting=true;approvalAlert();break;
-                case "answer": if(running && !e.optBoolean("history")) failed=!e.optString("error").isEmpty();break;
-                case "closed": end(true,false);break;
-                case "error": if("prompt".equals(e.optString("command"))) end(true,false);break;
-                case "idle": end(failed,e.optBoolean("aborted"));break;
+                case "connected":
+                    connected=line;
+                    if(ui!=null) {attachInbox(e);line=e.toString();}
+                    break;
+                case "subagent":
+                    JSONObject child=e.getJSONObject("thread");
+                    String id=child.getString("session");
+                    if(ui==null) newThreads.put(id,child);
+                    if(e.optBoolean("busy")) begin(id);
+                    break;
+                case "ready": if(e.optBoolean("busy")) begin(session);break;
+                case "approval": runs.replace(session,true);approvalAlert();break;
+                case "closed": end(session,true,false);break;
+                case "error": if("prompt".equals(e.optString("command"))) end(session,true,false);break;
+                case "idle": end(session,e.optBoolean("failed"),e.optBoolean("aborted"));break;
             }
         } catch(JSONException e){offline("Invalid bridge response.");return;}
         if(ui!=null) ui.emit(line);
-        else if(!running) offline("");
+        else if(!running()) offline("");
     }
     void send(String line) {
         Link link=current;
@@ -104,8 +132,11 @@ public final class Pocket extends Application {
             JSONObject request=new JSONObject(line);
             switch(request.getString("type")) {
                 case "open": thread=line;break;
-                case "prompt": begin();break;
-                case "decision": case "abort": waiting=false;notifications.cancel(2);break;
+                case "prompt": begin(request.getString("session"));break;
+                case "decision": case "abort":
+                    runs.replace(request.getString("session"),false);
+                    if(!runs.containsValue(true)) notifications.cancel(3);
+                    break;
             }
         } catch(JSONException e){return;}
         writes.execute(()->{
