@@ -1,0 +1,231 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
+const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
+const html = asset('index.html');
+const source = ['operations.js','review.js','app.js'].map(asset).join('\n');
+const home = '/data/data/com.termux/files/home';
+
+// Exercise the offline WebView's message boundary without Android or a running model.
+function app(threads = [], configured = false, storage) {
+  const {window, document} = parseHTML(html);
+  const sent = [], copied = [], frames = [];
+  const local = storage || new Map([['threads', JSON.stringify(threads)]]);
+  if (configured) local.set('configured','1');
+  const $ = id => document.getElementById(id);
+  $('problem').scrollIntoView = () => {};
+  const Device = {
+    send: line => sent.push(JSON.parse(line)), copy: text => copied.push(text),
+    notifications:()=>sent.push({type:'notifications'}),diff:(...args)=>sent.push({type:'nativeDiff',args}),
+    html:(...args)=>sent.push({type:'nativeHTML',args}),
+    connect: () => sent.push({type:'connect'}), disconnect: () => sent.push({type:'disconnect'})
+  };
+  vm.runInNewContext(source, {
+    window, document, Device, crypto,
+    localStorage: {getItem: key => local.get(key), setItem: (key,value) => local.set(key,value)},
+    setTimeout: () => 1, clearTimeout() {}, matchMedia: () => ({matches:false}),
+    requestAnimationFrame: cb => frames.push(cb)
+  }, {filename:'app.js'});
+  function emit(kind, props={}) { window.receive({kind,...props}); }
+  function start() {
+    emit('connected',{home});
+    $('browse').click();
+    emit('folders',{cwd:home, parent:'/data', names:[]});
+    document.querySelector('.path-open').click();
+    emit('state',{model:{id:'local',name:'Example'},level:'low'});
+    emit('ready');
+  }
+  return {window,document,$,copied,sent,emit,start,frames,local};
+}
+
+test('setup supports retry and back, including automatic reconnect',()=>{
+  const {$,sent,copied,emit,window}=app([],true);
+  assert.equal(sent[0].type,'connect');
+  assert($('setup').classList.contains('reconnecting'));
+  emit('offline',{error:'Permission needed'});
+  assert.equal($('problem').textContent,'Permission needed');
+  assert(!$('setup').classList.contains('reconnecting'));
+  assert(!$('connect').disabled);
+  assert($('connect').querySelector('svg'));
+  $('install').click();
+  $('content').querySelector('.block button').click();
+  assert.match(copied[0],/pkg install nodejs git/);
+  assert(window.goBack());
+  assert(!$('setup').inert);
+  $('copySetup').click();
+  assert.match(copied[1],/allow-external-apps = true/);
+  assert.equal($('copySetup').querySelector('span').textContent,'Copied');
+  $('connect').click();
+  emit('connected',{home});
+  assert(!$('projects').hidden);
+  assert.match($('recent').textContent,/No threads yet/);
+});
+
+test('recent threads and models filter long labels, paths and providers',()=>{
+  const threads=Array.from({length:80},(_,i)=>({cwd:home+'/folder'+i, time:Date.now(), session:String(i),title:'x'.repeat(80)}));
+  threads[7].cwd=home+'/日本語 💻';
+  const {$,sent,emit}=app(threads);
+  emit('connected',{home});
+  const filter=$('recent').querySelector('input');
+  filter.value='none';filter.oninput();
+  assert.match($('recent').textContent,/No matches/);
+  filter.value='日本語';filter.oninput();
+  assert.equal($('recent').querySelectorAll('.row').length,1);
+  $('recent').querySelector('.row').click();
+  assert.equal(sent.at(-1).session,'7');
+  emit('ready');
+  $('model').click();
+  emit('levels',{levels:['off','low','high']});
+  emit('models',{models:Array.from({length:7},(_,i)=>({id:`model${i}`,name:'m'.repeat(120),provider:`provider${i}`}))});
+  const search=$('content').querySelector('input');
+  search.value='Provider6';search.oninput();
+  $('content').querySelector('.row').click();
+  assert.equal(sent.at(-1).type,'set_model');
+  assert.equal(sent.at(-1).modelId,'model6');
+});
+
+test('folder picker accepts 500 entries and keeps stale responses out of other sheets',()=>{
+  const {$,sent,emit}=app();
+  emit('connected',{home});
+  $('browse').click();
+  const names=Array.from({length:500},(_,i)=>'directory-'+i);
+  names[0]='<img src=x>'+ 'a'.repeat(220);
+  emit('folders',{cwd:home,parent:'/data',names,more:true});
+  assert.equal($('content').querySelectorAll('.row').length,501);
+  assert.equal($('content').querySelector('img'),null);
+  $('content').querySelectorAll('.row')[1].click();
+  assert.equal(sent.at(-1).path,home+'/'+names[0]);
+  $('close').click();$('disconnect').click();
+  emit('error',{command:'browse',error:'Not a directory'});
+  assert.match($('content').textContent,/Disconnect/);
+  assert.equal($('veil').dataset.view,'connection');
+});
+
+test('draft, streaming, literal code, tool results, stop and copy',()=>{
+  const {$,sent,emit,copied,start}=app();start();
+  $('ideas').querySelector('button').click();
+  const prompt=$('draft').value.trim();
+  assert(prompt && !$('send').disabled);
+  $('send').click();
+  assert.equal(sent.at(-1).message,prompt);
+  emit('user',{body:prompt});
+  emit('delta',{body:'## Hello'});emit('delta',{body:'!'});
+  assert.match($('messages').textContent,/Hello!/);
+  const body='## Hello!\n- **File** `index.html`\n```html\n<script>test()</script>\n```';
+  emit('answer',{body});
+  assert.equal($('messages').querySelectorAll('.answer').length,1);
+  assert.equal($('messages').querySelector('h3').textContent,'Hello!');
+  assert.equal($('messages').querySelector('script'),null);
+  $('messages').querySelector('.block button').click();
+  $('messages').querySelector('.author button').click();
+  assert.deepEqual(copied,['<script>test()</script>',body]);
+  emit('tool',{id:'1',name:'read',label:'<x>'});
+  emit('result',{id:'1',body:'content',failed:false});
+  assert.equal($('messages').querySelector('.tool').dataset.state,'ok');
+  $('send').click();assert.equal(sent.at(-1).type,'abort');
+  emit('idle',{aborted:true});
+  assert($('activity').hidden);
+  assert.equal($('send').getAttribute('aria-label'),'Send');
+});
+
+test('scrolling up during a burst keeps the reading position until jump to latest',()=>{
+  const {$,emit,frames,start}=app();start();
+  const list=$('transcript');
+  list.scrollHeight=1500;list.clientHeight=500;list.scrollTop=1000;
+  emit('delta',{body:'a'});emit('delta',{body:'b'});
+  assert.equal(frames.length,1);
+  list.scrollTop=100;list.onscroll();frames.shift()();
+  assert.equal(list.scrollTop,100);
+  assert(!$('latest').hidden);
+  $('latest').click();frames.shift()();
+  assert($('latest').hidden);
+  assert.equal(list.scrollTop,list.scrollHeight);
+});
+
+test('Git requests one file, ignores stale responses and opens native review',()=>{
+  const {$,emit,start,sent}=app();start();$('changes').click();
+  const id=sent.at(-1).id;
+  emit('changes',{id,branch:'main',files:[{index:'A',work:'M',path:'<file>'}]});
+  assert.equal($('content').querySelector('.branch-name').textContent,'main');
+  $('content').querySelector('.row').click();
+  assert.equal(sent.at(-1).list,id);assert.equal(sent.at(-1).index,0);
+  emit('diff',{id:'stale'});assert.equal(sent.at(-1).type,'diff');
+  emit('diff',{id:sent.at(-1).id,path:'<file>',index:'+before',work:'+after'});
+  assert.deepEqual(sent.at(-1),{type:'nativeDiff',args:['<file>','+after','+before']});
+  $('close').click();$('changes').click();emit('changes',{id:sent.at(-1).id,branch:'main',files:[]});
+  assert.match($('content').textContent,/Working tree clean/);
+});
+
+test('agent only, live activity, parallel groups, errors and turn boundaries',()=>{
+  const {$,emit,start}=app();start();assert.equal($('mode'),null);
+  $('ideas').querySelector('button').click();$('send').click();
+  emit('activity',{body:'Thinking…'});assert.match($('activity').textContent,/Thinking/);
+  for(let id=0;id<8;id++) emit('tool',{id,name:'read',label:`file${id}`});
+  assert.match($('activity').textContent,/Reading file0/);
+  for(let id=7;id>=0;id--) emit('result',{id,body:`result ${id}`,failed:id===1});
+  const group=$('messages').querySelector('.operations');
+  assert(!group.open);assert.match(group.textContent,/8 operations completed/);assert.match(group.textContent,/1 failed/);
+  assert.equal(group.querySelectorAll('.tool')[5].querySelector('pre').textContent,'result 5');
+  emit('answer',{body:'ok'});emit('tool',{id:9,name:'edit',label:'file.md'});
+  assert.equal(group.querySelectorAll('.tool').length,8);assert.match($('activity').textContent,/Editing file.md/);
+  emit('idle',{aborted:true});assert($('activity').hidden);
+});
+
+test('steering preserves stop and failed directions, approvals can be reopened',()=>{
+  const {$,sent,emit,start}=app();start();
+  $('ideas').querySelector('button').click();$('send').click();
+  $('draft').value='change direction';$('draft').oninput();$('steer').click();
+  assert.equal(sent.at(-1).type,'steer');assert.equal($('draft').value,'');
+  emit('error',{command:'steer',id:sent.at(-1).id,error:'not queued'});
+  assert.equal($('draft').value,'change direction');assert.equal($('send').getAttribute('aria-label'),'Stop');
+  emit('approval',{id:'a1',body:'echo <script>'});assert.equal($('content').querySelector('script'),null);
+  $('close').click();assert(!$('review').hidden);$('review').click();$('content').querySelector('.danger').click();
+  assert.equal(sent.at(-1).request,'a1');assert.equal(sent.at(-1).value,'Deny');assert($('review').hidden);
+});
+
+test('artifact browser renders Markdown as text, delegates HTML and supports images',()=>{
+  const {$,sent,emit,start}=app();start();
+  for(const [format,body] of [['markdown','# Title\n<script>bad</script>'],['image/png','iVBORw=='],['html','<script>bad</script>']]) {
+    $('artifacts').click();emit('artifacts',{id:sent.at(-1).id,path:'',entries:[{name:'file',path:'file'}]});
+    $('content').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,name:'file',format,body});
+    assert.equal($('content').querySelector('script'),null);
+    if(format==='markdown') assert.equal($('content').querySelector('h3').textContent,'Title');
+    if(format==='image/png') assert.match($('content').querySelector('img').src,/^data:image\/png/);
+    if(format==='html') assert(sent.some(e=>e.type==='nativeHTML'));
+    $('close').click();
+  }
+});
+
+test('fresh WebView restores active session, drafts and interrupted prompts without resending',()=>{
+  const a=app();a.start();const session=a.sent.at(-1).session;
+  a.$('draft').value='hello';a.$('draft').oninput();a.$('send').click();
+  a.$('draft').value='draft';a.$('draft').oninput();
+  const b=app([],false,a.local);b.emit('connected',{home});assert.equal(b.sent.at(-1).session,session);
+  b.emit('history');b.emit('ready');assert.equal(b.$('draft').value,'hello\ndraft');assert(!b.sent.some(r=>r.type==='prompt'));
+  const c=app([],false,a.local);c.emit('connected',{home,live:{cwd:home,session}});assert(c.sent.at(-1).resume);
+  c.emit('ready',{busy:true});assert.equal(c.$('send').getAttribute('aria-label'),'Stop');
+});
+
+test('sheet supports rapid reversal, cancellation, flick, Escape and back',()=>{
+  const {$,document,window}=app();
+  const grip=$('grip');
+  $('sheet').getBoundingClientRect=()=>({height:400,bottom:800});
+  $('veil').getBoundingClientRect=()=>({bottom:800});
+  grip.setPointerCapture=()=>{};
+  const pointer=(y,timeStamp)=>({pointerId:1,isPrimary:true,button:0,clientY:y,timeStamp,target:grip});
+  for(let i=0;i<5;i++) { $('install').click();$('close').click(); }
+  $('install').click();
+  grip.onpointerdown(pointer(0,0));grip.onpointermove(pointer(40,100));
+  assert.equal($('sheet').style.transform,'translateY(40px)');
+  grip.onpointercancel(pointer(40,100));
+  assert($('veil').classList.contains('open'));
+  grip.onpointerdown(pointer(0,120));grip.onpointermove(pointer(60,145));grip.onpointerup(pointer(60,155));
+  assert(!$('veil').classList.contains('open'));
+  $('install').click();
+  const escape=new window.Event('keydown');escape.key='Escape';document.dispatchEvent(escape);
+  assert.equal($('veil').getAttribute('aria-hidden'),'true');
+  assert.equal(window.goBack(),false);
+});

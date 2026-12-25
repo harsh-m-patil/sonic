@@ -1,0 +1,119 @@
+package dev.pipocket.app;
+
+import android.app.Activity;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.view.*;
+import android.webkit.*;
+import org.json.JSONObject;
+import java.io.IOException;
+
+public final class MainActivity extends Activity {
+    private static final String ROOT="https://pocket.invalid/";
+    private static final String PERMISSION="com.termux.permission.RUN_COMMAND";
+    private WebView web;
+    private Pocket pocket;
+    boolean visible;
+
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        pocket=(Pocket)getApplication();
+        int background=0xff262624;
+        getWindow().setStatusBarColor(background);
+        getWindow().setNavigationBarColor(background);
+        web=new WebView(this);
+        web.setBackgroundColor(background);
+        if(Build.VERSION.SDK_INT>=35) {
+            web.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars() |
+                    WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(i.left,i.top,i.right,i.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        setContentView(web);
+        WebSettings flags=web.getSettings();
+        flags.setJavaScriptEnabled(true);
+        flags.setDomStorageEnabled(true);
+        flags.setAllowFileAccess(false);
+        flags.setAllowContentAccess(false);
+        flags.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
+                String url=r.getUrl().toString();
+                for(String asset:new String[]{"index.html","operations.js","review.js","app.js","style.css"}) {
+                    if(!url.equals(ROOT+asset)) continue;
+                    String mime=asset.endsWith("js")?"application/javascript":asset.endsWith("css")?"text/css":"text/html";
+                    try {return new WebResourceResponse(mime,"UTF-8",getAssets().open(asset));}
+                    catch(IOException ignored) {break;}
+                }
+                return new WebResourceResponse("text/plain","UTF-8",null);
+            }
+        });
+        web.addJavascriptInterface(new Device(),"Device");
+        web.loadUrl(ROOT+"index.html");
+    }
+    void emit(String line) {
+        if(web==null) return;
+        String safe=JSONObject.quote(line).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+        web.evaluateJavascript("window.receive(JSON.parse("+safe+"))",null);
+    }
+    private void problem(String reason) {emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");}
+    private void startLink() {
+        if(web==null) return;
+        if(getPackageManager().getLaunchIntentForPackage("com.termux")==null) {
+            problem("Install and open Termux from F-Droid or GitHub first.");return;
+        }
+        if(checkSelfPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{PERMISSION},7);return;
+        }
+        pocket.connect(this);
+    }
+    @Override public void onRequestPermissionsResult(int id,String[] names,int[] grants) {
+        super.onRequestPermissionsResult(id,names,grants);
+        if(id!=7) return;
+        if(grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED) startLink();
+        else problem("Allow ‘Run commands in Termux’ in App info → Permissions → Additional permissions.");
+    }
+    public final class Device {
+        @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
+        @JavascriptInterface public void disconnect() {runOnUiThread(()->pocket.offline(""));}
+        @JavascriptInterface public void notifications() {
+            runOnUiThread(()->{
+                if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},8);
+            });
+        }
+        @JavascriptInterface public void termux() {
+            runOnUiThread(()->{
+                Intent intent=getPackageManager().getLaunchIntentForPackage("com.termux");
+                if(intent!=null) startActivity(intent);else problem("Termux not found.");
+            });
+        }
+        @JavascriptInterface public void settings() {
+            runOnUiThread(()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
+        }
+        @JavascriptInterface public void copy(String value) {
+            runOnUiThread(()->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Pi Pocket",value)));
+        }
+        @JavascriptInterface public void send(String line) {runOnUiThread(()->{if(web!=null) pocket.send(line);});}
+        @JavascriptInterface public void diff(String path,String work,String index) {
+            runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,path).diff(work,index);});
+        }
+        @JavascriptInterface public void html(String title,String source) {
+            runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,title).html(source);});
+        }
+    }
+    @Override protected void onStart() {super.onStart();visible=true;pocket.visible(true);}
+    @Override protected void onStop() {visible=false;pocket.visible(false);super.onStop();}
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("window.goBack && window.goBack()",result->{if(!"true".equals(result)) moveTaskToBack(true);});
+    }
+    @Override protected void onDestroy() {
+        pocket.detach(this);web.destroy();web=null;super.onDestroy();
+    }
+}
