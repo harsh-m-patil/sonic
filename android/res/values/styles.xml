@@ -1,9 +1,14 @@
 <resources>
-  <style name="PocketTheme" parent="@android:style/Theme.Material.NoActionBar">
-    <item name="android:windowBackground">#262624</item>
-    <item name="android:colorAccent">#D97757</item>
-    <item name="android:colorControlActivated">#D97757</item>
-    <item name="android:statusBarColor">#262624</item>
-    <item name="android:navigationBarColor">#262624</item>
+  <style name="PocketBase" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/background</item>
+    <item name="android:colorAccent">@color/accent</item>
+    <item name="android:colorControlActivated">@color/accent</item>
+    <item name="android:statusBarColor">@color/background</item>
+    <item name="android:navigationBarColor">@color/background</item>
+    <item name="android:forceDarkAllowed">false</item>
+  </style>
+  <style name="PocketTheme" parent="PocketBase">
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:windowLightNavigationBar">true</item>
   </style>
 </resources>

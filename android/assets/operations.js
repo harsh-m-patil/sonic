@@ -4,6 +4,8 @@
 function operationLog(log, add, previewFile) {
   const active = new Map();
   const verbs = {bash:'Running',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
+  const icons = {bash:'terminal',read:'file',write:'edit',edit:'edit',ls:'folder',grep:'search',find:'search'};
+  const titles = {bash:'Run',read:'Read',write:'Write',edit:'Edit',ls:'List',grep:'Search',find:'Find'};
   let group;
   function describe() {
     if (!active.size) return '';
@@ -20,7 +22,9 @@ function operationLog(log, add, previewFile) {
     const {id,name,label} = event;
     if (active.has(id)) return;
     const item=el('details','tool'), summary=el('summary');
-    summary.append(icon(name==='bash'?'terminal':'layers'), name, el('code','',label), icon('down'));
+    const outcome=el('span','outcome');
+    outcome.setAttribute('role','img');outcome.setAttribute('aria-label','Running');outcome.append(el('i'));
+    summary.append(icon(icons[name] || 'layers'),el('span','',titles[name] || name),el('code','',label),outcome,icon('down'));
     item.append(summary);
     if (!group || log.lastElementChild!==group.root) {
       group={root:add(item),total:0,done:0,failed:0};
@@ -36,15 +40,17 @@ function operationLog(log, add, previewFile) {
     }
     group.total++;
     if (group.title) count(group);
-    active.set(id,{event,item,group});
+    active.set(id,{event,item,group,outcome});
   }
   function finish({id,body,failed}) {
     const entry=active.get(id);
     if (!entry) return;
-    const {event,item,group:g}=entry;
+    const {event,item,group:g,outcome}=entry;
     active.delete(id);g.done++;if(failed) g.failed++;
     if (g.title) count(g);
     item.dataset.state=failed?'fail':'ok';
+    outcome.setAttribute('aria-label',failed?'Failed':'Completed');
+    outcome.replaceChildren(icon(failed?'alert':'check'));
     item.append(el('pre','',body || 'No output'));
     if (!failed && ['write','edit','read'].includes(event.name) && isArtifact(event.label)) {
       item.append(button('Preview file',()=>previewFile(event.label),'preview-link'));

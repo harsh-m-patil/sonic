@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['operations.js','review.js','attachments.js','app.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','markdown.js','operations.js','review.js','attachments.js','app.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -21,14 +21,15 @@ function app(threads = [], configured = false, storage, browser = {}) {
     send: line => sent.push(JSON.parse(line)), copy: text => copied.push(text),
     notifications:()=>sent.push({type:'notifications'}),diff:(...args)=>sent.push({type:'nativeDiff',args}),
     html:(...args)=>sent.push({type:'nativeHTML',args}),
+    diagram:(...args)=>sent.push({type:'nativeDiagram',args}),
     pickImage:epoch=>sent.push({type:'pickImage',epoch}),paste:epoch=>sent.push({type:'paste',epoch}),
     connect: () => sent.push({type:'connect'}), disconnect: () => sent.push({type:'disconnect'})
   };
   vm.runInNewContext(source, {
-    window, document, Device, crypto, ...browser,
+    window, document, Device, crypto,
     localStorage: {getItem: key => local.get(key), setItem: (key,value) => local.set(key,value)},
     setTimeout: () => 1, clearTimeout() {}, matchMedia: () => ({matches:false}),
-    requestAnimationFrame: cb => frames.push(cb)
+    requestAnimationFrame: cb => frames.push(cb), ...browser
   }, {filename:'app.js'});
   function emit(kind, props={}) { window.receive({kind,...props}); }
   function start() {
@@ -63,6 +64,22 @@ test('setup supports retry and back, including automatic reconnect',()=>{
   emit('connected',{home});
   assert(!$('projects').hidden);
   assert.match($('recent').textContent,/No threads yet/);
+});
+
+test('appearance follows the system unless overridden and persists across screens',()=>{
+  const media={matches:false};
+  const a=app([],false,null,{matchMedia:()=>media});
+  const theme=()=>a.document.documentElement.dataset.theme;
+  assert.equal(theme(),'light');
+  media.matches=true;a.window.systemThemeChanged();assert.equal(theme(),'dark');
+  a.$('theme').click();a.$('content').querySelectorAll('.appearance button')[1].click();
+  assert.equal(theme(),'light');a.window.systemThemeChanged();assert.equal(theme(),'light');
+  const b=app([],false,a.local,{matchMedia:()=>media});
+  assert.equal(b.document.documentElement.dataset.theme,'light');
+  b.start();b.$('menu').click();
+  assert.equal(b.$('content').querySelector('.appearance .selected').textContent,'Light');
+  b.$('content').querySelector('.appearance button').click();
+  assert.equal(b.document.documentElement.dataset.theme,'dark');
 });
 
 test('recent threads and models filter long labels, paths and providers',()=>{
@@ -118,7 +135,7 @@ test('draft, streaming, literal code, tool results, stop and copy',()=>{
   const body='## Hello!\n- **File** `index.html`\n```html\n<script>test()</script>\n```';
   emit('answer',{body});
   assert.equal($('messages').querySelectorAll('.answer').length,1);
-  assert.equal($('messages').querySelector('h3').textContent,'Hello!');
+  assert.equal($('messages').querySelector('h2').textContent,'Hello!');
   assert.equal($('messages').querySelector('script'),null);
   $('messages').querySelector('.block button').click();
   $('messages').querySelector('.author button').click();
@@ -130,6 +147,71 @@ test('draft, streaming, literal code, tool results, stop and copy',()=>{
   emit('idle',{aborted:true});
   assert($('activity').hidden);
   assert.equal($('send').getAttribute('aria-label'),'Send');
+});
+
+test('rich Markdown renders nested structure, tables, tasks and literal HTML without fetching resources',()=>{
+  const {document,$,emit,start,copied}=app();start();
+  const body='# Title\n\nA **bold** and *italic* ~~old~~ &amp; &#60; \\*literal\\*.\n\n> Quote\n\n3. First\n   - Nested\n\n- [x] Done\n- [ ] Todo\n\n| Name | Value |\n| :--- | ---: |\n| `key` | **value** |\n\n---\n\n[Docs](https://example.com/docs) [Bad](javascript:alert(1))\n\n![Remote](https://example.com/tracker.png)\n\n<img src=x onerror="Device.connect()">\n\n~~~js\nconst ticks = "```";\n~~~';
+  emit('answer',{body});
+  const answer=$('messages').querySelector('.markdown');
+  assert.equal(answer.querySelector('h1').textContent,'Title');
+  assert.match(answer.textContent,/bold and italic old & < \*literal\*/);
+  assert.equal(answer.querySelector('blockquote p').textContent,'Quote');
+  assert.equal(answer.querySelector('ol').getAttribute('start'),'3');
+  assert.equal(answer.querySelector('ol ul li').textContent,'Nested');
+  const checks=answer.querySelectorAll('input');assert.equal(checks.length,2);
+  assert(checks[0].checked && checks[0].disabled);assert(!checks[1].checked && checks[1].disabled);
+  assert.equal(answer.querySelectorAll('tbody tr').length,1);
+  assert.equal(answer.querySelector('td').textContent,'key');
+  assert.equal(answer.querySelectorAll('[role=link]').length,1);
+  answer.querySelector('[role=link]').click();assert.deepEqual(copied,['https://example.com/docs']);
+  assert.equal(answer.querySelector('img,script,iframe,a'),null);
+  assert.match(answer.textContent,/<img src=x onerror=/);
+  assert.equal(answer.querySelector('pre').textContent,'const ticks = "```";');
+  assert.equal(document.querySelectorAll('.markdown-table').length,1);
+});
+
+test('Mermaid fences open isolated native previews with exact source and theme, including Markdown snippets',()=>{
+  const {$,emit,start,sent,copied}=app([],false,null,{matchMedia:()=>({matches:true})});start();
+  const source='flowchart LR\n  A[Start] --> B{Ready?}\n  B -->|Yes| C[Done]';
+  const body='```mermaid\n'+source+'\n```';emit('answer',{body});
+  const box=$('messages').querySelector('.block');
+  box.querySelector('.preview-link').click();
+  assert.deepEqual(sent.at(-1),{type:'nativeDiagram',args:[source,true]});
+  box.querySelector('button').click();assert.equal(copied.at(-1),source);
+  emit('answer',{body:'```mermaid\n'+ 'x'.repeat(32001)+'\n```'});
+  assert($('messages').querySelectorAll('.block .preview-link')[1].disabled);
+  $('artifacts').click();
+  emit('artifacts',{id:sent.at(-1).id,path:'',entries:[{name:'readme.md',path:'readme.md'}]});
+  $('content').querySelector('.row').click();
+  emit('artifact',{id:sent.at(-1).id,format:'markdown',name:'readme.md',body});
+  $('content').querySelector('.block .preview-link').click();
+  assert.deepEqual(sent.at(-1),{type:'nativeDiagram',args:[source,true]});
+});
+
+test('thread usage includes tool-only turns, never double-counts replay, and resets on switch',()=>{
+  const {$,start,emit}=app();start();assert($('usage').hidden);
+  emit('history',{tokens:12000,partial:true});
+  emit('answer',{history:true,body:'Previous',tokens:1000});emit('ready');
+  assert.equal($('usage').textContent,'12.0k tokens');
+  $('draft').value='hello';$('draft').oninput();$('send').click();
+  assert.equal($('status').textContent,'Running');
+  emit('answer',{tokens:250,body:''});emit('answer',{tokens:150,body:'Done'});emit('idle');
+  assert.equal($('usage').textContent,'12.4k tokens');assert.equal($('status').textContent,'Done');
+  $('new').click();assert($('usage').hidden);emit('ready');
+  $('ideas').querySelector('button').click();$('send').click();
+  emit('answer',{error:'Provider error'});emit('idle');assert.equal($('status').textContent,'Failed');
+});
+
+test('editor leaves newlines and IME composition alone and never repeats a send or steer',()=>{
+  const {$,start,sent}=app();start();const editor=$('draft');
+  editor.value='task';editor.oninput();
+  const enter=props=>editor.onkeydown({key:'Enter',preventDefault(){},...props});
+  enter({});enter({ctrlKey:true,isComposing:true});enter({metaKey:true,keyCode:229});
+  assert(!sent.some(r=>r.type==='prompt'));
+  enter({ctrlKey:true});assert.equal(sent.at(-1).type,'prompt');
+  editor.value='direction';editor.oninput();enter({ctrlKey:true,repeat:true});
+  assert.equal(sent.at(-1).type,'prompt');enter({metaKey:true});assert.equal(sent.at(-1).type,'steer');
 });
 
 test('picker and paste support previews, removal, image-only prompts and retry',()=>{
@@ -250,6 +332,8 @@ test('agent only, live activity, parallel groups, errors and turn boundaries',()
   const group=$('messages').querySelector('.operations');
   assert(!group.open);assert.match(group.textContent,/8 operations completed/);assert.match(group.textContent,/1 failed/);
   assert.equal(group.querySelectorAll('.tool')[5].querySelector('pre').textContent,'result 5');
+  assert.equal(group.querySelectorAll('.outcome')[1].getAttribute('aria-label'),'Failed');
+  assert.equal(group.querySelectorAll('.outcome')[5].getAttribute('aria-label'),'Completed');
   emit('answer',{body:'ok'});emit('tool',{id:9,name:'edit',label:'file.md'});
   assert.equal(group.querySelectorAll('.tool').length,8);assert.match($('activity').textContent,/Editing file.md/);
   emit('idle',{aborted:true});assert($('activity').hidden);
@@ -273,7 +357,7 @@ test('artifact browser renders Markdown as text, delegates HTML and supports ima
     $('artifacts').click();emit('artifacts',{id:sent.at(-1).id,path:'',entries:[{name:'file',path:'file'}]});
     $('content').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,name:'file',format,body});
     assert.equal($('content').querySelector('script'),null);
-    if(format==='markdown') assert.equal($('content').querySelector('h3').textContent,'Title');
+    if(format==='markdown') assert.equal($('content').querySelector('h1').textContent,'Title');
     if(format==='image/png') assert.match($('content').querySelector('img').src,/^data:image\/png/);
     if(format==='html') assert(sent.some(e=>e.type==='nativeHTML'));
     $('close').click();

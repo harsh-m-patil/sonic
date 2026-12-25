@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "marked": "18.4.4",
+    "mermaid": "13.0.0"
+  }
+}

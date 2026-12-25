@@ -33,7 +33,7 @@ public final class Pocket extends Application {
     Notification notification(String title,String message,boolean ongoing) {
         Intent intent=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return new Notification.Builder(this,ongoing?"tasks":"alerts")
-            .setSmallIcon(R.drawable.notify).setColor(0xffd97757).setContentTitle(title).setContentText(message)
+            .setSmallIcon(R.drawable.notify).setColor(getColor(R.color.accent)).setContentTitle(title).setContentText(message)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(ongoing).setAutoCancel(!ongoing)
             .setContentIntent(PendingIntent.getActivity(this,0,intent,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build();
     }
@@ -56,7 +56,7 @@ public final class Pocket extends Application {
         running=waiting=false;
         stopService(new Intent(this,TaskService.class));
         notifications.cancel(2);
-        if(!stopped) alert(error?"Task failed":"Task complete",error?"Open Pi Pocket to review the error.":"Your reply is ready in Pi Pocket.");
+        if(!stopped) alert(error?"Task failed":"Task complete",error?"Open Sonic to review the error.":"Your reply is ready in Sonic.");
     }
     void connect(MainActivity activity) {
         ui=activity;
@@ -86,6 +86,7 @@ public final class Pocket extends Application {
             JSONObject e=new JSONObject(line);
             switch(e.optString("kind")) {
                 case "connected": connected=line;break;
+                case "ready": if(e.optBoolean("busy") && !running) begin();break;
                 case "approval": waiting=true;approvalAlert();break;
                 case "answer": if(running && !e.optBoolean("history")) failed=!e.optString("error").isEmpty();break;
                 case "closed": end(true,false);break;
@@ -138,16 +139,21 @@ public final class Pocket extends Application {
                 .putExtra(COMMAND+"_WORKDIR",TERMUX+"home")
                 .putExtra(COMMAND+"_BACKGROUND",true)
                 .putExtra(COMMAND+"_STDIN",keys+"\n")
-                .putExtra(COMMAND+"_COMMAND_LABEL","Pi Pocket");
+                .putExtra(COMMAND+"_COMMAND_LABEL",getString(R.string.app_name));
             try {if(startService(job)==null) fail("Termux command service not found.");}
             catch(RuntimeException e){fail("Could not start Termux: "+e.getMessage());}
         }
         String program() throws IOException {
-            try(InputStream in=getAssets().open("bridge.cjs");ByteArrayOutputStream out=new ByteArrayOutputStream()) {
-                byte[] bytes=new byte[4096];int size;
-                while((size=in.read(bytes))!=-1) out.write(bytes,0,size);
-                return out.toString("UTF-8");
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            byte[] bytes=new byte[4096];
+            for(String asset:new String[]{"bridge.cjs","durable.cjs"}) {
+                try(InputStream in=getAssets().open(asset)) {
+                    int size;
+                    while((size=in.read(bytes))!=-1) out.write(bytes,0,size);
+                    out.write('\n');
+                }
             }
+            return out.toString("UTF-8");
         }
         @Override public void run() {
             try {

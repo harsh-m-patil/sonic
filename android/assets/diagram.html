@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<title>Mermaid diagram</title>
+<style>
+:root {color-scheme:light dark;font:16px/1.5 sans-serif;background:#fff;color:#222}
+:root[data-theme=dark] {background:#121416;color:#eee;color-scheme:dark}
+:root[data-theme=light] {color-scheme:light}
+body {margin:16px} #diagram {overflow:auto} svg {max-width:none!important;height:auto} #status {white-space:pre-wrap} pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+</style>
+<script src="vendor/mermaid.js" defer></script>
+<script src="diagram.js" defer></script>
+</head>
+<body><p id="status" role="status">Rendering diagram…</p><div id="diagram"></div><details><summary>Mermaid source</summary><pre id="source"></pre></details></body>
+</html>

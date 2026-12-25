@@ -1,0 +1,10 @@
+<resources>
+  <color name="background">#161719</color>
+  <color name="panel">#212326</color>
+  <color name="ink">#F2F0EB</color>
+  <color name="dim">#B5B7BD</color>
+  <color name="accent">#94B9F6</color>
+  <color name="added">#24354E</color>
+  <color name="removed">#372526</color>
+  <color name="error">#F2A49F</color>
+</resources>

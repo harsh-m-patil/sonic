@@ -30,11 +30,38 @@ let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, models, levels;
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 const tools=operationLog(log,add,previewFile), steering=new Map();
-let pendingImages=[];
+let pendingImages=[], threadTokens=0, outcome='Ready';
 setupAttachments();
 function store(key,value) {
   try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.');}
 }
+// Android handles uiMode changes without recreating this WebView or losing drafts.
+const systemTheme=matchMedia('(prefers-color-scheme: dark)');
+let appearance=globalThis.Device?.appearance?.() || localStorage.getItem('appearance') || 'system';
+window.systemThemeChanged=()=>{
+  const dark=globalThis.Device?.systemDark?.() ?? systemTheme.matches;
+  document.documentElement.dataset.theme=appearance==='system'?(dark?'dark':'light'):appearance;
+};
+systemTheme.addEventListener?.('change',window.systemThemeChanged);
+window.systemThemeChanged();
+function appearanceOptions() {
+  const wrap=el('div','line levels appearance');
+  wrap.setAttribute('role','group');wrap.setAttribute('aria-label','Appearance');
+  for(const label of ['System','Light','Dark']) {
+    const mode=label.toLowerCase();
+    const option=button(label,()=>{
+      appearance=mode;
+      if(globalThis.Device?.setAppearance) Device.setAppearance(mode);else store('appearance',mode);
+      window.systemThemeChanged();
+      for(const b of wrap.children) {
+        b.classList.toggle('selected',b===option);b.setAttribute('aria-pressed',String(b===option));
+      }
+    },mode===appearance?'selected':'');
+    option.setAttribute('aria-pressed',String(mode===appearance));wrap.append(option);
+  }
+  return wrap;
+}
+$('theme').onclick=()=>{modal('appearance','Appearance');panel.append(appearanceOptions());};
 function persistDraft() {if(current) store('draft:'+current.session,draft.value);}
 const pathLabel=p=>p===home?'~':p.startsWith(home+'/')?'~'+p.slice(home.length):p;
 const base=p=>p===home?'Home':p.split('/').pop() || '/';
@@ -141,7 +168,7 @@ const setupCommand=`mkdir -p ~/.termux && (grep -Eq '^allow-external-apps[[:spac
 $('install').onclick=()=>{
   modal('install','Install Pi');
   panel.append(el('p','','Install Termux from F-Droid or GitHub. Run these commands in Termux, then type /login in Pi.'),
-    block('TERMUX','pkg install nodejs git\nnpm i -g --ignore-scripts @earendil-works/pi-coding-agent\npi'),
+    block('Termux','pkg install nodejs git\nnpm i -g --ignore-scripts @earendil-works/pi-coding-agent\npi'),
     button('Open Termux',()=>Device.termux(),'primary'));
 };
 function copied(control,label) {
@@ -162,7 +189,11 @@ $('connect').onclick=()=>{
   $('connect').disabled=true;$('connect').querySelector('span').textContent='Connecting…';$('problem').hidden=true;Device.connect();
 };
 function disconnect(){store('active','');store('configured','');Device.disconnect();close();}
-$('disconnect').onclick=()=>{modal('connection','Termux connected');panel.append(el('p','','Pi is running on this device. Disconnecting closes the bridge and stops Pi.'),button('Disconnect',disconnect,'secondary danger'));};
+$('disconnect').onclick=()=>{
+  modal('connection','Termux connected');
+  panel.append(el('p','','Pi is running on this device. Disconnecting closes the bridge and stops Pi.'),
+    el('div','caption','Appearance'),appearanceOptions(),button('Disconnect',disconnect,'secondary danger'));
+};
 function saveThread(title) {
   if(!current.title && title) current.title=title.trim().replace(/\s+/g,' ').slice(0,80);
   current.time=Date.now();recent=[current,...recent.filter(t=>t.session!==current.session)].slice(0,80);
@@ -186,7 +217,7 @@ function filterList(container,items,placeholder,render) {
   }
   if(items.length>5) {
     const wrap=el('label','search-field'),field=el('input');
-    field.type='search';field.placeholder=placeholder;field.setAttribute('aria-label',placeholder);
+    field.type='search';field.enterKeyHint='search';field.placeholder=placeholder;field.setAttribute('aria-label',placeholder);
     field.autocapitalize='off';field.spellcheck=false;
     field.oninput=()=>update(field.value.trim().toLowerCase());
     wrap.append(icon('search'),field);container.append(wrap);
@@ -229,7 +260,7 @@ function showFolders(data) {
   field.enterKeyHint='go';field.autocomplete='off';
   field.value=data?pathLabel(data.cwd):'~';field.spellcheck=false;field.autocapitalize='off';
   field.setAttribute('aria-label','Termux folder path');
-  const go=()=>browse(field.value.trim() || '~');field.onkeydown=e=>{if(e.key==='Enter') go()};
+  const go=()=>browse(field.value.trim() || '~');field.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing) go()};
   line.append(field,button('Go',go,''));panel.append(line);
   if(!data) return;
   const list=el('div','dirs scroll');
@@ -251,6 +282,7 @@ function open(thread,resume=false) {
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase='starting';selectedModel=null;preview=approval=null;tools.reset();steering.clear();stopping=false;
   $('projectTitle').textContent=base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
+  activity='';outcome='Ready';setTokens(0);
   importing=false;pendingImages=[];setImages([]);sync();
   rpc('open',{cwd:current.cwd,session:current.session,resume});
   clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed('Pi did not start. Check that pi --version works in Termux.'),30000);
@@ -266,7 +298,8 @@ $('menu').onclick=()=>{
   modal('threads','Workspaces');
   const rows=el('div');historyRows(rows);
   panel.append(el('p','path',pathLabel(current.cwd)),button('Open another folder',()=>browse(),'primary'),
-    el('div','caption','RECENT THREADS'),rows,button('Notification permissions',()=>Device.settings()),button('Disconnect Termux',disconnect,'secondary danger'));
+    el('div','caption','Appearance'),appearanceOptions(),el('div','caption','Recent threads'),rows,
+    button('Notification permissions',()=>Device.settings()),button('Disconnect Termux',disconnect,'secondary danger'));
 };
 $('artifacts').onclick=()=>reviewRequest('artifacts','Artifacts');
 $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
@@ -280,8 +313,9 @@ $('model').onclick=()=>{
 function showModels() {
   if(sheet!=='models' || !models || !levels) return;
   panel.replaceChildren();
+  if(threadTokens) panel.append(el('p','path',`${threadTokens.toLocaleString()} tokens in this thread`));
   if(levels.length>1) {
-    panel.append(el('div','caption','REASONING'));
+    panel.append(el('div','caption','Reasoning'));
     const wrap=el('div','line levels');
     for(const l of levels) {
       const option=button(l,()=>{close();rpc('set_thinking_level',{level:l})},l===level?'selected':'');
@@ -289,7 +323,7 @@ function showModels() {
     }
     panel.append(wrap);
   }
-  panel.append(el('div','caption','AVAILABLE MODELS'));
+  panel.append(el('div','caption','Available models'));
   if(!models.length) {panel.append(el('p','','Open Pi in Termux and use /login, then reconnect.'));return;}
   filterList(panel,models.map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider}`.toLowerCase()})),'Search models or providers',m=>
     row('layers',m.name || m.id,m.provider+' / '+m.id+(m.vision?' · Images':''),()=>{
@@ -297,8 +331,22 @@ function showModels() {
     },selectedModel?.id===m.id && selectedModel.provider===m.provider));
 }
 $('changes').onclick=()=>reviewRequest('changes','Git changes');
+function setTokens(count) {
+  threadTokens=count;
+  const usage=$('usage');
+  usage.hidden=!count;
+  const short=count>=1e6?(count/1e6).toFixed(1)+'M':count>=1000?(count/1000).toFixed(1)+'k':String(count);
+  usage.textContent=short;
+  usage.append(el('span','',' tokens'));
+  usage.setAttribute('aria-label',`${count.toLocaleString()} tokens in this thread`);
+}
 function updateActivity(next=activity) {
   activity=next;
+  const state=phase==='failed'?'Unavailable':phase==='starting'?'Starting':stopping?'Stopping':approval?'Review':busy?'Running':outcome;
+  if($('status').textContent!==state) {
+    $('status').textContent=state;
+    $('workspace').dataset.state=state==='Failed'||state==='Unavailable'?'error':'normal';
+  }
   const title=phase==='starting'?'Opening workspace…':stopping?'Stopping…':approval?'Waiting for approval':tools.describe() || activity;
   const label=$('activity').lastElementChild;
   if(label.textContent!==title) label.textContent=title;
@@ -312,7 +360,7 @@ function showApproval() {
   for(const value of ['Allow once','Allow for task','Deny']) {
     panel.append(button(value,()=>{
       if(request!==approval?.id) return;
-      rpc('decision',{request,value});approval=null;close();updateActivity('Running command…');
+      rpc('decision',{request,value});approval=null;close();updateActivity(value==='Deny'?'Command denied':'Running command…');
     },value==='Allow once'?'primary':value==='Deny'?'secondary danger':'secondary'));
   }
 }
@@ -323,10 +371,9 @@ function sync() {
   $('model').replaceChildren(el('span','',modelName),icon('down'));
   $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
   $('model').disabled=!ready || busy;$('new').disabled=busy;$('changes').disabled=$('artifacts').disabled=!ready;
-  $('status').textContent=phase==='failed'?'Pi unavailable':!ready?'Starting Pi…':busy?'Task in progress':'Connected to Termux';
   $('welcome').hidden=!ready || !!log.childElementCount || busy;
   $('activity').hidden=!busy && phase!=='starting';updateActivity();
-  draft.placeholder=busy?'Steer Pi while it works…':'Give Pi a coding task…';
+  draft.placeholder=busy?'Steer Pi…':'Message Pi…';
   $('send').replaceChildren(icon(busy?'stop':'up'));$('send').classList.toggle('running',busy);
   $('send').setAttribute('aria-label',busy?'Stop':'Send');resize();
 }
@@ -341,9 +388,17 @@ function resize() {
   $('steer').hidden=!busy || !canSend || stopping;
 }
 draft.oninput=()=>{resize();persistDraft()};
+// Keep the insertion point and IME when tapping inline actions. Keyboard
+// navigation can still move focus to the buttons normally.
+for(const id of ['send','steer','paste']) $(id).onmousedown=e=>{
+  if(document.activeElement===draft) e.preventDefault();
+};
 draft.onkeydown=e=>{
-  if(!(e.ctrlKey || e.metaKey)) return;
-  if(e.key==='Enter' && !importing && (draft.value.trim() || images.length)) {e.preventDefault();$(busy?'steer':'send').click();}
+  if(e.isComposing || e.keyCode===229 || !(e.ctrlKey || e.metaKey)) return;
+  if(e.key==='Enter') {
+    e.preventDefault();
+    if(!e.repeat && !stopping && !importing && (draft.value.trim() || images.length)) $(busy?'steer':'send').click();
+  }
   if(e.key==='v' && !e.shiftKey) {e.preventDefault();$('paste').click();}
 };
 scroller.onscroll=()=>{
@@ -376,29 +431,10 @@ function answer() {
   const node=el('div','answer'), author=el('div','author'), body=el('div');
   author.append(icon('mark'),'Pi');node.append(author,body);return add(node);
 }
-// Never interpret model text, filenames or shell output as HTML.
+// Markdown is rendered from tokens; model text never becomes application HTML.
 function renderAnswer(answerNode,body) {
   answerNode.firstElementChild.append(copyButton('Copy reply',()=>body));
   markdown(answerNode.lastElementChild,body,true);
-}
-function markdown(node,body,allowPreview=false) {
-  node.replaceChildren();
-  body.split('```').forEach((chunk,i)=>{
-    if(i%2){const sep=chunk.indexOf('\n');node.append(block(sep<0?'CODE':chunk.slice(0,sep).trim() || 'CODE',chunk.slice(sep+1).trimEnd(),allowPreview));return;}
-    const lines=chunk.replace(/^\n|\n$/g,'').split('\n');
-    lines.forEach((line,index)=>{
-      const heading=/^#{1,6} +/.test(line);
-      const target=heading?el('h3'):node;
-      if(heading) node.append(target);
-      const text=line.replace(/^#{1,6} +/,'').replace(/^(\s*)[-*] +/,'$1• ');
-      for(const token of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)) {
-        if(token.startsWith('`') && token.endsWith('`') && token.length>2) target.append(el('code','',token.slice(1,-1)));
-        else if(token.startsWith('**') && token.endsWith('**') && token.length>4) target.append(el('b','',token.slice(2,-2)));
-        else target.append(token);
-      }
-      if(!heading && index<lines.length-1) node.append('\n');
-    });
-  });
 }
 function clearPending() {pendingText='';pendingImages=[];store('pending:'+current.session,'');}
 function recover(text,photos=[]) {
@@ -418,7 +454,7 @@ $('send').onclick=()=>{
   const payload=takeDraft();if(!payload) return;
   if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
   pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
-  busy=true;activity='Sending task…';saveThread(pendingText || 'Image');sync();rpc('prompt',payload);
+  busy=true;outcome='Ready';activity='Sending task…';saveThread(pendingText || 'Image');sync();rpc('prompt',payload);
 };
 $('steer').onclick=()=>{
   if(!busy || stopping) return;
@@ -437,7 +473,7 @@ function problem(e) {
     if(payload) recover(payload.message,payload.images);
   }
   if(e.command==='prompt') {
-    busy=stopping=false;recover(pendingText,pendingImages);clearPending();sync();
+    busy=stopping=false;outcome='Failed';recover(pendingText,pendingImages);clearPending();sync();
   }
   add(el('div','error',e.error));
 }
@@ -467,7 +503,9 @@ window.receive=e=>{
     case 'changed':rpc('get_state');break;
     case 'models':models=e.models;showModels();break;
     case 'levels':levels=e.levels;showModels();break;
-    case 'history':if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
+    case 'history':
+      setTokens(e.tokens || 0);
+      if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
     case 'ready':
       clearTimeout(startupTimer);phase='ready';busy=!!e.busy;
       if(!busy) {
@@ -489,6 +527,10 @@ window.receive=e=>{
       if(!preview) {preview=answer();updateActivity('Writing a reply…');}
       preview.lastElementChild.append(e.body);scroll();break;
     case 'answer':
+      if(!e.history) {
+        if(e.tokens) setTokens(threadTokens+e.tokens);
+        outcome=e.error?'Failed':'Done';
+      }
       if(e.body) renderAnswer(preview || answer(),e.body);
       else if(preview) preview.remove();
       preview=null;if(e.error) add(el('div','error',e.error));scroll();break;
@@ -498,7 +540,8 @@ window.receive=e=>{
     case 'idle':
       busy=stopping=false;preview=approval=null;tools.reset();clearPending();
       if(sheet==='approval') close();
-      if(e.aborted) add(el('p','notice','Stopped.'));sync();scroll();break;
+      if(e.aborted) {outcome='Stopped';add(el('p','notice','Stopped.'));}
+      sync();scroll();break;
   }
 };
 if(localStorage.getItem('configured')) {

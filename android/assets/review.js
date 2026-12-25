@@ -10,7 +10,9 @@ function reviewRequest(type,title,props={},back) {
 function reviewResult(e) {
   if(e.id!==reviewId || sheet!==(e.command || e.kind)) return;
   panel.replaceChildren();
-  if(reviewBack) panel.append(button('‹ Back',reviewBack,'preview-link'));
+  if(reviewBack) {
+    const back=button('Back',reviewBack,'preview-link');back.prepend(icon('right'));panel.append(back);
+  }
   if(e.error) {panel.append(el('p','error',e.error));return;}
   if(e.kind==='changes') {
     const label=el('div','line branch-name');
@@ -34,7 +36,8 @@ function reviewResult(e) {
     if(e.path) panel.append(row('up','Parent folder','',()=>browse(e.parent)));
     if(!e.entries.length) {panel.append(el('p','notice','No images, Markdown or HTML in this folder.'));return;}
     filterList(panel,e.entries.map(file=>({text:file.name.toLowerCase(),value:file})),'Filter files and folders',file=>{
-      const item=row(file.dir?'folder':'layers',file.name,'',()=>file.dir?browse(file.path):previewFile(file.path,()=>browse(e.path)));
+      const item=row(file.dir?'folder':/\.(html?|md|markdown)$/i.test(file.name)?'file':'photo',file.name,'',
+        ()=>file.dir?browse(file.path):previewFile(file.path,()=>browse(e.path)));
       item.append(icon('right'));return item;
     });
   } else if(e.kind==='artifact') {

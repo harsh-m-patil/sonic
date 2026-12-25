@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Sonic · Architecture</title>
+<style>
+:root{font-family:system-ui,-apple-system,sans-serif;color:#e7edf7;background:#0c1220;line-height:1.5}*{box-sizing:border-box}body{margin:0;padding:40px 22px 60px}main{max-width:1120px;margin:auto}h1{font-size:clamp(30px,5vw,48px);letter-spacing:-1.5px;margin:0}h2{font-size:18px;margin:0 0 18px}h3{font-size:16px;margin:0 0 7px}p{margin:0;color:#aebcd2}header{margin-bottom:32px}.eyebrow{color:#8bbaff;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px}.diagram{display:grid;grid-template-columns:1fr 1fr;gap:20px}.zone{border:1px solid #34425b;border-radius:18px;padding:22px;background:#111b2b}.label{display:block;color:#8bbaff;font-size:11px;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:4px}.card{border:1px solid #344a69;background:#19283e;border-radius:12px;padding:16px}.card p{font-size:13px}.card code{color:#c1d7fa;font-size:12px;overflow-wrap:anywhere}.arrow{text-align:center;font-size:12px;color:#9eb4d3;padding:10px 4px}.arrow b{display:block;font-size:20px;line-height:1.2;color:#89b8ff}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.aux{background:#142135}.link{grid-column:1/-1;text-align:center;padding:16px;border:1px solid #4a6998;border-radius:12px;background:#14243a;font-size:14px}.link strong{color:#a8ccff}.external{border-color:#66588e;background:#211d35}.external .label{color:#c9b8ff}.flows{margin-top:30px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.flow{padding:20px;border:1px solid #34425b;border-radius:14px}.flow h3{font-size:14px}.flow p{font-size:13px}.note{margin-top:22px;padding:18px;border-left:3px solid #e7bb6a;background:#261f17;color:#e5d6bb;font-size:13px}footer{margin-top:24px;color:#889bb8;font-size:12px}@media(max-width:760px){body{padding:26px 16px}.diagram,.flows{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.zone{padding:18px}}@media(prefers-color-scheme:light){:root{color:#18253c;background:#f3f6fc}p{color:#52647d}.zone{background:#fff;border-color:#c8d3e3}.card{background:#edf3fc;border-color:#c3d2e8}.card code{color:#315784}.aux{background:#f5f8fd}.label,.eyebrow{color:#37669b}.arrow{color:#52647d}.arrow b{color:#37669b}.link{background:#e6effd;border-color:#a9bedc}.link strong{color:#315784}.external{background:#f0ecfa;border-color:#c8bde0}.external .label{color:#71539d}.flow{background:#fff;border-color:#c8d3e3}.note{background:#fff4df;color:#70552c}footer{color:#52647d}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="eyebrow">Sonic / System map</div><h1>A native shell.<br>A local agent connection.</h1><p>Offline Android UI → authenticated Node bridge in Termux → Pi → your configured model provider.</p></header>
+<div class="diagram">
+<section class="zone">
+<h2><span class="label">Android process · Sonic.apk</span>Presentation & lifecycle</h2>
+<div class="card"><h3>Offline WebView UI</h3><code>app.js · operations.js · review.js · attachments.js</code><p>Threads, chat, model selection, tool activity, artifact previews and image attachments. Bundled HTML/CSS/JS; no web server.</p></div>
+<div class="arrow">Device.send(request) ↔ window.receive(event)<b>↕</b></div>
+<div class="card"><h3>MainActivity</h3><code>android/src/MainActivity.java</code><p>Hosts the WebView and exposes the Device JavaScript interface. Handles permissions, appearance and native UI actions.</p></div>
+<div class="pair"><div class="card aux"><h3>Native helpers</h3><code>ImageInput.java · Review.java</code><p>Image picker, clipboard, image conversion, diff viewer and isolated static HTML viewer.</p></div><div class="card aux"><h3>Device persistence</h3><p>WebView localStorage: recent threads, active workspace and drafts. SharedPreferences: appearance.</p></div></div>
+<div class="arrow">Connection requests & streamed events<b>↕</b></div>
+<div class="card"><h3>Pocket</h3><code>android/src/Pocket.java</code><p>Application-scoped socket owner. Launches the bridge, authenticates the link and tracks running tasks independently of the activity.</p></div>
+<div class="arrow">Starts during a user-initiated task<b>↕</b></div>
+<div class="card aux"><h3>TaskService & notifications</h3><code>android/src/TaskService.java</code><p>Foreground service for active tasks; completion, error and approval notifications. Android may still stop either process.</p></div>
+</section>
+<section class="zone">
+<h2><span class="label">Termux processes</span>Execution & workspace access</h2>
+<div class="card"><h3>Node bridge</h3><code>android/assets/bridge.cjs</code><p>Runs in Termux via Node. Routes requests, translates Pi events, browses folders, reads artifacts and runs Git inspection commands.</p></div>
+<div class="arrow">JSONL RPC over child-process stdin / stdout<b>↕</b></div>
+<div class="card"><h3>Pi subprocess</h3><code>pi --mode rpc</code><p>One active thread process. Uses the existing Pi login and provider configuration. Runs read, grep, find, ls, bash, edit and write tools.</p></div>
+<div class="pair"><div class="card aux"><h3>Command gate</h3><p>The bridge supplies the only enabled extension. Shell calls require Allow once, Allow for task or Deny. Task grants reset when Pi settles.</p></div><div class="card aux"><h3>Restricted discovery</h3><p>Extension discovery, MCP, skills and prompt templates are disabled for the spawned Pi process.</p></div></div>
+<div class="arrow">Tools read / modify files · Pi saves conversations<b>↕</b></div>
+<div class="pair"><div class="card aux"><h3>Workspace & Git</h3><p>Pi edits files directly with Termux permissions. The bridge reads diffs and supported preview artifacts.</p></div><div class="card aux"><h3>Thread history</h3><code>~/.pi/pocket/&lt;workspace hash&gt;/</code><p>Pi conversation storage, separate from device-side drafts.</p></div></div>
+<div class="arrow">Pi sends model requests and receives responses<b>↕</b></div>
+<div class="card external"><span class="label">External network boundary</span><h3>Configured model provider</h3><p>Receives model requests, including submitted images. Uses credentials already configured in Pi.</p></div>
+</section>
+<div class="link"><strong>Android ↔ Termux transport</strong><br>Bootstrap: Termux RUN_COMMAND intent launches the bundled Node bridge.<br>Runtime: mutually authenticated, ephemeral loopback TCP connection carrying newline-delimited JSON.</div>
+</div>
+<section class="flows" aria-label="Key flows">
+<div class="flow"><h3>01 / Send a task</h3><p>WebView → Device interface → Pocket → Node bridge → Pi. Model responses and tool events stream back through the same layers.</p></div>
+<div class="flow"><h3>02 / Approve a command</h3><p>Pi’s command gate pauses a shell call. The approval event travels to the UI; the user’s decision returns to the waiting extension.</p></div>
+<div class="flow"><h3>03 / Reopen during a run</h3><p>Pocket retains the live connection while TaskService is active. A recreated activity reattaches; the bridge can replay the active Pi thread.</p></div>
+</section>
+<div class="note"><strong>Trust boundary, not a sandbox.</strong> Shell approval does not constrain direct file-edit tools. Use trusted workspaces. The offline UI serves bundled assets only; HTML artifacts open in a separate static viewer without JavaScript, network access or the Termux interface.</div>
+<footer>Source map: android/src/ · android/assets/ · README.md. Self-contained HTML: no scripts, remote assets or diagram renderer required.</footer>
+</main>
+</body>
+</html>

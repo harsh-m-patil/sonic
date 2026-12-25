@@ -5,7 +5,7 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <queries><package android:name="com.termux" /></queries>
-  <application android:name=".Pocket" android:label="Pi Pocket" android:icon="@drawable/pocket" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/PocketTheme">
+  <application android:name=".Pocket" android:label="@string/app_name" android:icon="@drawable/sonic" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/PocketTheme">
     <service android:name=".TaskService" android:foregroundServiceType="specialUse" android:exported="false">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keep the user-started local coding agent connected to Termux until it finishes or is stopped, including interactive command review." />
     </service>

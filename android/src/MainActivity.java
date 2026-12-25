@@ -3,6 +3,8 @@ package dev.pipocket.app;
 import android.app.Activity;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.widget.FrameLayout;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
@@ -15,6 +17,8 @@ public final class MainActivity extends Activity {
     private static final String ROOT="https://pocket.invalid/";
     private static final String PERMISSION="com.termux.permission.RUN_COMMAND";
     private WebView web;
+    private FrameLayout host;
+    private SharedPreferences preferences;
     private Pocket pocket;
     private final ImageInput images=new ImageInput(this);
     boolean visible;
@@ -22,20 +26,21 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         pocket=(Pocket)getApplication();
-        int background=0xff262624;
-        getWindow().setStatusBarColor(background);
-        getWindow().setNavigationBarColor(background);
+        preferences=getPreferences(MODE_PRIVATE);
+        host=new FrameLayout(this);
         web=new WebView(this);
-        web.setBackgroundColor(background);
+        host.addView(web);
+        applyAppearance();
         if(Build.VERSION.SDK_INT>=35) {
-            web.setOnApplyWindowInsetsListener((view,insets)->{
+            // Resize the entire WebView, not its internal document padding, for the IME.
+            host.setOnApplyWindowInsetsListener((view,insets)->{
                 android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars() |
                     WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 view.setPadding(i.left,i.top,i.right,i.bottom);
                 return WindowInsets.CONSUMED;
             });
         }
-        setContentView(web);
+        setContentView(host);
         WebSettings flags=web.getSettings();
         flags.setJavaScriptEnabled(true);
         flags.setDomStorageEnabled(true);
@@ -46,7 +51,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","operations.js","review.js","attachments.js","app.js","style.css"}) {
+                for(String asset:new String[]{"index.html","vendor/marked.js","markdown.js","operations.js","review.js","attachments.js","app.js","style.css"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith("js")?"application/javascript":asset.endsWith("css")?"text/css":"text/html";
                     try {return new WebResourceResponse(mime,"UTF-8",getAssets().open(asset));}
@@ -57,6 +62,35 @@ public final class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Device(),"Device");
         web.loadUrl(ROOT+"index.html");
+    }
+    private static boolean dark(Context context) {
+        return (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+    }
+    // Resolve manual overrides against the same resources as Android's system theme.
+    Context styleWindow(Window window) {
+        String mode=preferences.getString("appearance","system");
+        Context palette=this;
+        if(!mode.equals("system")) {
+            Configuration config=new Configuration(getResources().getConfiguration());
+            config.uiMode=(config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) |
+                (mode.equals("dark")?Configuration.UI_MODE_NIGHT_YES:Configuration.UI_MODE_NIGHT_NO);
+            palette=createConfigurationContext(config);
+        }
+        int bg=palette.getColor(R.color.background);
+        window.setStatusBarColor(bg);window.setNavigationBarColor(bg);
+        View decor=window.getDecorView();
+        int light=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        decor.setSystemUiVisibility((decor.getSystemUiVisibility() & ~light) | (dark(palette)?0:light));
+        return palette;
+    }
+    private void applyAppearance() {
+        int bg=styleWindow(getWindow()).getColor(R.color.background);
+        host.setBackgroundColor(bg);web.setBackgroundColor(bg);
+    }
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        applyAppearance();
+        web.evaluateJavascript("window.systemThemeChanged?.()",null);
     }
     void emit(String line) {
         if(web==null) return;
@@ -85,6 +119,13 @@ public final class MainActivity extends Activity {
         if(request==ImageInput.PICK) images.result(result,data);
     }
     public final class Device {
+        @JavascriptInterface public String appearance() {return preferences.getString("appearance","system");}
+        @JavascriptInterface public boolean systemDark() {return dark(MainActivity.this);}
+        @JavascriptInterface public void setAppearance(String mode) {
+            if(!"system".equals(mode) && !"light".equals(mode) && !"dark".equals(mode)) return;
+            preferences.edit().putString("appearance",mode).apply();
+            runOnUiThread(()->{if(web!=null) applyAppearance();});
+        }
         @JavascriptInterface public void pickImage(int epoch) {runOnUiThread(()->images.pick(epoch));}
         @JavascriptInterface public void paste(int epoch) {runOnUiThread(()->images.paste(epoch));}
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
@@ -105,7 +146,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
         }
         @JavascriptInterface public void copy(String value) {
-            runOnUiThread(()->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Pi Pocket",value)));
+            runOnUiThread(()->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name),value)));
         }
         @JavascriptInterface public void send(String line) {runOnUiThread(()->{if(web!=null) pocket.send(line);});}
         @JavascriptInterface public void diff(String path,String work,String index) {
@@ -113,6 +154,10 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void html(String title,String source) {
             runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,title).html(source);});
+        }
+        @JavascriptInterface public void diagram(String source,boolean dark) {
+            if(source==null || source.length()>32000) return;
+            runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,"Mermaid diagram").diagram(source,dark);});
         }
     }
     @Override protected void onStart() {super.onStart();visible=true;pocket.visible(true);}
