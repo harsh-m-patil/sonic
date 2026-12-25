@@ -33,6 +33,7 @@ function resolveHarness(dir, session, requested) {
 async function openHarness(dir, thread, emit, launch, seed, requestedHarness, deps) {
   const harness = resolveHarness(dir, thread.session, requestedHarness);
   if (harness === 'cursor') {
+    await ensureCursorSdkInstalled();
     return deps.openCursor(dir, thread, emit, launch, seed, deps);
   }
   return deps.openDurable(dir, thread, emit, launch, seed, deps.login);
