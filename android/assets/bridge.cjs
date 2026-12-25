@@ -148,7 +148,7 @@ function tokens(m) {
 }
 function message(m,history=false) {
   if(m.role==='user') {
-    const row={kind:'user',body:text(m.content)};
+    const row={kind:'user',body:text(m.content),timestamp:m.timestamp,history};
     const images=Array.isArray(m.content) ? m.content.filter(b=>b.type==='image') : [];
     if(images.length) {
       row.imageCount=images.length;
@@ -157,7 +157,7 @@ function message(m,history=false) {
     return [row];
   }
   if(m.role==='assistant') {
-    const records=[{kind:'answer',body:text(m.content),error:m.errorMessage,history,tokens:history?0:tokens(m)}];
+    const records=[{kind:'answer',body:text(m.content),timestamp:m.timestamp,error:m.errorMessage,history,tokens:history?0:tokens(m)}];
     for(const b of m.content) if(b.type==='toolCall') records.push(tool(b.id,b.name,b.arguments));
     return records;
   }
