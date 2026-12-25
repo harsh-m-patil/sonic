@@ -29,7 +29,7 @@ const ideas=[['plus','Implement a feature','Implement the following feature: '],
 let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, models, levels;
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
-let thoughtStart=0, thoughtTimer;
+let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
 let pendingImages=[], threadTokens=0, outcome='Ready';
 setupAttachments();
@@ -84,7 +84,7 @@ function modal(id,title) {
   if(!sheet) trigger=document.activeElement;
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
-  $('sheetExtra').hidden=id!=='models';
+  $('sheetExtra').hidden=id!=='models';$('threadActions').hidden=id!=='options';
   panel.replaceChildren();panel.scrollTop=0;
   veil.inert=false;veil.setAttribute('aria-hidden','false');veil.classList.add('open');
   $('close').focus({preventScroll:true});
@@ -104,7 +104,7 @@ $('close').onclick=close;
 shade.onclick=close;
 document.addEventListener('pointerdown',()=>document.documentElement.classList.remove('keyboard'),true);
 document.addEventListener('keydown',e=>{
-  document.documentElement.classList.add('keyboard');
+  if(e.target!==draft) document.documentElement.classList.add('keyboard');
   if(!sheet) return;
   if(e.key==='Escape') {e.preventDefault();backSheet();}
   if(e.key==='Tab') {
@@ -163,6 +163,7 @@ grip.onpointerup=e=>{
 grip.onlostpointercapture=grip.onpointercancel=e=>{if(drag?.id===e.pointerId) resetDrag()};
 window.goBack=()=>{
   if(sheet){backSheet();return true;}
+  if(editing){draft.blur();return true;}
   if(!$('chat').hidden && !busy){projects();return true;}
   return false;
 };
@@ -283,7 +284,7 @@ function open(thread,resume=false) {
   draft.value=localStorage.getItem('draft:'+current.session) || '';
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase='starting';selectedModel=null;preview=approval=null;tools.reset();steering.clear();stopping=false;
-  $('projectTitle').textContent=base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
+  $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
   activity='';outcome='Ready';setTokens(0);
   importing=false;pendingImages=[];setImages([]);sync();
   rpc('open',{cwd:current.cwd,session:current.session,resume});
@@ -294,6 +295,8 @@ function failed(error) {
   log.append(el('div','error',error),button('Restart Pi',()=>open(current)),button('Choose a folder',()=>browse()),button('Disconnect',disconnect));
   $('welcome').hidden=true;
 }
+$('more').onclick=()=>modal('options',base(current.cwd));
+$('chooseModel').onclick=()=>$('model').click();
 $('new').onclick=()=>open({cwd:current.cwd,session:uuid()});
 $('menu').onclick=()=>{
   if(busy){toast('Stop the current task before switching projects.');return;}
@@ -355,29 +358,37 @@ function setTokens(count) {
   usage.append(el('span','',' tokens'));
   usage.setAttribute('aria-label',`${count.toLocaleString()} tokens in this thread`);
 }
-function syncThought() {
-  clearTimeout(thoughtTimer);
-  const line=$('thought');
-  if(!busy || phase!=='ready') {
-    line.hidden=true;thoughtStart=0;return;
+function thoughtDuration() {
+  const seconds=Math.floor((Date.now()-thoughtStart)/1000);
+  return seconds<1?'<1s':seconds+'s';
+}
+function syncThought(thinking=false) {
+  if(thinking===(thoughtStart!==null)) return;
+  $('thought').hidden=!thinking;
+  if(!thinking) {
+    clearTimeout(thoughtTimer);thoughtStart=null;return;
   }
-  if(!thoughtStart) thoughtStart=Date.now();
-  line.hidden=false;
+  thoughtStart=Date.now();
   const tick=()=>{
-    $('thoughtElapsed').textContent=Math.max(1,Math.round((Date.now()-thoughtStart)/1000))+'s';
+    $('thoughtElapsed').textContent=thoughtDuration();
     thoughtTimer=setTimeout(tick,1000);
   };
   tick();
 }
-function updateActivity(next=activity) {
-  activity=next;
+function updateActivity(next,thinking=false) {
+  // A state refresh isn't a new activity. Preserve the current clock, but
+  // never infer thinking from a busy task, model choice or replayed history.
+  if(next===undefined) thinking=thoughtStart!==null;
+  else activity=next;
   const state=phase==='failed'?'Unavailable':phase==='starting'?'Starting':stopping?'Stopping':approval?'Review':busy?'Running':outcome;
   if($('status').textContent!==state) {
     $('status').textContent=state;
     $('workspace').dataset.state=state==='Failed'||state==='Unavailable'?'error':'normal';
   }
-  const title=phase==='starting'?'Opening workspace…':stopping?'Stopping…':approval?'Waiting for approval':tools.describe() || activity;
-  const label=$('activity').lastElementChild;
+  const tool=tools.describe();
+  const title=phase==='starting'?'Opening workspace…':stopping?'Stopping…':approval?'Waiting for approval':tool || activity;
+  syncThought(thinking && phase==='ready' && busy && !stopping && !approval && !tool);
+  const label=$('activityLabel');
   if(label.textContent!==title) label.textContent=title;
   $('review').hidden=!approval;
 }
@@ -399,28 +410,38 @@ function sync() {
   const modelName=selectedModel?.name || selectedModel?.id || 'Model';
   $('model').replaceChildren(el('span','',modelName),icon('down'));
   $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
-  $('model').disabled=!ready || busy;$('new').disabled=busy;$('changes').disabled=$('artifacts').disabled=!ready;
+  $('chooseModel').disabled=$('model').disabled=!ready || busy;$('new').disabled=busy;$('changes').disabled=$('artifacts').disabled=!ready;
   $('welcome').hidden=!ready || !!log.childElementCount || busy;
   $('activity').hidden=!busy && phase!=='starting';
-  syncThought();
-  draft.placeholder=busy?'Follow up…':'What should Pi do?';
-  $('send').replaceChildren(icon(busy?'stop':'up'));$('send').classList.toggle('running',busy);
+  draft.placeholder=busy || log.childElementCount || current?.title?'Follow up…':'What should Pi do?';
+  $('send').replaceChildren(icon(busy?'stop':'up'));
   $('send').setAttribute('aria-label',busy?'Stop':'Send');updateActivity();resize();
 }
+// One editor and one set of actions throughout focus, IME and task changes.
+// Do not reset textarea height on every keystroke: that scrolls long drafts.
+let editing=false;
 function resize() {
-  const before=draft.style.height;
-  draft.style.height='auto';draft.style.height=draft.scrollHeight+'px';
-  if(before!==draft.style.height) scroll();
+  const filled=!!(draft.value || images.length || importing);
+  const mode=editing?'editing':filled?'filled':'compact';
+  const composer=$('composer');
+  if(composer.dataset.mode!==mode) {composer.dataset.mode=mode;scroll();}
+  $('collapse').hidden=!editing;
+  $('model').hidden=mode==='compact';
   const canSend=!importing && !!(draft.value.trim() || images.length);
-  $('paste').disabled=phase!=='ready' || importing;
+  $('attachMenu').disabled=$('dictate').disabled=$('paste').disabled=phase!=='ready' || importing;
   $('attach').disabled=$('paste').disabled || images.length>=imageLimit;
+  $('send').hidden=!busy && !canSend;
   $('send').disabled=phase!=='ready' || stopping || (!busy && !canSend);
   $('steer').hidden=!busy || !canSend || stopping;
+  $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
 }
+draft.onfocus=()=>{editing=true;resize()};
+draft.onblur=()=>{editing=false;resize()};
+$('collapse').onclick=()=>draft.blur();
 draft.oninput=()=>{resize();persistDraft()};
 // Keep the insertion point and IME when tapping inline actions. Keyboard
 // navigation can still move focus to the buttons normally.
-for(const id of ['send','steer','paste']) $(id).onmousedown=e=>{
+for(const id of ['send','steer','paste','attachMenu','model','dictate','collapse']) $(id).onmousedown=e=>{
   if(document.activeElement===draft) e.preventDefault();
 };
 draft.onkeydown=e=>{
@@ -445,7 +466,12 @@ function scroll() {
   });
 }
 $('latest').onclick=()=>{following=true;$('latest').hidden=true;scroll()};
-window.addEventListener('resize',()=>{if(!$('chat').hidden) {resize();scroll();}});
+// Rotation, resizing a split-screen window and changing keyboard height are
+// not dismissals. Only collapse on blur or an actual IME visibility change.
+window.imeDismissed=()=>{if(editing && !sheet) draft.blur()};
+// Follow the latest message through the composer transition, unless the user scrolled up.
+if(window.ResizeObserver) new window.ResizeObserver(scroll).observe(scroller);
+else window.addEventListener('resize',()=>{if(!$('chat').hidden) scroll()});
 function add(node){$('welcome').hidden=true;log.append(node);scroll();return node;}
 function copyButton(label,value) {
   const copy=button('',()=>{Device.copy(value());copied(copy);toast('Copied to clipboard')},'');
@@ -457,14 +483,28 @@ function block(title,value,allowPreview=false) {
   if(allowPreview && /^(html?|md|markdown)$/i.test(title)) bar.append(button('Preview',()=>previewSnippet(title,value),'preview-link'));
   box.append(bar,pre);return box;
 }
+function messageTime({timestamp,history}) {
+  const time=el('time');
+  const date=new Date(timestamp ?? (history?NaN:Date.now()));
+  if(!Number.isFinite(date.getTime())) {time.hidden=true;return time;}
+  time.dateTime=date.toISOString();
+  const clock=date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+  const remaining=date.getTime()+60000-Date.now();
+  if(!history && remaining>0 && remaining<=60000) {
+    time.textContent='Just now';setTimeout(()=>time.textContent=clock,remaining);
+  } else time.textContent=clock;
+  return time;
+}
 function answer() {
-  const node=el('div','answer'), author=el('div','author'), body=el('div');
-  author.append(icon('mark'),'Pi');node.append(author,body);return add(node);
+  if(thoughtStart!==null) add(el('div','thought-line','Thought '+thoughtDuration()));
+  const node=el('div','answer');node.append(el('div'));return add(node);
 }
 // Markdown is rendered from tokens; model text never becomes application HTML.
-function renderAnswer(answerNode,body) {
-  answerNode.firstElementChild.append(copyButton('Copy reply',()=>body));
-  markdown(answerNode.lastElementChild,body,true);
+function renderAnswer(answerNode,event) {
+  const author=el('div','author');
+  markdown(answerNode.firstElementChild,event.body,true);
+  author.append(copyButton('Copy reply',()=>event.body),messageTime(event));
+  answerNode.append(author);
 }
 function clearPending() {pendingText='';pendingImages=[];store('pending:'+current.session,'');}
 function recover(text,photos=[]) {
@@ -484,7 +524,8 @@ $('send').onclick=()=>{
   const payload=takeDraft();if(!payload) return;
   if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
   pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
-  busy=true;outcome='Ready';activity='Sending task…';saveThread(pendingText || 'Image');sync();rpc('prompt',payload);
+  busy=true;outcome='Ready';activity='Sending task…';saveThread(pendingText || 'Image');
+  $('projectTitle').textContent=current.title;sync();rpc('prompt',payload);
 };
 $('steer').onclick=()=>{
   if(!busy || stopping) return;
@@ -511,7 +552,7 @@ window.receive=e=>{
   if(e.epoch!=null && e.epoch!==epoch) return;
   switch(e.kind) {
     case 'offline':
-      clearTimeout(startupTimer);phase='offline';busy=false;persistDraft();current=null;close();page('setup');
+      clearTimeout(startupTimer);phase='offline';busy=false;syncThought();persistDraft();current=null;close();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
       $('connect').disabled=false;$('connect').querySelector('span').textContent='Connect to Termux';$('problem').textContent=e.error;$('problem').hidden=!e.error;
@@ -534,7 +575,7 @@ window.receive=e=>{
     case 'models':models=e.models;showModels();break;
     case 'levels':levels=e.levels;showModels();break;
     case 'history':
-      setTokens(e.tokens || 0);
+      syncThought();activity='';setTokens(e.tokens || 0);
       if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
     case 'ready':
       clearTimeout(startupTimer);phase='ready';busy=!!e.busy;
@@ -550,19 +591,23 @@ window.receive=e=>{
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
       approval=e;updateActivity();showApproval();break;
     case 'steered':steering.delete(e.id);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
-    case 'activity':updateActivity(e.body);break;
+    case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'attachment':attachmentResult(e);break;
     case 'user':add(userMessage(e));updateActivity('Waiting for the model…');break;
     case 'delta':
-      if(!preview) {preview=answer();updateActivity('Writing a reply…');}
+      if(!preview || thoughtStart!==null) {
+        if(!preview) preview=answer();
+        updateActivity('Writing a reply…');
+      }
       preview.lastElementChild.append(e.body);scroll();break;
     case 'answer':
       if(!e.history) {
         if(e.tokens) setTokens(threadTokens+e.tokens);
         outcome=e.error?'Failed':'Done';
       }
-      if(e.body) renderAnswer(preview || answer(),e.body);
+      if(e.body) renderAnswer(preview || answer(),e);
       else if(preview) preview.remove();
+      if(!e.history) updateActivity('Working…');
       preview=null;if(e.error) add(el('div','error',e.error));scroll();break;
     case 'notice':add(el('div','notice',e.body));updateActivity(e.body);break;
     case 'tool':tools.start(e);updateActivity();scroll();break;

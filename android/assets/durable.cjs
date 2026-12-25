@@ -127,9 +127,14 @@ async function openDurable(dir,{cwd,session},emit) {
         stopping=false;
         return;
       }
+      // Only the current block indicates thinking, not the whole run or the
+      // model's configured reasoning level. Never forward its contents.
+      const block=generation?.message?.content?.at(-1)?.type;
+      const thinking=!live.compactions?.length && !generation?.retry && block==='thinking';
       const status=live.compactions?.length?'Compacting context…':generation?.retry?'Retrying: '+generation.retry.error:
-        generation?.message?.content?.at(-1)?.type==='thinking'?'Thinking…':generation && !body?'Waiting for the model…':'';
-      if(status && activity!==status) emit({kind:'activity',body:status});
+        thinking?'Thinking…':block==='toolCall'?'Preparing a tool…':generation?(body?'Writing a reply…':'Waiting for the model…'):'';
+      if(status && activity!==status) emit({kind:'activity',body:status,thinking});
+      else if(!status && activity==='Thinking…' && !rows.length) emit({kind:'activity',body:'Working…',thinking:false});
       activity=status;
       if(pending && shown!==pending.id && live.tools?.some(t=>t.taskId===pending.task && t.status==='sleeping')) {
         shown=pending.id;emit({kind:'approval',id:pending.id,body:pending.body});

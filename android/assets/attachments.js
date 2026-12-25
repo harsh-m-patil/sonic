@@ -16,10 +16,9 @@ function photo(image,index,removable) {
   }
   return box;
 }
-function userMessage({body,images,imageCount}) {
+function userMessage({body,images,imageCount,timestamp,history}) {
   const wrap=el('div','user-turn');
-  const stamp=new Date();
-  const time=el('time','',stamp.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}));
+  const time=messageTime({timestamp,history});
   const node=el('div','user');
   if(images?.length) {
     const strip=el('div','photos');strip.append(...images.map((image,i)=>photo(image,i,false)));node.append(strip);
@@ -58,12 +57,12 @@ function attachmentResult(e) {
 function setupAttachments() {
   $('attach').onclick=()=>{if(images.length<imageLimit && beginImport()) Device.pickImage(epoch)};
   $('paste').onclick=()=>{if(beginImport()) Device.paste(epoch)};
+  $('dictate').onclick=()=>{if(Device.dictate && beginImport()) Device.dictate(epoch)};
   $('attachMenu').onclick=()=>{
     modal('attach','Add');
-    panel.append(
-      button('Choose image',()=>{close();$('attach').click()},'primary'),
-      button('Paste image or text',()=>{close();$('paste').click()},'secondary')
-    );
+    const pick=row('photo','Choose image','',()=>{close();$('attach').click()});
+    pick.disabled=$('attach').disabled;
+    panel.append(pick,row('clipboard','Paste image or text','',()=>{close();$('paste').click()}));
   };
   // Leave ordinary text paste to the editor. Some WebViews expose an image as
   // a File, while others only expose it through Android's clipboard service.

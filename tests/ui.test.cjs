@@ -23,6 +23,7 @@ function app(threads = [], configured = false, storage, browser = {}) {
     html:(...args)=>sent.push({type:'nativeHTML',args}),
     diagram:(...args)=>sent.push({type:'nativeDiagram',args}),
     pickImage:epoch=>sent.push({type:'pickImage',epoch}),paste:epoch=>sent.push({type:'paste',epoch}),
+    dictate:epoch=>sent.push({type:'dictate',epoch}),
     connect: () => sent.push({type:'connect'}), disconnect: () => sent.push({type:'disconnect'})
   };
   vm.runInNewContext(source, {
@@ -203,6 +204,45 @@ test('thread usage includes tool-only turns, never double-counts replay, and res
   emit('answer',{error:'Provider error'});emit('idle');assert.equal($('status').textContent,'Failed');
 });
 
+test('composer stays stable across focus, long input, steering, stop and IME dismissal',()=>{
+  const {$,start,emit,window,sent}=app();start();
+  const editor=$('draft'),mode=()=>$('composer').dataset.mode;
+  assert.equal(mode(),'compact');assert($('send').hidden && $('model').hidden && !$('dictate').hidden);
+  assert(!$('send').classList.contains('primary'));
+  editor.focus();assert.equal(mode(),'editing');assert(!$('model').hidden);
+  window.innerWidth=360;window.innerHeight=460;window.dispatchEvent(new window.Event('resize'));
+  editor.value='test\n'.repeat(100);editor.oninput();
+  assert.equal(mode(),'editing');assert(!editor.style.height);assert(!$('send').hidden);
+  $('send').click();assert.equal(sent.at(-1).type,'prompt');
+  assert.equal(mode(),'editing');assert.equal($('send').getAttribute('aria-label'),'Stop');
+  editor.value='follow up';editor.oninput();
+  assert(!$('steer').hidden && $('dictate').hidden && !$('send').disabled);
+  $('steer').click();assert.equal(sent.at(-1).type,'steer');
+  assert($('steer').hidden && !$('dictate').hidden);
+  window.innerHeight=760;window.dispatchEvent(new window.Event('resize'));
+  assert.equal(mode(),'editing');window.imeDismissed();
+  assert.equal(mode(),'compact');assert(!$('send').hidden && $('dictate').hidden);
+  emit('idle');assert($('send').hidden && !$('dictate').hidden);
+  assert.equal(editor.placeholder,'Follow up…');
+  editor.focus();editor.value='unsent';editor.oninput();$('collapse').click();
+  assert.equal(mode(),'filled');assert.equal(editor.value,'unsent');assert(!$('send').hidden);
+});
+
+test('thread options open the model picker; dictation inserts text without submitting',()=>{
+  const {$,start,emit,sent}=app();start();
+  $('more').click();assert(!$('threadActions').hidden);
+  $('chooseModel').click();assert($('threadActions').hidden);assert.equal($('veil').dataset.view,'models');
+  $('close').click();
+  const editor=$('draft');editor.selectionStart=editor.selectionEnd=0;
+  editor.setRangeText=text=>{editor.value=text};
+  $('dictate').click();const {type,epoch}=sent.at(-1);assert.equal(type,'dictate');
+  assert($('attachMenu').disabled && $('send').disabled);
+  emit('attachment',{epoch});assert.equal($('composer').dataset.mode,'compact');
+  $('dictate').click();emit('attachment',{epoch,text:'hello'});
+  assert.equal(editor.value,'hello');assert(!$('send').disabled);
+  assert(!sent.some(r=>r.type==='prompt'));
+});
+
 test('editor leaves newlines and IME composition alone and never repeats a send or steer',()=>{
   const {$,start,sent}=app();start();const editor=$('draft');
   editor.value='task';editor.oninput();
@@ -322,6 +362,45 @@ test('Git requests one file, ignores stale responses and opens native review',()
   assert.match($('content').textContent,/Working tree clean/);
 });
 
+test('thinking measures only reported reasoning and freezes once above the live reply',()=>{
+  let now=0;
+  const timers=new Set();
+  const {$,emit,start}=app([],false,null,{
+    Date:class extends Date {static now(){return now}},
+    setTimeout:fn=>{timers.add(fn);return fn},clearTimeout:fn=>timers.delete(fn)
+  });
+  start();$('ideas').querySelector('button').click();$('send').click();
+  assert($('thought').hidden);emit('activity',{body:'Waiting for the model…'});
+  assert($('thought').hidden);assert.equal(timers.size,0);
+  now=8000;emit('activity',{body:'Thinking…',thinking:true});
+  assert.equal($('thoughtElapsed').textContent,'<1s');
+  now+=2400;emit('state',{model:{id:'local'}});emit('activity',{body:'Thinking…',thinking:true});
+  assert.equal(timers.size,1);
+  const [tick]=timers;timers.delete(tick);tick();
+  assert.equal($('thoughtElapsed').textContent,'2s');
+  emit('delta',{body:'Hello'});assert($('thought').hidden);assert.equal(timers.size,0);
+  now+=10000;emit('delta',{body:'!'});emit('answer',{body:'Hello!'});emit('idle');
+  assert.equal($('messages').querySelectorAll('.thought-line').length,1);
+  assert.equal($('messages').firstElementChild.textContent,'Thought 2s');
+  assert.equal($('messages').querySelector('.markdown').textContent,'Hello!');
+});
+
+test('replay, tools, approval, retry, abort and disconnect never count as thinking',()=>{
+  const {$,emit,start}=app();start();
+  emit('answer',{body:'Old reply',history:true});emit('ready',{busy:true});
+  assert($('thought').hidden);assert(!$('messages').querySelector('.thought-line'));
+  const think=()=>{emit('activity',{body:'Thinking…'});assert(!$('thought').hidden)};
+  think();emit('activity',{body:'Retrying…'});assert($('thought').hidden);
+  think();emit('tool',{id:'1',name:'bash',label:'pwd'});assert($('thought').hidden);
+  emit('result',{id:'1',body:'path'});assert($('thought').hidden);
+  think();emit('approval',{id:'request',body:'ls'});assert($('thought').hidden);
+  $('content').querySelector('.danger').click();assert($('thought').hidden);
+  think();$('send').click();assert($('thought').hidden);
+  emit('activity',{body:'Thinking…'});assert($('thought').hidden);
+  emit('idle',{aborted:true});assert(!$('messages').querySelector('.thought-line'));
+  emit('ready',{busy:true});think();emit('offline');assert($('thought').hidden);
+});
+
 test('agent only, live activity, parallel groups, errors and turn boundaries',()=>{
   const {$,emit,start}=app();start();assert.equal($('mode'),null);
   $('ideas').querySelector('button').click();$('send').click();
@@ -330,13 +409,33 @@ test('agent only, live activity, parallel groups, errors and turn boundaries',()
   assert.match($('activity').textContent,/Reading file0/);
   for(let id=7;id>=0;id--) emit('result',{id,body:`result ${id}`,failed:id===1});
   const group=$('messages').querySelector('.operations');
-  assert(!group.open);assert.match(group.textContent,/8 operations completed/);assert.match(group.textContent,/1 failed/);
-  assert.equal(group.querySelectorAll('.tool')[5].querySelector('pre').textContent,'result 5');
-  assert.equal(group.querySelectorAll('.outcome')[1].getAttribute('aria-label'),'Failed');
-  assert.equal(group.querySelectorAll('.outcome')[5].getAttribute('aria-label'),'Completed');
+  assert.match(group.textContent,/8 operations completed/);assert.match(group.textContent,/1 failed/);
+  group.click();assert.equal($('veil').dataset.view,'operations');
+  const list=$('content');
+  assert.equal(list.querySelectorAll('.tool')[5].querySelector('pre').textContent,'result 5');
+  assert.equal(list.querySelectorAll('.outcome')[1].getAttribute('aria-label'),'Failed');
+  assert.equal(list.querySelectorAll('.outcome')[5].getAttribute('aria-label'),'Completed');
   emit('answer',{body:'ok'});emit('tool',{id:9,name:'edit',label:'file.md'});
-  assert.equal(group.querySelectorAll('.tool').length,8);assert.match($('activity').textContent,/Editing file.md/);
+  assert.equal(list.querySelectorAll('.tool').length,8);assert.match($('activity').textContent,/Editing file.md/);
   emit('idle',{aborted:true});assert($('activity').hidden);
+});
+
+test('live operations sheet keeps command and output copyable without line numbers',()=>{
+  const {$,start,emit,copied}=app();start();
+  emit('tool',{id:'1',name:'bash',label:'ls -la'});
+  $('messages').querySelector('.tool').click();
+  const list=$('content');list.querySelector('[aria-label="Copy command"]').click();
+  assert.equal(copied[0],'ls -la');
+  emit('tool',{id:'2',name:'find',label:'*.js'});
+  emit('result',{id:'1',body:'a\n<b>'});
+  const output=list.querySelectorAll('.output')[1];
+  assert.equal(output.querySelector('pre').dataset.lines,'1\n2');
+  output.querySelector('[aria-label="Wrap lines"]').click();
+  emit('result',{id:'2',body:'js'});
+  assert.match($('sheetTitle').textContent,/Ran 1 command, 1 search/);
+  assert(list.querySelector('pre.wrapped'));
+  output.querySelector('[aria-label="Copy output"]').click();assert.equal(copied[1],'a\n<b>');
+  assert.equal(list.querySelector('b'),null);
 });
 
 test('steering preserves stop and failed directions, approvals can be reopened',()=>{

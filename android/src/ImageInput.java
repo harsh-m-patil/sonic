@@ -19,7 +19,7 @@ final class ImageInput {
 
     ImageInput(MainActivity activity) {this.activity=activity;}
 
-    private void reply(int epoch,String key,String value) {
+    void reply(int epoch,String key,String value) {
         String field=key==null?"":",\""+key+"\":"+JSONObject.quote(value);
         activity.emit("{\"kind\":\"attachment\",\"epoch\":"+epoch+field+"}");
     }

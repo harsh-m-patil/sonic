@@ -8,6 +8,7 @@ import android.widget.FrameLayout;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
+import android.speech.RecognizerIntent;
 import android.view.*;
 import android.webkit.*;
 import org.json.JSONObject;
@@ -21,6 +22,9 @@ public final class MainActivity extends Activity {
     private SharedPreferences preferences;
     private Pocket pocket;
     private final ImageInput images=new ImageInput(this);
+    private static final int DICTATE=10;
+    private int dictationEpoch;
+    private boolean imeVisible;
     boolean visible;
 
     @Override public void onCreate(Bundle saved) {
@@ -31,9 +35,14 @@ public final class MainActivity extends Activity {
         web=new WebView(this);
         host.addView(web);
         applyAppearance();
-        if(Build.VERSION.SDK_INT>=35) {
-            // Resize the entire WebView, not its internal document padding, for the IME.
+        if(Build.VERSION.SDK_INT>=30) {
             host.setOnApplyWindowInsetsListener((view,insets)->{
+                // Back may dismiss the IME without moving focus in the WebView.
+                boolean showing=insets.isVisible(WindowInsets.Type.ime());
+                if(imeVisible && !showing && web!=null) web.evaluateJavascript("window.imeDismissed?.()",null);
+                imeVisible=showing;
+                if(Build.VERSION.SDK_INT<35) return view.onApplyWindowInsets(insets);
+                // Resize the entire WebView, not its internal document padding, for the IME.
                 android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars() |
                     WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 view.setPadding(i.left,i.top,i.right,i.bottom);
@@ -117,6 +126,11 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request==ImageInput.PICK) images.result(result,data);
+        if(request==DICTATE) {
+            var words=result==RESULT_OK && data!=null ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+            String text=words==null || words.isEmpty() ? "" : words.get(0);
+            images.reply(dictationEpoch,"text",text);
+        }
     }
     public final class Device {
         @JavascriptInterface public String appearance() {return preferences.getString("appearance","system");}
@@ -125,6 +139,19 @@ public final class MainActivity extends Activity {
             if(!"system".equals(mode) && !"light".equals(mode) && !"dark".equals(mode)) return;
             preferences.edit().putString("appearance",mode).apply();
             runOnUiThread(()->{if(web!=null) applyAppearance();});
+        }
+        // Let Android handle recording and consent. Only return text to the draft.
+        @JavascriptInterface public void dictate(int epoch) {
+            runOnUiThread(()->{
+                dictationEpoch=epoch;
+                Intent voice=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
+                try {startActivityForResult(voice,DICTATE);}
+                catch(ActivityNotFoundException | SecurityException e) {
+                    images.reply(epoch,"error","Voice input is unavailable. Try your keyboard’s microphone.");
+                }
+            });
         }
         @JavascriptInterface public void pickImage(int epoch) {runOnUiThread(()->images.pick(epoch));}
         @JavascriptInterface public void paste(int epoch) {runOnUiThread(()->images.paste(epoch));}
