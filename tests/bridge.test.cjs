@@ -5,7 +5,8 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['bridge.cjs','durable.cjs','providers.cjs'].map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n');
+const source = ['runtime-prelude.cjs','cursor-auth.cjs','harness.cjs','cursor.cjs','durable.cjs','providers.cjs','bridge.cjs']
+  .map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n');
 
 async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}) {
   const home = existingHome || fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));
@@ -306,7 +307,8 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
 test('embedded: keyless Projects browsing, safe creation, Git and file previews', {timeout:30000},async t=>{
   const {home,next,send}=await connect(t,true,null,{login:{}});
   const root=path.join(home,'Projects');
-  assert.deepEqual(await next('connected'),{kind:'connected',home:root});
+  const connected=await next('connected');
+  assert.equal(connected.kind,'connected');assert.equal(connected.home,root);
   assert(fs.statSync(root).isDirectory());
   const outside=path.join(home,'Projects-other');fs.mkdirSync(outside);
   fs.symlinkSync(outside,path.join(root,'escape'));

@@ -273,7 +273,8 @@ test('appearance follows the system unless overridden and persists across screen
   assert.equal(b.$('content').querySelector('.appearance .selected').textContent,'Light');
   b.$('content').querySelector('.appearance button').click();
   assert.equal(b.document.documentElement.dataset.theme,'dark');
-  b.$('content').querySelector('.row').click();assert.equal(b.sent.at(-1).type,'settings');
+  [...b.$('content').querySelectorAll('.row')].find(r=>r.textContent.includes('Notification')).click();
+  assert.equal(b.sent.at(-1).type,'settings');
 });
 
 test('workspace drawer links to the current folder, folder picker and Inbox and keeps search live',()=>{

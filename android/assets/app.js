@@ -37,6 +37,8 @@ const ideas=[['plus','Implement a feature','Implement the following feature: '],
 let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map(); // Session -> status, independent of the displayed transcript.
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, models, levels;
+let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null;
+const HARNESSES={pi:'Pi Durable',cursor:'Cursor SDK'};
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
@@ -184,10 +186,12 @@ window.goBack=()=>{
   return false;
 };
 const setupCommand=`mkdir -p ~/.termux && (grep -Eq '^allow-external-apps[[:space:]]*=[[:space:]]*true' ~/.termux/termux.properties 2>/dev/null || printf '\\nallow-external-apps = true\\n' >> ~/.termux/termux.properties) && termux-reload-settings`;
+const cursorSetupCommand=`npm install --prefix ~/.pi/sonic/cursor --ignore-scripts --save-exact @cursor/sdk@1.7.0`;
 $('install').onclick=()=>{
   modal('install','Install Pi');
   panel.append(el('p','','Install Termux from F-Droid or GitHub. Run these commands in Termux, then type /login in Pi.'),
     block('Termux','pkg install nodejs git\nnpm i -g --ignore-scripts @earendil-works/pi-coding-agent\npi'),
+    block('Optional: Cursor harness',cursorSetupCommand+'\n# Or set CURSOR_API_KEY in Termux instead of browser sign-in.'),
     button('Open Termux',()=>Device.termux(),'primary'));
 };
 function copied(control,label) {
@@ -277,6 +281,30 @@ if(embedded) {
   applyRuntimeUI();
 }
 function disconnect(){store('active','');store('configured','');Device.disconnect();close();}
+function harnessDefault() {
+  return localStorage.getItem('defaultHarness') || 'pi';
+}
+function harnessRow(id) {
+  const selected=(current?.harness || harnessDefault())===id;
+  return row('layers',HARNESSES[id],id==='cursor'?'Requires Cursor SDK sign-in.':'' ,()=>{
+    if(busy) {toast('Wait for the thread to finish before changing harness.');return;}
+    if(current) {current.harness=id;saveThread(current.title || '');}
+    else store('defaultHarness',id);
+    close();toast(`${HARNESSES[id]} ${current?'for this thread':'for new threads'}.`);
+  },selected);
+}
+function cursorAuthNote() {
+  return el('p','',cursorAuthSnapshot?.message || (cursorAuthUrl?
+    'Open the sign-in link in a browser to finish.':'Optional: sign in for the Cursor harness.'));
+}
+function cursorAuthActions() {
+  const start=button('Sign in to Cursor',()=>rpc('cursor_auth_start'),'primary');
+  const cancel=button('Cancel sign-in',()=>rpc('cursor_auth_cancel',{flowId:cursorAuthFlowId}),'secondary');
+  cancel.hidden=cursorAuthSnapshot?.phase!=='waiting';
+  const logout=button('Sign out of Cursor',()=>rpc('cursor_auth_logout'),'secondary danger');
+  logout.hidden=!cursorAuthSnapshot || cursorAuthSnapshot.phase==='waiting' || cursorAuthSnapshot.usesApiKey;
+  return [start,cancel,logout];
+}
 function connectionOptions() {
   modal('connection',embedded?'Settings':'Termux connected');
   const permissions=row('shield','Notification permissions','',()=>Device.settings());
@@ -289,9 +317,17 @@ function connectionOptions() {
     const key=row('layers',provider || 'Sign in or add API key',provider?'Switch provider, add an account or sign out':'Connect a model provider to send tasks',manageProvider);
     key.append(icon('right'));panel.append(el('div','caption','Model provider'),key);
   }
+  if(termuxRuntime()) {
+    panel.append(el('div','caption','Default harness for new threads'),harnessRow('pi'),harnessRow('cursor'),
+      el('div','caption','Cursor sign-in'),cursorAuthNote(),
+      button('Copy sign-in link',()=>{Device.copy(cursorAuthUrl);toast('Paste the link in a browser to finish Cursor sign-in.');},'secondary'),
+      ...cursorAuthActions(),
+      button('Copy Cursor SDK install',()=>{Device.copy(cursorSetupCommand);toast('Paste in Termux to enable the Cursor harness.');},'secondary'));
+    rpc('cursor_auth_status');
+  }
   panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
   if(standalone()) panel.append(el('div','caption','Project access'),el('p','',accessNote),el('p','',storageNote));
-  if(termuxRuntime()) panel.append(el('p','','Disconnecting closes the bridge and stops Pi in all threads.'),button('Disconnect',disconnect,'secondary danger'));
+  if(termuxRuntime()) panel.append(el('p','','Disconnecting closes the bridge and stops agents in all threads.'),button('Disconnect',disconnect,'secondary danger'));
 }
 $('disconnect').onclick=$('workspaceSettings').onclick=connectionOptions;
 function saveThread(title) {
@@ -441,6 +477,7 @@ function showFolders(data) {
   panel.append(list,select);
 }
 function open(thread,resume=false) {
+  if(!thread.harness) thread.harness=thread.harness || harnessDefault();
   persistDraft();current=thread;epoch++;store('active',JSON.stringify(current));
   busy=stopping=false;syncThought();updateMenu();
   draft.value=localStorage.getItem('draft:'+current.session) || '';
@@ -449,8 +486,12 @@ function open(thread,resume=false) {
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
   activity='';outcome='Ready';setTokens(0);
   importing=false;pendingImages=[];setImages([]);sync();
-  rpc('open',{cwd:current.cwd,session:current.session,resume});
-  clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed(standalone()?'The workspace took too long to open. Try again.':'Pi did not start. Check that pi --version works in Termux.'),30000);
+  rpc('open',{cwd:current.cwd,session:current.session,resume,harness:current.harness});
+  const agentLabel=current.harness==='cursor'?'Cursor':'Pi';
+  clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed(
+    standalone()?'The workspace took too long to open. Try again.':
+    `${agentLabel} did not start. Check Termux setup and reconnect.`
+  ),30000);
 }
 function failed(error) {
   clearTimeout(startupTimer);phase='failed';busy=false;approval=null;close();tools.reset();sync();
@@ -458,7 +499,13 @@ function failed(error) {
   if(termuxRuntime()) log.append(button('Disconnect',disconnect));
   $('welcome').hidden=true;
 }
-$('more').onclick=()=>modal('options',base(current.cwd));
+$('more').onclick=()=>{
+  modal('options',base(current.cwd));
+  panel.append(el('div','caption','Harness'),harnessRow('pi'),harnessRow('cursor'),
+    el('p','',current.harness==='cursor'?
+      'Cursor runs through @cursor/sdk with project rules and command approval for shell tools.':
+      'Pi Durable is Sonic’s default local agent runtime.'));
+};
 $('chooseModel').onclick=()=>$('model').click();
 $('new').onclick=()=>open({cwd:current.cwd,session:uuid()});
 $('menu').onclick=()=>{
@@ -507,7 +554,9 @@ function showModels() {
   }
   if(!models.length) {
     if(standalone()) panel.append(el('p','','No models available. Try reconnecting your provider.'),button('Manage providers',manageProvider));
-    else panel.append(el('p','','No models from Pi yet. In Termux run `pi`, use /login, pick a default with /model if needed, then tap Settings and reconnect Sonic.'));
+    else panel.append(el('p','',current?.harness==='cursor'?
+      'Sign in to Cursor from the Sonic icon, install @cursor/sdk in Termux, or set CURSOR_API_KEY.':
+      'No models from Pi yet. In Termux run `pi`, use /login, pick a default with /model if needed, then tap Settings and reconnect Sonic.'));
     return;
   }
   if(standalone()) panel.append(row('layers',provider,'Switch or manage providers',manageProvider));
@@ -589,7 +638,7 @@ function sync() {
   $('model').replaceChildren(el('span','',modelName),icon('down'));
   $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
   $('chooseModel').disabled=$('model').disabled=!ready || busy;$('changes').disabled=$('artifacts').disabled=!ready;
-  $('newSubagent').disabled=!ready || stopping || needsProvider();
+  $('newSubagent').disabled=!ready || stopping || needsProvider() || current?.harness==='cursor';
   $('newSubagent').hidden=current?.depth>=2;
   $('welcome').hidden=!ready || !!log.childElementCount || busy;
   $('activity').hidden=!busy && phase!=='starting';
@@ -722,6 +771,11 @@ function problem(e) {
   if(['open','get_messages','get_state'].includes(e.command)){failed(e.error);return;}
   if(['changes','artifacts','artifact'].includes(e.command)) return reviewResult(e);
   if(e.command==='diff') return diffResult(e);
+  if(e.command?.startsWith('cursor_auth_')) {
+    if(e.snapshot) cursorAuthSnapshot=e.snapshot;
+    if(sheet==='connection') connectionOptions();
+    return;
+  }
   if(['get_available_thinking_levels','get_available_models'].includes(e.command)) {
     if(sheet==='models') panel.replaceChildren(el('p','error',e.error));return;
   }
@@ -789,8 +843,14 @@ window.receive=e=>{
       $('problem').textContent=e.error;$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
       break;
+    case 'cursor_auth':
+      cursorAuthSnapshot=e;cursorAuthFlowId=e.flowId || null;
+      cursorAuthUrl=e.authorizationUrl || '';
+      if(sheet==='connection') connectionOptions();
+      break;
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');
+      if(e.cursorAuth) cursorAuthSnapshot={...e.cursorAuth,phase:e.cursorAuth.status==='logged-in'?'succeeded':'idle'};
       if(standalone()) {
         provider=Device.provider();
         if(loginComplete) {
@@ -820,6 +880,7 @@ window.receive=e=>{
     case 'error':problem(e);break;
     case 'state':
       if(e.lineage) rememberAgents([e.lineage.self,...e.lineage.children].filter(Boolean));
+      if(e.harness) current.harness=e.harness;
       selectedModel=e.model;level=e.level;sync();break;
     case 'changed':rpc('get_state');break;
     case 'models':models=e.models;showModels();break;
