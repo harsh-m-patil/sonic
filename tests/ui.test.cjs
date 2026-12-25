@@ -73,7 +73,7 @@ const projects='/data/user/0/dev.pipocket.app/files/Projects';
 function standalone(provider='') {
   const native={provider,dialogs:0,actions:[]};
   const ui=app([],false,null,{}, {
-    embedded:()=>true, provider:()=>native.provider, manageProvider:id=>{native.flow=id;native.dialogs++;},
+    embedded:()=>true, runtime:()=>'bundled', setRuntime:()=>{}, provider:()=>native.provider, manageProvider:id=>{native.flow=id;native.dialogs++;},
     providerAction:(flow,action,item,value)=>native.actions.push({flow,action,item,value}),
     importZip:(id,name)=>native.import={id,name}, exportZip:cwd=>native.export=cwd
   });
@@ -86,6 +86,16 @@ test('only an explicit embedded true uses native provider APIs and first-launch 
   assert.deepEqual(sent,[]);assert(!$('setup').hidden);assert($('copySetup'));
   start();$('ideas').querySelector('button').click();$('send').click();
   assert.equal(sent.at(-1).type,'prompt');assert($('chatProvider').hidden);
+});
+
+test('sonic-alpha Termux runtime keeps Termux setup and does not auto-connect',()=>{
+  const {$,sent,start}=app([],false,null,{}, {embedded:()=>true,runtime:()=>'termux',setRuntime:()=>{}});
+  start();
+  assert.deepEqual(sent,[]);
+  assert(!$('steps').hidden);assert(!$('copySetup').hidden);
+  assert.match($('connect').textContent,/Connect to Termux/);
+  $('disconnect').click();assert.match($('content').textContent,/Runtime/);
+  assert.match($('content').textContent,/Bundled tools/);
 });
 
 test('standalone setup starts automatically, allows retry and guides key setup without blocking the inbox',()=>{

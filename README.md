@@ -4,7 +4,7 @@ Android coding assistant powered by Pi Durable. The Java activity, offline WebVi
 
 ## Install — sonic-alpha (standalone preview)
 
-1. On an ARM64 Android phone, open **`sonic-alpha.apk`** from a trusted build and approve the Android installer. No Termux installation, terminal commands, or external command permission. First launch prepares the bundled tools locally.
+1. On an ARM64 Android phone, open **`sonic-alpha.apk`** from a trusted build and approve the Android installer. The default **bundled** runtime needs no Termux. First launch prepares the tools included with Sonic locally. To use an existing Termux Pi setup instead, open **Settings → Runtime → Termux**, complete the Termux setup steps, and grant **Run commands in Termux** when asked.
 2. Tap **Sign in or add API key**. Choose an account under **Sign in**, or switch to the **API key** tab. API usage can be billed separately from chat subscriptions. You can browse and create projects without signing in.
 3. Tap **New Project**, give it a name and create it, clone a public HTTPS GitHub repository, or import a ZIP. Enter a task and review any requested shell commands. Allow notifications if desired.
 

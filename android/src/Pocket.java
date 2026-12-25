@@ -42,6 +42,11 @@ public final class Pocket extends Application {
         else if(!running()) stopService(new Intent(this,TaskService.class));
     }
     boolean embedded() {return "dev.pipocket.alpha".equals(getPackageName());}
+    // sonic-alpha defaults to the bundled runtime; Termux is opt-in under Settings.
+    boolean bundledRuntime() {
+        if(!embedded()) return false;
+        return !"termux".equals(getSharedPreferences(MainActivity.class.getName(),MODE_PRIVATE).getString("runtime","bundled"));
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -146,7 +151,7 @@ public final class Pocket extends Application {
     // Login responses are never routed through the WebView or task socket.
     boolean providerRequest(JSONObject request) {
         Link link=current;
-        if(!embedded() || link==null || connected==null || link.child==null) return false;
+        if(!bundledRuntime() || link==null || connected==null || link.child==null) return false;
         writes.execute(()->{
             if(link!=current) return;
             try {
@@ -174,7 +179,7 @@ public final class Pocket extends Application {
         writes.execute(()->{
             if(link!=current || link.writer==null) return;
             try {link.writer.write(line+"\n");link.writer.flush();}
-            catch(IOException e){link.fail(embedded()?"Sonic stopped. Try again to resume.":"Connection lost. Reconnect to Termux.");}
+            catch(IOException e){link.fail(bundledRuntime()?"Sonic stopped. Try again to resume.":"Connection lost. Reconnect to Termux.");}
         });
     }
 
@@ -268,7 +273,7 @@ public final class Pocket extends Application {
                 String hello=secret(),reply=secret(),script=program();
                 listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
                 int port=listener.getLocalPort();
-                if(embedded()) launchEmbedded(port,script,hello+" "+reply);
+                if(bundledRuntime()) launchEmbedded(port,script,hello+" "+reply);
                 else main.post(()->launch(port,script,hello+" "+reply));
                 long end=SystemClock.elapsedRealtime()+15000;
                 while(current==this) {
@@ -289,10 +294,10 @@ public final class Pocket extends Application {
                         String record=line;
                         main.post(()->{if(current==this) receive(record);});
                     }
-                    fail(embedded()?"Sonic stopped. Try again to resume.":"Termux disconnected. Reconnect to resume.");return;
+                    fail(bundledRuntime()?"Sonic stopped. Try again to resume.":"Termux disconnected. Reconnect to resume.");return;
                 }
-            } catch(SocketTimeoutException e){fail(embedded()?"Sonic took too long to start. Try again.":"No reply from Termux. Check the setup command, then reopen Termux and retry.");}
-            catch(IOException | RuntimeException e){fail((embedded()?"Sonic runtime: ":"Termux connection: ")+e.getMessage());}
+            } catch(SocketTimeoutException e){fail(bundledRuntime()?"Sonic took too long to start. Try again.":"No reply from Termux. Check the setup command, then reopen Termux and retry.");}
+            catch(IOException | RuntimeException e){fail((bundledRuntime()?"Sonic runtime: ":"Termux connection: ")+e.getMessage());}
             finally {close();}
         }
     }

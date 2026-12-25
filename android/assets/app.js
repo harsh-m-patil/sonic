@@ -1,10 +1,13 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const embedded=globalThis.Device?.embedded?.()===true;
+const runtimeMode=()=>embedded?(Device.runtime?.()||'bundled'):'termux';
+const standalone=()=>embedded && runtimeMode()!=='termux';
+const termuxRuntime=()=>!standalone();
 const accessNote='Shell commands and file edits have the same access as Sonic. Only work with code you trust.';
 const storageNote='Projects are private to Sonic and removed when you uninstall the app.';
 let provider='';
-const needsProvider=()=>embedded && !provider;
+const needsProvider=()=>standalone() && !provider;
 const el = (tag,cls='',text='') => {
   const node = document.createElement(tag);
   if (cls) node.className=cls;
@@ -70,9 +73,9 @@ function appearanceOptions() {
 }
 $('theme').onclick=()=>{modal('appearance','Appearance');panel.append(appearanceOptions());};
 function persistDraft() {if(current) store('draft:'+current.session,draft.value);}
-const rootLabel=embedded?'Projects':'~';
+const rootLabel=standalone()?'Projects':'~';
 const pathLabel=p=>p===home?rootLabel:p.startsWith(home+'/')?rootLabel+p.slice(home.length):p;
-const base=p=>p===home?(embedded?'Projects':'Home'):p.split('/').pop() || '/';
+const base=p=>p===home?(standalone()?'Projects':'Home'):p.split('/').pop() || '/';
 function rpc(type, props={}) {
   const id=String(++seq);
   Device.send(JSON.stringify({type,epoch,id,session:current?.session,...props}));return id;
@@ -203,29 +206,65 @@ $('copySetup').onclick=()=>{
 $('settings').onclick=()=>Device.settings();$('termux').onclick=()=>Device.termux();
 function connecting() {
   $('connect').disabled=true;$('problem').hidden=true;
-  $('connect').querySelector('span').textContent=embedded?'Starting Sonic…':'Connecting…';
-  if(embedded) {
+  if(standalone()) {
+    $('connect').querySelector('span').textContent='Starting Sonic…';
     $('settings').hidden=true;
     $('setupTitle').textContent='Getting ready';
     $('setupNote').textContent=localStorage.getItem('configured')?'Opening your projects…':'Setting up the tools included with Sonic. This may take a moment the first time.';
-  }
+  } else $('connect').querySelector('span').textContent='Connecting…';
 }
 $('connect').onclick=()=>{connecting();Device.connect();};
 function manageProvider() {
-  if(!embedded) return;
+  if(!standalone()) return;
   if(busy || runs.size) return toast('Wait for all tasks to finish before changing providers.');
   if(creating) return toast('Wait for project creation to finish first.');
   persistDraft();startLogin();
 }
-if(embedded) {
+function runtimeOptions() {
+  const wrap=el('div','line levels');
+  wrap.setAttribute('role','group');wrap.setAttribute('aria-label','Runtime');
+  const mode=runtimeMode();
+  for(const [value,label] of [['bundled','Bundled tools'],['termux','Termux']]) {
+    const option=button(label,()=>chooseRuntime(value),value===mode?'selected':'');
+    option.setAttribute('aria-pressed',String(value===mode));wrap.append(option);
+  }
+  return wrap;
+}
+function chooseRuntime(next) {
+  if(next===runtimeMode()) return;
+  if(busy || runs.size) return toast('Wait for all tasks to finish before changing runtime.');
+  if(creating) return toast('Wait for project creation to finish first.');
+  Device.setRuntime(next);provider='';disconnect();applyRuntimeUI();
+  toast(next==='termux'?'Switched to Termux. Finish setup, then connect.':'Switched to bundled tools.');
+  if(next==='bundled') $('connect').click();
+}
+function applyRuntimeUI() {
+  if(!embedded) return;
+  const stand=standalone();
   document.title=$('setup').querySelector('header b').textContent='sonic-alpha';
-  $('setup').classList.add('standalone');
-  for(const id of ['steps','install']) $(id).remove();
-  $('settings').textContent='Manage providers';$('settings').onclick=manageProvider;
-  for(const id of ['disconnect','workspaceSettings']) $(id).setAttribute('aria-label','Sonic settings and providers');
-  $('disconnect').classList.add('settings-link');$('disconnect').append(el('span','','Settings'));
+  $('setup').classList.toggle('standalone',stand);
+  for(const id of ['steps','copySetup','termux']) {const node=$(id);if(node) node.hidden=stand;}
+  $('install').hidden=stand;
+  $('settings').textContent=stand?'Manage providers':'Appearance';
+  $('settings').onclick=stand?manageProvider:()=>{modal('appearance','Appearance');panel.append(appearanceOptions());};
+  $('settings').hidden=false;
+  const settingsLabel=stand?'Sonic settings and providers':'Sonic settings and runtime';
+  for(const id of ['disconnect','workspaceSettings']) $(id).setAttribute('aria-label',settingsLabel);
+  $('disconnect').classList.toggle('settings-link',stand);
+  if(stand && !$('disconnect').querySelector('span')) $('disconnect').append(el('span','','Settings'));
+  else if(!stand) $('disconnect').querySelector('span')?.remove();
   $('addProvider').onclick=$('chatProvider').onclick=manageProvider;
-  $('welcomeNote').textContent=accessNote;
+  $('providerIntro').hidden=termuxRuntime() || !!provider;
+  $('chatProvider').hidden=termuxRuntime() || !!provider;
+  $('welcomeNote').textContent=stand?accessNote:'Pi can edit files directly. You’ll review commands before they run in Termux.';
+  if($('exportZip')) $('exportZip').hidden=termuxRuntime();
+  if(!stand) {
+    $('setupTitle').textContent='Code from your phone';
+    $('setupNote').textContent='Connect Pi to your local projects in Termux using your existing Pi login.';
+    $('connect').querySelector('span').textContent='Connect to Termux';
+  }
+}
+if(embedded) {
   const archive=row('folder','Export project ZIP','',()=>{
     if(runs.size) return toast('Wait for active tasks to finish before exporting.');
     const cwd=current.cwd;
@@ -235,6 +274,7 @@ if(embedded) {
       button('Choose where to save',()=>{close();Device.exportZip(cwd);},'primary'));
   });
   archive.id='exportZip';$('threadActions').append(archive);
+  applyRuntimeUI();
 }
 function disconnect(){store('active','');store('configured','');Device.disconnect();close();}
 function connectionOptions() {
@@ -242,12 +282,16 @@ function connectionOptions() {
   const permissions=row('shield','Notification permissions','',()=>Device.settings());
   permissions.append(icon('external'));
   if(embedded) {
+    panel.append(el('div','caption','Runtime'),runtimeOptions(),
+      el('p','','Bundled tools use Sonic’s private Projects folder and in-app sign-in. Termux uses your existing Pi login, tools and folders.'));
+  }
+  if(standalone()) {
     const key=row('layers',provider || 'Sign in or add API key',provider?'Switch provider, add an account or sign out':'Connect a model provider to send tasks',manageProvider);
     key.append(icon('right'));panel.append(el('div','caption','Model provider'),key);
   }
   panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
-  if(embedded) panel.append(el('div','caption','Project access'),el('p','',accessNote),el('p','',storageNote));
-  else panel.append(el('p','','Disconnecting closes the bridge and stops Pi in all threads.'),button('Disconnect Termux',disconnect,'secondary danger'));
+  if(standalone()) panel.append(el('div','caption','Project access'),el('p','',accessNote),el('p','',storageNote));
+  if(termuxRuntime()) panel.append(el('p','','Disconnecting closes the bridge and stops Pi in all threads.'),button('Disconnect',disconnect,'secondary danger'));
 }
 $('disconnect').onclick=$('workspaceSettings').onclick=connectionOptions;
 function saveThread(title) {
@@ -347,7 +391,7 @@ function inProjects(path) {
   return typeof path==='string' && (path===home || path.startsWith(home+'/')) && !path.split('/').includes('..');
 }
 function browse(path='~',mode='open') {
-  if(embedded) {
+  if(standalone()) {
     if(path==='~') path=home;
     if(!inProjects(path)) return toast('Choose a folder inside Projects.');
   }
@@ -361,23 +405,23 @@ function showFolders(data) {
   panel.replaceChildren();
   const line=el('div','line path-input'), field=el('input');
   field.enterKeyHint='go';field.autocomplete='off';
-  if(embedded && data && !inProjects(data.cwd)) {
+  if(standalone() && data && !inProjects(data.cwd)) {
     panel.append(el('p','error','Choose a folder inside Projects.'),button('Back to Projects',()=>browse(home,folderMode)));return;
   }
-  field.value=embedded?(data?.cwd || home).slice(home.length+1):data?pathLabel(data.cwd):'~';
+  field.value=standalone()?(data?.cwd || home).slice(home.length+1):data?pathLabel(data.cwd):'~';
   field.spellcheck=false;field.autocapitalize='off';
-  field.setAttribute('aria-label',embedded?'Folder inside Projects':'Termux folder path');
-  if(embedded) line.append(el('small','','Projects /'));
+  field.setAttribute('aria-label',standalone()?'Folder inside Projects':'Termux folder path');
+  if(standalone()) line.append(el('small','','Projects /'));
   const navigate=path=>browse(path,folderMode);
   const go=()=>{
     const path=field.value.trim();
-    navigate(embedded?(path?home+'/'+path:home):path || '~');
+    navigate(standalone()?(path?home+'/'+path:home):path || '~');
   };
   field.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing) go()};
   line.append(field,button('Go',go,''));panel.append(line);
   if(!data) return;
-  const list=el('div','dirs scroll'),root=embedded && data.cwd===home;
-  if(data.cwd!==data.parent && (!embedded || !root && inProjects(data.parent))) list.append(row('up','Parent folder','',()=>navigate(data.parent)));
+  const list=el('div','dirs scroll'),root=standalone() && data.cwd===home;
+  if(data.cwd!==data.parent && (!standalone() || !root && inProjects(data.parent))) list.append(row('up','Parent folder','',()=>navigate(data.parent)));
   for(const name of data.names) {
     const item=row('folder',name,'',()=>navigate(data.cwd+'/'+name));
     item.append(icon('right'));list.append(item);
@@ -405,12 +449,12 @@ function open(thread,resume=false) {
   activity='';outcome='Ready';setTokens(0);
   importing=false;pendingImages=[];setImages([]);sync();
   rpc('open',{cwd:current.cwd,session:current.session,resume});
-  clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed(embedded?'The workspace took too long to open. Try again.':'Pi did not start. Check that pi --version works in Termux.'),30000);
+  clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed(standalone()?'The workspace took too long to open. Try again.':'Pi did not start. Check that pi --version works in Termux.'),30000);
 }
 function failed(error) {
   clearTimeout(startupTimer);phase='failed';busy=false;approval=null;close();tools.reset();sync();
-  log.append(el('div','error',error),button(embedded?'Try again':'Restart Pi',()=>open(current)),button('Choose a folder',()=>browse()));
-  if(!embedded) log.append(button('Disconnect',disconnect));
+  log.append(el('div','error',error),button(standalone()?'Try again':'Restart Pi',()=>open(current)),button('Choose a folder',()=>browse()));
+  if(termuxRuntime()) log.append(button('Disconnect',disconnect));
   $('welcome').hidden=true;
 }
 $('more').onclick=()=>modal('options',base(current.cwd));
@@ -461,11 +505,11 @@ function showModels() {
     panel.append(wrap);
   }
   if(!models.length) {
-    if(embedded) panel.append(el('p','','No models available. Try reconnecting your provider.'),button('Manage providers',manageProvider));
+    if(standalone()) panel.append(el('p','','No models available. Try reconnecting your provider.'),button('Manage providers',manageProvider));
     else panel.append(el('p','','Open Pi in Termux and use /login, then reconnect.'));
     return;
   }
-  if(embedded) panel.append(row('layers',provider,'Switch or manage providers',manageProvider));
+  if(standalone()) panel.append(row('layers',provider,'Switch or manage providers',manageProvider));
   const active=selectedModel && models.find(m=>m.id===selectedModel.id && m.provider===selectedModel.provider);
   const rest=models.filter(m=>!active || m.id!==active.id || m.provider!==active.provider);
   if(active) {
@@ -529,7 +573,7 @@ function showApproval() {
   modal('approval','Run this command?');
   if(current.title) panel.append(el('p','',current.title));
   panel.append(el('p','path',pathLabel(current.cwd)),el('pre','command',approval.body),
-    el('p','',embedded?accessNote:'Commands run with Termux permissions. Only approve commands you trust.'));
+    el('p','',standalone()?accessNote:'Commands run with Termux permissions. Only approve commands you trust.'));
   for(const value of ['Allow once','Allow for task','Deny']) {
     panel.append(button(value,()=>{
       if(request!==approval?.id) return;
@@ -710,7 +754,7 @@ function background(e) {
   }
 }
 window.receive=e=>{
-  if(embedded && e.kind==='provider') return loginEvent(e);
+  if(standalone() && e.kind==='provider') return loginEvent(e);
   if(e.kind==='subagent') {
     const t=e.thread;
     rememberAgents([t]);
@@ -719,31 +763,32 @@ window.receive=e=>{
     return;
   }
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
-  if(embedded && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
+  if(standalone() && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
   switch(e.kind) {
     case 'offline':
       // Keep unsent photos in memory for the same thread across a key change.
-      if(embedded && current && images.length) reconnectImages={session:current.session,images};
+      if(standalone() && current && images.length) reconnectImages={session:current.session,images};
       clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();syncThought();persistDraft();current=null;close();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
-      if(embedded) {
+      if(standalone()) {
         creating=null;
         // A key change restarts the runtime natively; don't start a second connection.
         if(!e.error) {connecting();break;}
         $('setupTitle').textContent='Couldn’t start Sonic';
         $('setupNote').textContent='Check the details below, then try again.';
         $('settings').hidden=false;
-      }
-      $('connect').disabled=false;$('connect').querySelector('span').textContent=embedded?'Try again':'Connect to Termux';
+      } else if(embedded) applyRuntimeUI();
+      $('connect').disabled=false;
+      $('connect').querySelector('span').textContent=standalone()?'Try again':(embedded?'Connect to Termux':'Connect to Termux');
       $('problem').textContent=e.error;$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
       break;
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');
-      if(embedded) {
+      if(standalone()) {
         provider=Device.provider();
         if(loginComplete) {
           loginComplete=false;
@@ -827,7 +872,7 @@ window.receive=e=>{
 };
 setupInbox();
 $('setup').hidden=false;
-if(embedded) $('connect').click();
+if(standalone()) $('connect').click();
 else if(localStorage.getItem('configured')) {
   $('setup').classList.add('reconnecting');$('connect').click();
 }
