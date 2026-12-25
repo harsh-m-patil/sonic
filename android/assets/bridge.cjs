@@ -84,7 +84,29 @@ async function createProject({name,url}) {
 
 const formats={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp',
   '.bmp':'image/bmp','.svg':'image/svg+xml','.md':'markdown','.markdown':'markdown','.html':'html','.htm':'html'};
-const formatOf=file=>formats[path.extname(file).toLowerCase()];
+const sourceExts={
+  '.js':'javascript','.mjs':'javascript','.cjs':'javascript','.jsx':'javascript','.ts':'typescript','.tsx':'typescript',
+  '.py':'python','.rb':'ruby','.go':'go','.rs':'rust','.java':'java','.kt':'kotlin','.kts':'kotlin','.swift':'swift',
+  '.c':'c','.h':'c','.cpp':'cpp','.cc':'cpp','.hpp':'cpp','.cs':'csharp','.php':'php','.sql':'sql','.sh':'bash',
+  '.bash':'bash','.zsh':'bash','.json':'json','.jsonc':'json','.yaml':'yaml','.yml':'yaml','.toml':'ini','.ini':'ini',
+  '.css':'css','.scss':'scss','.less':'less','.xml':'xml','.diff':'diff','.patch':'diff','.graphql':'graphql',
+  '.gql':'graphql','.gradle':'gradle','.properties':'properties','.lua':'lua','.r':'r','.ex':'elixir','.exs':'elixir',
+  '.erl':'erlang','.hs':'haskell','.ml':'ocaml','.scala':'scala','.vue':'xml','.wasm':'wasm'
+};
+function formatOf(file) {
+  const base=path.basename(file), ext=path.extname(file).toLowerCase();
+  if(ext && sourceExts[ext]) return 'source';
+  if(!ext && /^dockerfile$/i.test(base)) return 'source';
+  if(!ext && /^makefile$/i.test(base)) return 'source';
+  return formats[ext];
+}
+function languageOf(file) {
+  const base=path.basename(file), ext=path.extname(file).toLowerCase();
+  if(ext && sourceExts[ext]) return sourceExts[ext];
+  if(/^dockerfile$/i.test(base)) return 'dockerfile';
+  if(/^makefile$/i.test(base)) return 'makefile';
+  return '';
+}
 function inside(cwd,file) {
   const target=fs.realpathSync(path.resolve(cwd,file));
   const relative=path.relative(cwd,target);
@@ -115,7 +137,10 @@ function artifact(cwd,file) {
   if(!format) throw Error('Unsupported file type.');
   const image=format.startsWith('image/');
   const data=readLocal(cwd,file,image?3*1024*1024:256*1024);
-  return {name:path.basename(file),format,body:data.toString(image?'base64':'utf8')};
+  if(format==='source' && data.includes(0)) throw Error('Binary files cannot be previewed as source.');
+  const body=data.toString(image?'base64':'utf8');
+  if(format==='source') return {name:path.basename(file),format,language:languageOf(file),body};
+  return {name:path.basename(file),format,body};
 }
 
 async function git(cwd,...args) {

@@ -1,5 +1,6 @@
 'use strict';
-const isArtifact = name => /\.(?:png|jpe?g|gif|webp|bmp|svg|md|markdown|html?)$/i.test(name);
+const isArtifact = name => /\.(?:png|jpe?g|gif|webp|bmp|svg|md|markdown|html?|jsx?|mjs|cjs|tsx?|py|rb|go|rs|java|kt|kts|swift|c|h|cpp|cc|hpp|cs|php|sql|sh|bash|zsh|json|jsonc|ya?ml|toml|ini|css|scss|less|xml|diff|patch|graphql|gql|gradle|properties|lua|r|exs?|erl|hs|ml|scala|vue|wasm)$/i.test(name)
+  || /^(?:dockerfile|makefile)$/i.test(name.split('/').pop() || '');
 let reviewId, reviewBack;
 function reviewRequest(type,title,props={},back) {
   modal(type,title);
@@ -34,9 +35,9 @@ function reviewResult(e) {
     const browse=path=>reviewRequest('artifacts','Artifacts',{path});
     panel.append(el('p','path',e.path || base(current.cwd)));
     if(e.path) panel.append(row('up','Parent folder','',()=>browse(e.parent)));
-    if(!e.entries.length) {panel.append(el('p','notice','No images, Markdown or HTML in this folder.'));return;}
+    if(!e.entries.length) {panel.append(el('p','notice','No previewable files in this folder.'));return;}
     filterList(panel,e.entries.map(file=>({text:file.name.toLowerCase(),value:file})),'Filter files and folders',file=>{
-      const item=row(file.dir?'folder':/\.(html?|md|markdown)$/i.test(file.name)?'file':'photo',file.name,'',
+      const item=row(file.dir?'folder':isArtifact(file.name)?'file':'photo',file.name,'',
         ()=>file.dir?browse(file.path):previewFile(file.path,()=>browse(e.path)));
       item.append(icon('right'));return item;
     });
@@ -46,6 +47,9 @@ function reviewResult(e) {
       if(reviewBack) reviewBack(); else close();
     } else if(e.format==='markdown') {
       const article=el('article','answer');markdown(article,e.body);panel.append(article);
+    } else if(e.format==='source') {
+      Device.source(e.name,e.body,e.language || languageFromPath(e.name));
+      if(reviewBack) reviewBack(); else close();
     } else {
       const image=el('img','artifact');image.alt=e.name;
       image.onerror=()=>image.replaceWith(el('p','error','Could not decode this image.'));

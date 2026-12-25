@@ -290,6 +290,10 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   }
   send({type:'artifacts'});assert.equal((await next('artifacts')).entries[0].name,name);
   send({type:'artifact',path:name});assert.equal((await next('artifact')).body,'# Hi\n');
+  fs.writeFileSync(path.join(cwd,'app.js'),'const ok = true;\n');
+  send({type:'artifact',path:'app.js'});
+  const js=await next('artifact');
+  assert.equal(js.format,'source');assert.equal(js.language,'javascript');assert.match(js.body,/const ok/);
   fs.writeFileSync(path.join(home,'outside.md'),'private');fs.symlinkSync('../outside.md',path.join(cwd,'link.md'));
   for(const file of ['../outside.md','link.md','test.txt']) {
     send({type:'artifact',path:file});await next('error');

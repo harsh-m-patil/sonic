@@ -1,6 +1,7 @@
 # Offline Markdown dependencies
 
 - `marked.js`: Marked 18.4.4, MIT, from `marked/lib/marked.umd.js`.
+- `highlight.js`: Highlight.js 11.10.0, BSD-3-Clause, bundled with the common language set via `tools/markdown/build-highlight.cjs`.
 - `mermaid.js`: Mermaid 13.0.0, MIT, from `mermaid/dist/mermaid.min.js`.
   This standalone bundle includes its third-party license notices in its header.
 
