@@ -824,12 +824,13 @@ test('artifact browser renders Markdown as text, delegates HTML and supports ima
   const {$,sent,emit,start}=app();start();
   for(const [format,body,language] of [['markdown','# Title\n<script>bad</script>'],['image/png','iVBORw=='],['html','<script>bad</script>'],['source','const x = 1;\n','javascript']]) {
     $('artifacts').click();emit('artifacts',{id:sent.at(-1).id,path:'',entries:[{name:'file',path:'file'}]});
-    $('content').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,name:'file',format,body});
+    const name=format==='source'?'app.js':'file';
+    $('content').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,name,format,body,...(language?{language}:{})});
     assert.equal($('content').querySelector('script'),null);
     if(format==='markdown') assert.equal($('content').querySelector('h1').textContent,'Title');
     if(format==='image/png') assert.match($('content').querySelector('img').src,/^data:image\/png/);
     if(format==='html') assert(sent.some(e=>e.type==='nativeHTML'));
-    if(format==='source') assert.deepEqual(sent.at(-1),{type:'nativeSource',args:['file',body,language]});
+    if(format==='source') assert.deepEqual(sent.find(e=>e.type==='nativeSource'),{type:'nativeSource',args:['app.js',body,language]});
     $('close').click();
   }
 });
