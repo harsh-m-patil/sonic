@@ -132,8 +132,23 @@ function tool(id,name,args) {
 function result(id,r,failed) {
   return {kind:'result',id,failed,body:text(r?.content).slice(0,32000)};
 }
+const maxImageChars=4*Math.ceil(1024*1024/3);
+function validImage(image) {
+  return image?.type==='image' && ['image/jpeg','image/png','image/webp','image/gif'].includes(image.mimeType) &&
+    typeof image.data==='string' && image.data.length>0 && image.data.length<=maxImageChars &&
+    Buffer.byteLength(image.data,'base64')<=1024*1024 &&
+    image.data.length%4===0 && /^[A-Za-z0-9+/]+={0,2}$/.test(image.data);
+}
 function message(m,history=false) {
-  if(m.role==='user') return [{kind:'user',body:text(m.content)}];
+  if(m.role==='user') {
+    const row={kind:'user',body:text(m.content)};
+    const images=Array.isArray(m.content) ? m.content.filter(b=>b.type==='image') : [];
+    if(images.length) {
+      row.imageCount=images.length;
+      if(images.length<=3 && images.every(validImage)) row.images=images;
+    }
+    return [row];
+  }
   if(m.role==='assistant') {
     const records=[{kind:'answer',body:text(m.content),error:m.errorMessage,history}];
     if(history) for(const b of m.content) if(b.type==='toolCall') records.push(tool(b.id,b.name,b.arguments));
@@ -143,7 +158,7 @@ function message(m,history=false) {
   if(history && m.role==='bashExecution') return [{kind:'notice',body:`$ ${m.command}\n${m.output}`}];
   return [];
 }
-const model=m=>m && ({id:m.id,name:m.name,provider:m.provider});
+const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
 function events(e,child) {
   switch(e.type) {
     case 'response': {
@@ -155,6 +170,12 @@ function events(e,child) {
         case 'get_available_thinking_levels': return [{kind:'levels',levels:data.levels}];
         case 'get_messages': {
           const rows=data.messages.slice(-150).flatMap(m=>message(m,true));
+          // Keep recent previews without replaying a whole photo library into the WebView.
+          let budget=6*maxImageChars;
+          for(const row of rows.slice().reverse()) if(row.images) {
+            for(const image of row.images) budget-=image.data.length;
+            if(budget<0) delete row.images;
+          }
           if(child.partial) rows.push({kind:'delta',body:child.partial});
           rows.push({kind:'ready',busy:child.busy});
           if(child.approval) rows.push(child.approval);
@@ -298,6 +319,9 @@ async function main() {
           if(child.approval?.id!==req.request) throw Error('This approval is no longer pending.');
           decide(child,req.value);
         } else if(commands.has(type)) {
+          if((type==='prompt' || type==='steer') && req.images!=null &&
+             (!Array.isArray(req.images) || req.images.length>3 || !req.images.every(validImage)))
+            throw Error('Use up to three PNG, JPEG, WebP or GIF images, 1 MiB each.');
           if(type==='prompt') {
             child.stopping=false;
             if(!child.gate) throw Error('Command approval is unavailable. Update Pi and restart the thread.');

@@ -6,11 +6,11 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['operations.js','review.js','app.js'].map(asset).join('\n');
+const source = ['operations.js','review.js','attachments.js','app.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
-function app(threads = [], configured = false, storage) {
+function app(threads = [], configured = false, storage, browser = {}) {
   const {window, document} = parseHTML(html);
   const sent = [], copied = [], frames = [];
   const local = storage || new Map([['threads', JSON.stringify(threads)]]);
@@ -21,10 +21,11 @@ function app(threads = [], configured = false, storage) {
     send: line => sent.push(JSON.parse(line)), copy: text => copied.push(text),
     notifications:()=>sent.push({type:'notifications'}),diff:(...args)=>sent.push({type:'nativeDiff',args}),
     html:(...args)=>sent.push({type:'nativeHTML',args}),
+    pickImage:epoch=>sent.push({type:'pickImage',epoch}),paste:epoch=>sent.push({type:'paste',epoch}),
     connect: () => sent.push({type:'connect'}), disconnect: () => sent.push({type:'disconnect'})
   };
   vm.runInNewContext(source, {
-    window, document, Device, crypto,
+    window, document, Device, crypto, ...browser,
     localStorage: {getItem: key => local.get(key), setItem: (key,value) => local.set(key,value)},
     setTimeout: () => 1, clearTimeout() {}, matchMedia: () => ({matches:false}),
     requestAnimationFrame: cb => frames.push(cb)
@@ -129,6 +130,86 @@ test('draft, streaming, literal code, tool results, stop and copy',()=>{
   emit('idle',{aborted:true});
   assert($('activity').hidden);
   assert.equal($('send').getAttribute('aria-label'),'Send');
+});
+
+test('picker and paste support previews, removal, image-only prompts and retry',()=>{
+  const {$,start,emit,sent,local}=app();start();
+  const attach=data=>{
+    $('attach').click();const request=sent.at(-1);assert.equal(request.type,'pickImage');
+    assert($('send').disabled);emit('attachment',{epoch:request.epoch,data});
+  };
+  attach('YQ==');attach('Yg==');
+  $('paste').click();assert.equal(sent.at(-1).type,'paste');
+  emit('attachment',{epoch:sent.at(-1).epoch,data:'Yw=='});
+  assert($('attach').disabled);assert.equal($('attachments').querySelectorAll('img').length,3);
+  $('attachments').querySelector('button').click();
+  assert.equal($('content').querySelector('img').src,'data:image/jpeg;base64,YQ==');$('close').click();
+  $('attachments').querySelector('.remove').click();assert(!$('attach').disabled);
+  assert(!$('send').disabled);$('send').click();
+  const prompt=sent.at(-1);assert.equal(prompt.type,'prompt');assert.equal(prompt.message,'');
+  assert.deepEqual(prompt.images,['Yg==','Yw=='].map(data=>({type:'image',mimeType:'image/jpeg',data})));
+  assert(!$('attachments').childElementCount);assert(!JSON.stringify([...local]).includes('Yg=='));
+  emit('error',{command:'prompt',error:'try again'});
+  assert.equal($('attachments').childElementCount,2);
+  $('draft').value='compare';$('draft').oninput();$('send').click();
+  assert.equal(sent.at(-1).message,'compare');assert.deepEqual(sent.at(-1).images,prompt.images);
+  emit('user',{body:'compare',images:prompt.images});
+  assert.equal($('messages').querySelectorAll('.user img').length,2);
+  assert.equal($('messages').querySelector('.user').textContent,'compare');
+});
+
+test('text paste replaces the selection and stale or failed image imports do not leak',()=>{
+  const {$,emit,start,sent,local}=app();start();
+  const field=$('draft');field.value='a_b';field.selectionStart=1;field.selectionEnd=2;
+  field.setRangeText=(text,start,end)=>{field.value=field.value.slice(0,start)+text+field.value.slice(end)};
+  field.onkeydown({key:'v',ctrlKey:true,preventDefault(){}});
+  const {epoch,type}=sent.at(-1);assert.equal(type,'paste');
+  emit('attachment',{epoch,text:'<ok>'});assert.equal(field.value,'a<ok>b');
+  assert.equal(local.get('draft:'+sent.find(r=>r.type==='open').session),field.value);
+  $('attach').click();emit('attachment',{epoch,error:'Unreadable'});
+  assert.equal($('toast').textContent,'Unreadable');assert(!$('send').disabled);
+  $('attach').click();emit('attachment',{epoch});assert(!$('attach').disabled);
+  $('attach').click();$('new').click();emit('ready');
+  $('paste').click();emit('attachment',{epoch,data:'YQ=='});
+  emit('attachment',{epoch:sent.at(-1).epoch,data:'Yg=='});
+  assert.equal($('attachments').childElementCount,1);
+  assert.equal($('attachments').querySelector('img').src,'data:image/jpeg;base64,Yg==');
+  emit('state',{model:{id:'text',vision:false}});$('send').click();
+  assert.match($('toast').textContent,/model/);assert(!sent.some(e=>e.type==='prompt'));
+});
+
+test('WebView paste consumes an image file but leaves text paste to the editor',async()=>{
+  let released=false;
+  const {$,start,window,document,sent}=app([],false,null,{
+    createImageBitmap:async()=>({width:3200,height:1800,close(){released=true}})
+  });
+  const canvas=document.createElement('canvas');
+  canvas.getContext=()=>({fillRect(){},drawImage(){}});
+  canvas.toDataURL=type=>'data:'+type+';base64,YQ==';
+  const create=document.createElement.bind(document);
+  document.createElement=tag=>tag==='canvas'?canvas:create(tag);
+  start();
+  const paste=files=>{
+    const event=new window.Event('paste',{cancelable:true});event.clipboardData={files};
+    $('draft').dispatchEvent(event);return event.defaultPrevented;
+  };
+  assert(!paste([]));assert(paste([{type:'image/png',size:3200}]));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert(released);assert.equal(canvas.width,1600);assert.equal(canvas.height,900);
+  $('send').click();assert.deepEqual(sent.at(-1).images,[{type:'image',mimeType:'image/jpeg',data:'YQ=='}]);
+});
+
+test('steering an image preserves stop and a rejected direction restores its attachment',()=>{
+  const {$,start,sent,emit}=app();start();
+  $('ideas').querySelector('button').click();$('send').click();
+  assert(!('images' in sent.at(-1)));
+  $('paste').click();assert(!$('send').disabled);
+  emit('attachment',{epoch:sent.at(-1).epoch,data:'YQ=='});
+  assert(!$('steer').hidden);$('steer').click();
+  const request=sent.at(-1);assert.equal(request.type,'steer');assert.equal(request.images[0].data,'YQ==');
+  emit('error',{command:'steer',id:request.id,error:'not queued'});
+  assert.equal($('attachments').childElementCount,1);assert(!$('steer').hidden);
+  emit('idle');assert(!$('send').disabled);
 });
 
 test('scrolling up during a burst keeps the reading position until jump to latest',()=>{

@@ -30,6 +30,8 @@ let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, models, levels;
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 const tools=operationLog(log,add,previewFile), steering=new Map();
+let pendingImages=[];
+setupAttachments();
 function store(key,value) {
   try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.');}
 }
@@ -248,7 +250,8 @@ function open(thread,resume=false) {
   draft.value=localStorage.getItem('draft:'+current.session) || '';
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase='starting';selectedModel=null;preview=approval=null;tools.reset();steering.clear();stopping=false;
-  $('projectTitle').textContent=base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;sync();
+  $('projectTitle').textContent=base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
+  importing=false;pendingImages=[];setImages([]);sync();
   rpc('open',{cwd:current.cwd,session:current.session,resume});
   clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed('Pi did not start. Check that pi --version works in Termux.'),30000);
 }
@@ -289,7 +292,7 @@ function showModels() {
   panel.append(el('div','caption','AVAILABLE MODELS'));
   if(!models.length) {panel.append(el('p','','Open Pi in Termux and use /login, then reconnect.'));return;}
   filterList(panel,models.map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider}`.toLowerCase()})),'Search models or providers',m=>
-    row('layers',m.name || m.id,m.provider+' / '+m.id,()=>{
+    row('layers',m.name || m.id,m.provider+' / '+m.id+(m.vision?' · Images':''),()=>{
       close();rpc('set_model',{provider:m.provider,modelId:m.id});
     },selectedModel?.id===m.id && selectedModel.provider===m.provider));
 }
@@ -331,11 +334,18 @@ function resize() {
   const before=draft.style.height;
   draft.style.height='auto';draft.style.height=draft.scrollHeight+'px';
   if(before!==draft.style.height) scroll();
-  $('send').disabled=phase!=='ready' || stopping || (!busy && !draft.value.trim());
-  $('steer').hidden=!busy || !draft.value.trim() || stopping;
+  const canSend=!importing && !!(draft.value.trim() || images.length);
+  $('paste').disabled=phase!=='ready' || importing;
+  $('attach').disabled=$('paste').disabled || images.length>=imageLimit;
+  $('send').disabled=phase!=='ready' || stopping || (!busy && !canSend);
+  $('steer').hidden=!busy || !canSend || stopping;
 }
 draft.oninput=()=>{resize();persistDraft()};
-draft.onkeydown=e=>{if(e.key==='Enter' && (e.ctrlKey || e.metaKey) && draft.value.trim()){e.preventDefault();$(busy?'steer':'send').click()}};
+draft.onkeydown=e=>{
+  if(!(e.ctrlKey || e.metaKey)) return;
+  if(e.key==='Enter' && !importing && (draft.value.trim() || images.length)) {e.preventDefault();$(busy?'steer':'send').click();}
+  if(e.key==='v' && !e.shiftKey) {e.preventDefault();$('paste').click();}
+};
 scroller.onscroll=()=>{
   following=scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<65;
   $('latest').hidden=following || !log.childElementCount;
@@ -390,22 +400,29 @@ function markdown(node,body,allowPreview=false) {
     });
   });
 }
-function clearPending() {pendingText='';store('pending:'+current.session,'');}
-function recover(text) {
-  if(!text) return;
-  draft.value=[text,draft.value].filter(Boolean).join('\n');persistDraft();resize();
+function clearPending() {pendingText='';pendingImages=[];store('pending:'+current.session,'');}
+function recover(text,photos=[]) {
+  if(!text && !photos.length) return;
+  draft.value=[text,draft.value].filter(Boolean).join('\n');persistDraft();setImages([...photos,...images]);
+}
+function takeDraft() {
+  const message=draft.value.trim();
+  if(importing || phase!=='ready' || (!message && !images.length)) return;
+  if(images.length>imageLimit) return toast('Remove images to send up to three at once.');
+  if(images.length && selectedModel?.vision===false) return toast('Choose a model that supports images.');
+  const payload=images.length ? {message,images} : {message};
+  draft.value='';persistDraft();setImages([]);return payload;
 }
 $('send').onclick=()=>{
   if(busy){stopping=true;approval=null;rpc('abort');sync();return;}
-  const text=draft.value.trim();if(!text || phase!=='ready') return;
+  const payload=takeDraft();if(!payload) return;
   if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
-  pendingText=text;store('pending:'+current.session,text);draft.value='';persistDraft();following=true;
-  busy=true;activity='Sending task…';saveThread(text);sync();rpc('prompt',{message:text});
+  pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
+  busy=true;activity='Sending task…';saveThread(pendingText || 'Image');sync();rpc('prompt',payload);
 };
 $('steer').onclick=()=>{
-  const message=draft.value.trim();if(!busy || stopping || !message) return;
-  steering.set(rpc('steer',{message}),message);
-  draft.value='';persistDraft();resize();
+  if(!busy || stopping) return;
+  const payload=takeDraft();if(payload) steering.set(rpc('steer',payload),payload);
 };
 function problem(e) {
   if(e.command==='browse'){if(sheet==='folders'){showFolders(null);panel.append(el('p','error',e.error));}return;}
@@ -415,9 +432,12 @@ function problem(e) {
   if(['get_available_thinking_levels','get_available_models'].includes(e.command)) {
     if(sheet==='models') panel.replaceChildren(el('p','error',e.error));return;
   }
-  if(e.command==='steer') {recover(steering.get(e.id));steering.delete(e.id);}
+  if(e.command==='steer') {
+    const payload=steering.get(e.id);steering.delete(e.id);
+    if(payload) recover(payload.message,payload.images);
+  }
   if(e.command==='prompt') {
-    busy=stopping=false;recover(pendingText);clearPending();sync();
+    busy=stopping=false;recover(pendingText,pendingImages);clearPending();sync();
   }
   add(el('div','error',e.error));
 }
@@ -426,7 +446,7 @@ window.receive=e=>{
   switch(e.kind) {
     case 'offline':
       clearTimeout(startupTimer);phase='offline';busy=false;persistDraft();current=null;close();page('setup');
-      log.replaceChildren();draft.value='';tools.reset();
+      log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
       $('connect').disabled=false;$('connect').querySelector('span').textContent='Connect to Termux';$('problem').textContent=e.error;$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
@@ -463,7 +483,8 @@ window.receive=e=>{
       approval=e;updateActivity();showApproval();break;
     case 'steered':steering.delete(e.id);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body);break;
-    case 'user':add(el('div','user',e.body));updateActivity('Waiting for the model…');break;
+    case 'attachment':attachmentResult(e);break;
+    case 'user':add(userMessage(e));updateActivity('Waiting for the model…');break;
     case 'delta':
       if(!preview) {preview=answer();updateActivity('Writing a reply…');}
       preview.lastElementChild.append(e.body);scroll();break;

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="operations.js" defer></script>
 <script src="review.js" defer></script>
+<script src="attachments.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -32,6 +33,8 @@
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
 <symbol id="up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
 <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 5-6 4 5"/></symbol>
+<symbol id="clipboard" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="4" rx="1.5"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 12h6m-6 4h4"/></symbol>
 <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
 <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
@@ -93,8 +96,11 @@
   <button id="latest" hidden aria-label="Jump to latest message"><svg><use href="#up"/></svg></button>
   <div class="line activity-line"><div id="activity" hidden role="status"><i></i><span></span></div><button id="review" hidden>Review</button></div>
   <div id="composer">
+   <div id="attachments" class="photos" aria-live="polite"></div>
    <textarea id="draft" rows="1" maxlength="64000" placeholder="Give Pi a coding task…" aria-label="Message" spellcheck="false"></textarea>
    <div class="line">
+    <button id="attach" aria-label="Attach image"><svg><use href="#photo"/></svg></button>
+    <button id="paste" aria-label="Paste text or image"><svg><use href="#clipboard"/></svg></button>
     <button id="model" aria-haspopup="dialog"></button><span class="spacer"></span>
     <button id="steer" hidden>Steer</button>
     <button id="send" class="primary" aria-label="Send"><svg><use href="#up"/></svg></button>

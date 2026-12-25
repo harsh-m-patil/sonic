@@ -14,6 +14,8 @@ From Termux: `termux-open --view --content-type application/vnd.android.package-
 ## Working in a thread
 
 - The activity line shows the current action. Tap an operations summary to see individual commands, errors and output. If you dismiss a command request, tap **Review** to reopen it.
+- Tap the **image** icon to choose a picture, or **clipboard** to paste an image or text at the cursor. Ctrl/Cmd+V also works. Tap a thumbnail to inspect it or **×** to remove it. Send up to three pictures, with or without text, to a model marked **Images**. Images also work with **Steer**.
+- Pictures are converted locally to still JPEGs (up to 1,600 pixels on the long edge and 1 MiB each). Unsent images stay in memory only and are cleared when switching threads or disconnecting. Sent images go to your configured provider and can be saved in Pi’s thread history.
 - Type while Pi is busy and tap **Steer** to direct its next turn after the current tool calls. The square button still stops the task. Ctrl/Cmd+Enter sends or steers.
 - Tap the branch icon, then a file to review working-tree and staged changes together in a native Android viewer. Additions are blue and deletions red. New untracked text files also have a preview. Large diffs are capped.
 - Tap the layers icon to browse workspace artifacts. Images are limited to 3 MiB, Markdown and HTML to 256 KiB. Markdown supports headings, bullets, bold, inline code and fenced code. HTML opens in a separate static viewer without JavaScript, network access, external files or the Termux interface. Supported tool results and Markdown/HTML code blocks also have preview actions.

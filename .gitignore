@@ -3,3 +3,4 @@ build/
 *.idsig
 *.jks
 node_modules/
+.agents/skills/

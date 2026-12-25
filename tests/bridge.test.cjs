@@ -48,7 +48,7 @@ async function connect(t, valid=true) {
   return {home,next,until,send:req=>socket.write(JSON.stringify({epoch:1,...req})+'\n')};
 }
 
-test('local provider: Pi waits for approval, reattaches, accepts steering and persists', {timeout:30000},async t=>{
+test('local provider: image prompts and steering, approval, reattachment and history', {timeout:30000},async t=>{
   const {home,next,until,send}=await connect(t);await next('connected');
   const requests=[];
   const server=require('node:http').createServer(async(req,res)=>{
@@ -64,18 +64,26 @@ test('local provider: Pi waits for approval, reattaches, accepts steering and pe
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>server.close());
   const dir=path.join(home,'.pi','agent');fs.mkdirSync(dir,{recursive:true});
-  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers:{mock:{baseUrl:`http://127.0.0.1:${server.address().port}/v1`,apiKey:'mock',api:'openai-completions',models:[{id:'local',name:'local'}]}}}));
+  fs.writeFileSync(path.join(dir,'models.json'),JSON.stringify({providers:{mock:{baseUrl:`http://127.0.0.1:${server.address().port}/v1`,apiKey:'mock',api:'openai-completions',models:[{id:'local',name:'local',input:['text','image']}]}}}));
   fs.writeFileSync(path.join(dir,'settings.json'),JSON.stringify({defaultProvider:'mock',defaultModel:'local'}));
-  const open={type:'open',session:randomUUID(),cwd:home};send(open);await until('ready');
-  send({type:'prompt',message:'Create result.txt'});
+  const open={type:'open',session:randomUUID(),cwd:home};send(open);
+  assert.equal((await until('state')).model.vision,true);await until('ready');
+  const images=[{type:'image',mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}];
+  for(const invalid of [[{...images[0],mimeType:'text/html'}],[{...images[0],data:'....'}],Array(4).fill(images[0])]) {
+    send({type:'prompt',message:'invalid',images:invalid});assert.equal((await next('error')).command,'prompt');
+  }
+  send({type:'prompt',message:'',images});
   const approval=await until('approval');assert.match(approval.body,/echo approved/);
   assert(!fs.existsSync(path.join(home,'result.txt')));
   send({...open,resume:true});assert((await until('ready')).busy);assert.equal((await until('approval')).id,approval.id);
-  send({type:'steer',message:'summarize now'});assert((await until('steered')).queued);
+  const url='data:image/png;base64,'+images[0].data;
+  assert(JSON.stringify(requests[0].messages).includes(url));
+  send({type:'steer',message:'summarize now',images});assert((await until('steered')).queued);
   send({type:'decision',request:approval.id,value:'Allow once'});await until('idle');
   assert.equal(fs.readFileSync(path.join(home,'result.txt'),'utf8'),'approved\n');
   assert.match(JSON.stringify(requests.at(-1).messages),/summarize now/);
-  send({...open,epoch:2});assert.equal((await until('user')).body,'Create result.txt');await until('ready');
+  assert(JSON.stringify(requests.at(-1).messages.at(-1)).includes(url));
+  send({...open,epoch:2});assert.deepEqual((await until('user')).images,images);await until('ready');
   fs.unlinkSync(path.join(home,'result.txt'));
   send({type:'prompt',epoch:2,message:'Try again'});
   const denied=await until('approval');

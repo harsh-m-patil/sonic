@@ -16,6 +16,7 @@ public final class MainActivity extends Activity {
     private static final String PERMISSION="com.termux.permission.RUN_COMMAND";
     private WebView web;
     private Pocket pocket;
+    private final ImageInput images=new ImageInput(this);
     boolean visible;
 
     @Override public void onCreate(Bundle saved) {
@@ -45,7 +46,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","operations.js","review.js","app.js","style.css"}) {
+                for(String asset:new String[]{"index.html","operations.js","review.js","attachments.js","app.js","style.css"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith("js")?"application/javascript":asset.endsWith("css")?"text/css":"text/html";
                     try {return new WebResourceResponse(mime,"UTF-8",getAssets().open(asset));}
@@ -79,7 +80,13 @@ public final class MainActivity extends Activity {
         if(grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED) startLink();
         else problem("Allow ‘Run commands in Termux’ in App info → Permissions → Additional permissions.");
     }
+    @Override protected void onActivityResult(int request,int result,Intent data) {
+        super.onActivityResult(request,result,data);
+        if(request==ImageInput.PICK) images.result(result,data);
+    }
     public final class Device {
+        @JavascriptInterface public void pickImage(int epoch) {runOnUiThread(()->images.pick(epoch));}
+        @JavascriptInterface public void paste(int epoch) {runOnUiThread(()->images.paste(epoch));}
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
         @JavascriptInterface public void disconnect() {runOnUiThread(()->pocket.offline(""));}
         @JavascriptInterface public void notifications() {
