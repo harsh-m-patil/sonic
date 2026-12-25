@@ -10,7 +10,7 @@ OUT=../Sonic.apk
 rm -rf classes && mkdir classes
 for script in "$APP"/assets/*.js "$APP"/assets/vendor/*.js; do node --check "$script"; done
 node --check "$APP/assets/bridge.cjs"
-"$TOOLS/bin/aapt" package -f -M "$APP/AndroidManifest.xml" -S "$APP/res" -A "$APP/assets" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 3 --version-name 0.3.0 -J classes -m -F unsigned.apk
+"$TOOLS/bin/aapt" package -f -M "$APP/AndroidManifest.xml" -S "$APP/res" -A "$APP/assets" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 4 --version-name 0.4.0 -J classes -m -F unsigned.apk
 javac --release 17 -cp "$ANDROID_JAR" -d classes classes/dev/pipocket/app/R.java "$APP"/src/*.java
 java -cp "$TOOLS/share/java/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$ANDROID_JAR" --output . classes/dev/pipocket/app/*.class
 "$TOOLS/bin/aapt" add unsigned.apk classes.dex

@@ -29,6 +29,7 @@ const ideas=[['plus','Implement a feature','Implement the following feature: '],
 let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, models, levels;
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
+let thoughtStart=0, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
 let pendingImages=[], threadTokens=0, outcome='Ready';
 setupAttachments();
@@ -83,6 +84,7 @@ function modal(id,title) {
   if(!sheet) trigger=document.activeElement;
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
+  $('sheetExtra').hidden=id!=='models';
   panel.replaceChildren();panel.scrollTop=0;
   veil.inert=false;veil.setAttribute('aria-hidden','false');veil.classList.add('open');
   $('close').focus({preventScroll:true});
@@ -90,7 +92,7 @@ function modal(id,title) {
 }
 function close() {
   if(!sheet) return;
-  sheet='';resetDrag();veil.classList.remove('open');veil.inert=true;
+  sheet='';$('sheetExtra').hidden=true;resetDrag();veil.classList.remove('open');veil.inert=true;
   for(const page of document.querySelectorAll('body > section')) page.inert=false;
   trigger?.focus({preventScroll:true});trigger=null;
   veil.setAttribute('aria-hidden','true');
@@ -307,9 +309,15 @@ $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
   item.append(icon('insert'));return item;
 }));
 $('model').onclick=()=>{
-  modal('models','Model & reasoning');models=null;levels=null;panel.append(el('p','','Loading Pi models…'));
+  modal('models','Model');
+  models=null;levels=null;panel.append(el('p','','Loading models…'));
   rpc('get_available_models');rpc('get_available_thinking_levels');
 };
+function modelRow(m) {
+  return row('layers',m.name || m.id,m.provider+(m.vision?' · Images':''),()=>{
+    close();rpc('set_model',{provider:m.provider,modelId:m.id});
+  },selectedModel?.id===m.id && selectedModel.provider===m.provider);
+}
 function showModels() {
   if(sheet!=='models' || !models || !levels) return;
   panel.replaceChildren();
@@ -323,13 +331,20 @@ function showModels() {
     }
     panel.append(wrap);
   }
-  panel.append(el('div','caption','Available models'));
   if(!models.length) {panel.append(el('p','','Open Pi in Termux and use /login, then reconnect.'));return;}
-  filterList(panel,models.map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider}`.toLowerCase()})),'Search models or providers',m=>
-    row('layers',m.name || m.id,m.provider+' / '+m.id+(m.vision?' · Images':''),()=>{
-      close();rpc('set_model',{provider:m.provider,modelId:m.id});
-    },selectedModel?.id===m.id && selectedModel.provider===m.provider));
+  const active=selectedModel && models.find(m=>m.id===selectedModel.id && m.provider===selectedModel.provider);
+  const rest=models.filter(m=>!active || m.id!==active.id || m.provider!==active.provider);
+  if(active) {
+    panel.append(el('div','caption','Active'),modelRow(active));
+    if(rest.length) panel.append(el('div','caption','Models'));
+  } else panel.append(el('div','caption','Models'));
+  filterList(panel,rest.map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider}`.toLowerCase()})),'Models…',modelRow);
 }
+$('sheetExtra').onclick=()=>{
+  if(sheet!=='models') return;
+  panel.append(el('div','caption','Appearance'),appearanceOptions());
+  panel.lastElementChild.scrollIntoView({block:'nearest'});
+};
 $('changes').onclick=()=>reviewRequest('changes','Git changes');
 function setTokens(count) {
   threadTokens=count;
@@ -339,6 +354,20 @@ function setTokens(count) {
   usage.textContent=short;
   usage.append(el('span','',' tokens'));
   usage.setAttribute('aria-label',`${count.toLocaleString()} tokens in this thread`);
+}
+function syncThought() {
+  clearTimeout(thoughtTimer);
+  const line=$('thought');
+  if(!busy || phase!=='ready') {
+    line.hidden=true;thoughtStart=0;return;
+  }
+  if(!thoughtStart) thoughtStart=Date.now();
+  line.hidden=false;
+  const tick=()=>{
+    $('thoughtElapsed').textContent=Math.max(1,Math.round((Date.now()-thoughtStart)/1000))+'s';
+    thoughtTimer=setTimeout(tick,1000);
+  };
+  tick();
 }
 function updateActivity(next=activity) {
   activity=next;
@@ -372,10 +401,11 @@ function sync() {
   $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
   $('model').disabled=!ready || busy;$('new').disabled=busy;$('changes').disabled=$('artifacts').disabled=!ready;
   $('welcome').hidden=!ready || !!log.childElementCount || busy;
-  $('activity').hidden=!busy && phase!=='starting';updateActivity();
-  draft.placeholder=busy?'Steer Pi…':'Message Pi…';
+  $('activity').hidden=!busy && phase!=='starting';
+  syncThought();
+  draft.placeholder=busy?'Follow up…':'What should Pi do?';
   $('send').replaceChildren(icon(busy?'stop':'up'));$('send').classList.toggle('running',busy);
-  $('send').setAttribute('aria-label',busy?'Stop':'Send');resize();
+  $('send').setAttribute('aria-label',busy?'Stop':'Send');updateActivity();resize();
 }
 function resize() {
   const before=draft.style.height;
