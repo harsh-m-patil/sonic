@@ -83,7 +83,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","vendor/marked.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","app.js","style.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                for(String asset:new String[]{"index.html","vendor/marked.js","vendor/highlight.js","syntax.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","app.js","style.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -244,6 +244,11 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void diagram(String source,boolean dark) {
             if(source==null || source.length()>32000) return;
             runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,"Mermaid diagram").diagram(source,dark);});
+        }
+        @JavascriptInterface public void source(String title,String body,String language) {
+            if(body==null) return;
+            boolean dark=dark(styleWindow(getWindow()));
+            runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,title==null?"":title).source(body,language==null?"":language,dark);});
         }
     }
     @Override protected void onStart() {super.onStart();visible=true;pocket.visible(true);}

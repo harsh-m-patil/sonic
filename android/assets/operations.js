@@ -12,15 +12,24 @@ function operationLog(log, add, previewFile) {
     const extra=active.size>1 ? ` + ${active.size-1} more` : '';
     return `${verbs[name] || name} ${label || '…'}${extra}`;
   }
-  function codeBox(value,label) {
-    const box=el('div','output'),pre=el('pre','',value),bar=el('div','line');
+  function codeLanguage(name,label,value) {
+    if(name==='bash') return 'bash';
+    const pathLang=languageFromPath(label);
+    if(pathLang) return pathLang;
+    if(/^(<<<<<<<|diff --git |@@ )/m.test(value)) return 'diff';
+    if(/^\s*[{[]/.test(value) && /"\w+"\s*:/.test(value)) return 'json';
+    return '';
+  }
+  function codeBox(value,label,language='') {
+    const box=el('div','output'),pre=el('pre','code'),bar=el('div','line');
+    paintCode(pre,value,language);
     const lines=value.split('\n').length;
     pre.dataset.lines=Array.from({length:lines},(_,i)=>i+1).join('\n');
     const wrap=button('',()=>{
       wrap.setAttribute('aria-pressed',String(pre.classList.toggle('wrapped')));
     },'icon-btn');
     wrap.append(icon('wrap'));wrap.setAttribute('aria-label','Wrap lines');wrap.setAttribute('aria-pressed','false');
-    bar.append(wrap,copyButton('Copy '+label,()=>value));box.append(bar,pre);return box;
+    bar.append(wrap,copyButton('Copy '+label,()=>codeText(pre)));box.append(bar,pre);return box;
   }
   function details(entry) {
     const {event:{name,label},result}=entry;
@@ -35,10 +44,10 @@ function operationLog(log, add, previewFile) {
     line.append(el('span','tool-label',`${(result?past:verbs)[name] || name} ${label || ''}`),outcome);
     if(expandable) line.append(icon('down'));
     item.append(line);
-    if(name==='bash' && label) item.append(codeBox(label,'command'));
+    if(name==='bash' && label) item.append(codeBox(label,'command','bash'));
     if(name==='subagent') item.append(button('View thread lineage',showLineage,'preview-link'));
     if(result) {
-      item.append(codeBox(result.body || 'No output','output'));
+      item.append(codeBox(result.body || 'No output','output',codeLanguage(name,label,result.body || '')));
       if(!result.failed && ['write','edit','read'].includes(name) && isArtifact(label)) {
         item.append(button('Preview file',()=>previewFile(label,()=>show(entry.group)),'preview-link'));
       }

@@ -7,3 +7,4 @@ for (const [source, name] of [
   ['marked/lib/marked.umd.js', 'marked.js'], ['marked/LICENSE', 'marked.LICENSE'],
   ['mermaid/dist/mermaid.min.js', 'mermaid.js'], ['mermaid/LICENSE', 'mermaid.LICENSE']
 ]) fs.copyFileSync(path.join(__dirname, 'node_modules', source), path.join(target, name));
+require('./build-highlight.cjs');

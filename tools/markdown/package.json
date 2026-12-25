@@ -1,6 +1,10 @@
 {
   "dependencies": {
+    "highlight.js": "11.10.0",
     "marked": "18.4.4",
     "mermaid": "13.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

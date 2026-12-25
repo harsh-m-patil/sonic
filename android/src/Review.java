@@ -105,6 +105,43 @@ final class Review extends Dialog {
         setOnDismissListener(d->{preview.stopLoading();root.removeView(preview);preview.destroy();});
         show();preview.loadUrl(origin+"diagram.html");
     }
+    void source(String source,String language,boolean dark) {
+        // Same isolation model as diagram previews: local assets only, no JavaScript bridge.
+        if(source==null) return;
+        final String origin="https://source.invalid/";
+        WebView preview=new WebView(getContext());
+        WebSettings settings=preview.getSettings();
+        settings.setJavaScriptEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
+        settings.setBlockNetworkLoads(true);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
+        preview.setBackgroundColor(palette.getColor(BG));
+        preview.setWebViewClient(new WebViewClient(){
+            private boolean started;
+            @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request) {return true;}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request) {
+                String url=request.getUrl().toString();
+                for(String asset:new String[]{"source.html","source.js","syntax.js","style.css","fonts/GeistMono.ttf","vendor/highlight.js"}) {
+                    if(!url.equals(origin+asset)) continue;
+                    String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":
+                        asset.endsWith(".ttf")?"font/ttf":"text/html";
+                    String encoding=asset.endsWith(".ttf")?null:"UTF-8";
+                    try {return new WebResourceResponse(mime,encoding,getContext().getAssets().open(asset));}
+                    catch(IOException ignored) {break;}
+                }
+                return new WebResourceResponse("text/plain","UTF-8",null);
+            }
+            @Override public void onPageFinished(WebView view,String url) {
+                if(started || !url.equals(origin+"source.html")) return;
+                started=true;
+                String text=JSONObject.quote(source).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+                String lang=JSONObject.quote(language==null?"":language);
+                view.evaluateJavascript("window.renderSource("+text+","+lang+","+dark+")",null);
+            }
+        });
+        root.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
+        setOnDismissListener(d->{preview.stopLoading();root.removeView(preview);preview.destroy();});
+        show();preview.loadUrl(origin+"source.html");
+    }
     private static class Line {
         final String text;final int color,background;
         Line(String text,int color,int background) {this.text=text;this.color=color;this.background=background;}

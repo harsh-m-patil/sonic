@@ -659,9 +659,11 @@ function copyButton(label,value) {
   copy.setAttribute('aria-label',label);copy.append(icon('copy'));return copy;
 }
 function block(title,value,allowPreview=false) {
-  const box=el('div','block'),bar=el('div','line'),pre=el('pre','',value);
-  bar.append(el('small','',title),copyButton('Copy code',()=>pre.textContent));
-  if(allowPreview && /^(html?|md|markdown)$/i.test(title)) bar.append(button('Preview',()=>previewSnippet(title,value),'preview-link'));
+  const text=typeof value==='function' ? value() : String(value ?? '');
+  const box=el('div','block'),bar=el('div','line'),pre=el('pre','code');
+  paintCode(pre,text,languageFromTitle(title));
+  bar.append(el('small','',title),copyButton('Copy code',()=>codeText(pre)));
+  if(allowPreview && /^(html?|md|markdown)$/i.test(title)) bar.append(button('Preview',()=>previewSnippet(title,text),'preview-link'));
   box.append(bar,pre);return box;
 }
 function messageTime({timestamp,history}) {

@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','app.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','app.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -23,6 +23,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     diff:(...args)=>sent.push({type:'nativeDiff',args}),
     html:(...args)=>sent.push({type:'nativeHTML',args}),
     diagram:(...args)=>sent.push({type:'nativeDiagram',args}),
+    source:(...args)=>sent.push({type:'nativeSource',args}),
     pickImage:epoch=>sent.push({type:'pickImage',epoch}),paste:epoch=>sent.push({type:'paste',epoch}),
     dictate:epoch=>sent.push({type:'dictate',epoch}),
     connect: () => sent.push({type:'connect'}), disconnect: () => sent.push({type:'disconnect'}),
@@ -439,7 +440,9 @@ test('rich Markdown renders nested structure, tables, tasks and literal HTML wit
   answer.querySelector('[role=link]').click();assert.deepEqual(copied,['https://example.com/docs']);
   assert.equal(answer.querySelector('img,script,iframe,a'),null);
   assert.match(answer.textContent,/<img src=x onerror=/);
-  assert.equal(answer.querySelector('pre').textContent,'const ticks = "```";');
+  const fence=answer.querySelector('.block pre');
+  assert.equal(fence.textContent,'const ticks = "```";');
+  assert(fence.querySelector('.hljs-keyword'));
   assert.equal(document.querySelectorAll('.markdown-table').length,1);
 });
 
@@ -819,13 +822,14 @@ test('reattached WebView shows pending and running threads while viewing an idle
 
 test('artifact browser renders Markdown as text, delegates HTML and supports images',()=>{
   const {$,sent,emit,start}=app();start();
-  for(const [format,body] of [['markdown','# Title\n<script>bad</script>'],['image/png','iVBORw=='],['html','<script>bad</script>']]) {
+  for(const [format,body,language] of [['markdown','# Title\n<script>bad</script>'],['image/png','iVBORw=='],['html','<script>bad</script>'],['source','const x = 1;\n','javascript']]) {
     $('artifacts').click();emit('artifacts',{id:sent.at(-1).id,path:'',entries:[{name:'file',path:'file'}]});
     $('content').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,name:'file',format,body});
     assert.equal($('content').querySelector('script'),null);
     if(format==='markdown') assert.equal($('content').querySelector('h1').textContent,'Title');
     if(format==='image/png') assert.match($('content').querySelector('img').src,/^data:image\/png/);
     if(format==='html') assert(sent.some(e=>e.type==='nativeHTML'));
+    if(format==='source') assert.deepEqual(sent.at(-1),{type:'nativeSource',args:['file',body,language]});
     $('close').click();
   }
 });
