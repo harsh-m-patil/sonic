@@ -11,14 +11,14 @@
 </head>
 <body>
 <main>
-<header><div class="eyebrow">Sonic / System map</div><h1>A native shell.<br>A local agent connection.</h1><p>Offline Android UI → authenticated Node bridge in Termux → Pi → your configured model provider.</p></header>
+<header><div class="eyebrow">Sonic / System map</div><h1>A native shell.<br>A local agent connection.</h1><p>Offline Android UI → authenticated Node bridge with Pi Durable in Termux → your configured model provider.</p></header>
 <div class="diagram">
 <section class="zone">
 <h2><span class="label">Android process · Sonic.apk</span>Presentation & lifecycle</h2>
 <div class="card"><h3>Offline WebView UI</h3><code>app.js · operations.js · review.js · attachments.js</code><p>Threads, chat, model selection, tool activity, artifact previews and image attachments. Bundled HTML/CSS/JS; no web server.</p></div>
 <div class="arrow">Device.send(request) ↔ window.receive(event)<b>↕</b></div>
 <div class="card"><h3>MainActivity</h3><code>android/src/MainActivity.java</code><p>Hosts the WebView and exposes the Device JavaScript interface. Handles permissions, appearance and native UI actions.</p></div>
-<div class="pair"><div class="card aux"><h3>Native helpers</h3><code>ImageInput.java · Review.java</code><p>Image picker, clipboard, image conversion, diff viewer and isolated static HTML viewer.</p></div><div class="card aux"><h3>Device persistence</h3><p>WebView localStorage: recent threads, active workspace and drafts. SharedPreferences: appearance.</p></div></div>
+<div class="pair"><div class="card aux"><h3>Native helpers</h3><code>ImageInput.java · Review.java</code><p>Image picker, clipboard, image conversion, diff viewer, isolated static HTML viewer and offline Mermaid viewer.</p></div><div class="card aux"><h3>Device persistence</h3><p>WebView localStorage: recent threads, active workspace and drafts. SharedPreferences: appearance.</p></div></div>
 <div class="arrow">Connection requests & streamed events<b>↕</b></div>
 <div class="card"><h3>Pocket</h3><code>android/src/Pocket.java</code><p>Application-scoped socket owner. Launches the bridge, authenticates the link and tracks running tasks independently of the activity.</p></div>
 <div class="arrow">Starts during a user-initiated task<b>↕</b></div>
@@ -26,23 +26,23 @@
 </section>
 <section class="zone">
 <h2><span class="label">Termux processes</span>Execution & workspace access</h2>
-<div class="card"><h3>Node bridge</h3><code>android/assets/bridge.cjs</code><p>Runs in Termux via Node. Routes requests, translates Pi events, browses folders, reads artifacts and runs Git inspection commands.</p></div>
-<div class="arrow">JSONL RPC over child-process stdin / stdout<b>↕</b></div>
-<div class="card"><h3>Pi subprocess</h3><code>pi --mode rpc</code><p>One active thread process. Uses the existing Pi login and provider configuration. Runs read, grep, find, ls, bash, edit and write tools.</p></div>
-<div class="pair"><div class="card aux"><h3>Command gate</h3><p>The bridge supplies the only enabled extension. Shell calls require Allow once, Allow for task or Deny. Task grants reset when Pi settles.</p></div><div class="card aux"><h3>Restricted discovery</h3><p>Extension discovery, MCP, skills and prompt templates are disabled for the spawned Pi process.</p></div></div>
+<div class="card"><h3>Node bridge</h3><code>android/assets/bridge.cjs · durable.cjs</code><p>Runs in Termux via Node. Routes requests, streams runtime events, browses folders, reads artifacts and runs Git inspection commands.</p></div>
+<div class="arrow">In-process runtime API &amp; watched state<b>↕</b></div>
+<div class="card"><h3>Pi Durable runtime</h3><code>~/.pi/sonic/node_modules/@earendil-works/</code><p>Loaded into the Node bridge, with one active thread. Uses the existing Pi login and provider configuration. Runs read, grep, find, ls, bash, edit and write tools.</p></div>
+<div class="pair"><div class="card aux"><h3>Command gate</h3><p>The runtime registers Sonic’s tools and approval hook. Shell calls require Allow once, Allow for task or Deny. Decisions persist per tool task; task-wide grants reset when generation ends or the runtime restarts.</p></div><div class="card aux"><h3>Restricted discovery</h3><p>The runtime does not discover project extensions, MCP, skills or prompt templates. Its model runtime reads the existing Pi login and provider settings.</p></div></div>
 <div class="arrow">Tools read / modify files · Pi saves conversations<b>↕</b></div>
-<div class="pair"><div class="card aux"><h3>Workspace & Git</h3><p>Pi edits files directly with Termux permissions. The bridge reads diffs and supported preview artifacts.</p></div><div class="card aux"><h3>Thread history</h3><code>~/.pi/pocket/&lt;workspace hash&gt;/</code><p>Pi conversation storage, separate from device-side drafts.</p></div></div>
+<div class="pair"><div class="card aux"><h3>Workspace & Git</h3><p>Pi edits files directly with Termux permissions. The bridge reads diffs and supported preview artifacts.</p></div><div class="card aux"><h3>Thread history</h3><code>~/.pi/pocket/&lt;workspace hash&gt;/</code><p>Per-thread SQLite storage with a single-writer lock, separate from device-side drafts. Legacy JSONL history is imported without resubmitting prompts.</p></div></div>
 <div class="arrow">Pi sends model requests and receives responses<b>↕</b></div>
 <div class="card external"><span class="label">External network boundary</span><h3>Configured model provider</h3><p>Receives model requests, including submitted images. Uses credentials already configured in Pi.</p></div>
 </section>
 <div class="link"><strong>Android ↔ Termux transport</strong><br>Bootstrap: Termux RUN_COMMAND intent launches the bundled Node bridge.<br>Runtime: mutually authenticated, ephemeral loopback TCP connection carrying newline-delimited JSON.</div>
 </div>
 <section class="flows" aria-label="Key flows">
-<div class="flow"><h3>01 / Send a task</h3><p>WebView → Device interface → Pocket → Node bridge → Pi. Model responses and tool events stream back through the same layers.</p></div>
+<div class="flow"><h3>01 / Send a task</h3><p>WebView → Device interface → Pocket → Node bridge → Pi Durable. Model responses and tool events stream back through the same layers.</p></div>
 <div class="flow"><h3>02 / Approve a command</h3><p>Pi’s command gate pauses a shell call. The approval event travels to the UI; the user’s decision returns to the waiting extension.</p></div>
-<div class="flow"><h3>03 / Reopen during a run</h3><p>Pocket retains the live connection while TaskService is active. A recreated activity reattaches; the bridge can replay the active Pi thread.</p></div>
+<div class="flow"><h3>03 / Reopen during a run</h3><p>Pocket retains the live connection while TaskService is active. A recreated activity reattaches; the bridge replays saved thread state and streams live updates.</p></div>
 </section>
-<div class="note"><strong>Trust boundary, not a sandbox.</strong> Shell approval does not constrain direct file-edit tools. Use trusted workspaces. The offline UI serves bundled assets only; HTML artifacts open in a separate static viewer without JavaScript, network access or the Termux interface.</div>
+<div class="note"><strong>Trust boundary, not a sandbox.</strong> Shell approval does not constrain direct file-edit tools. Use trusted workspaces. The offline UI serves bundled assets only; HTML artifacts open in a separate static viewer without JavaScript, network access or the Termux interface. Mermaid diagrams use an isolated offline WebView with JavaScript enabled but no Termux interface, network or file access.</div>
 <footer>Source map: android/src/ · android/assets/ · README.md. Self-contained HTML: no scripts, remote assets or diagram renderer required.</footer>
 </main>
 </body>
