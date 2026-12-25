@@ -34,11 +34,11 @@ Approve the installation in Android, then:
 1. Open Sonic, tap **Copy setup**, paste and run in Termux. This sets `allow-external-apps = true` in `~/.termux/termux.properties` and reloads settings. It affects all apps with the Termux RUN_COMMAND permission. Only grant this to trusted apps. To undo, set the property to false, reload settings and revoke the app permission.
 2. Tap **Connect to Termux** and grant the Android permission. If denied, check App info → Permissions → Additional permissions. If the bridge times out, reopen Termux and check `node --version` and `pi --version`.
 3. Open a trusted folder and send a coding task. Sonic is **agent-only**. Pi reads and edits files directly with Termux permissions. Before running a shell command, it asks you to **Allow once**, **Allow for task** (including subsequent commands until Pi settles), or **Deny**. This is not a sandbox. Model requests go to your configured provider. The runtime registers Sonic’s coding tools and command-approval extension; it does not discover project extensions, MCP, skills or prompt templates.
-4. Allow Android notifications when prompted on your first task for background completion, errors and approval requests. To change permissions later, use the workspace menu. Denying notifications does not approve commands or prevent in-app use.
+4. Allow Android notifications when prompted on your first task for background completion, errors and approval requests. To change permissions later, tap the Sonic icon in **Inbox** or **Workspaces**, then **Notification permissions**. Denying notifications does not approve commands or prevent in-app use.
 
 ## Appearance
 
-Sonic follows the Android theme by default. Select **System**, **Light** or **Dark** from the appearance icon during setup, the Sonic icon in the Inbox, or the workspace menu in a thread.
+Sonic follows the Android theme by default. Select **System**, **Light** or **Dark** from the appearance icon during setup or the Sonic icon in **Inbox** or **Workspaces**.
 
 ## Inbox
 
@@ -74,7 +74,7 @@ Tap the branch bar below the chat header to see **Thread lineage** and jump betw
 
 Pi Durable stores each thread in a separate SQLite database under `~/.pi/pocket/<workspace hash>/`. Existing Pi JSONL sessions are imported when first opened without replaying their user prompts as new requests.
 
-Sonic remembers recent threads, the active workspace and drafts on the device. Reopening reconnects to the last thread and shows up to 150 recent messages. A foreground service holds the link until the last task finishes, including when the activity closes. Reopening during a run reattaches to the live bridge and restores running and pending approval indicators. Android can still stop Sonic or Termux; a stopped process cannot continue executing. Task-wide command grants do not survive a runtime restart. If a prompt was not saved, the app tries to recover it as a draft rather than sending it as a new task. **Disconnect Termux** stops execution across all threads and disables automatic reconnection until you connect again.
+Sonic remembers recent threads, the active workspace and drafts on the device. Reopening reconnects to the last thread and restores its full stored message history. History is read in pages, and missed live updates are backfilled automatically. A foreground service holds the link until the last task finishes, including when the activity closes. Reopening during a run reattaches to the live bridge and restores running and pending approval indicators. Android can still stop Sonic or Termux; a stopped process cannot continue executing. Task-wide command grants do not survive a runtime restart. If a prompt was not saved, the app tries to recover it as a draft rather than sending it as a new task. **Disconnect Termux** stops execution across all threads and disables automatic reconnection until you connect again.
 
 ## Build in Termux
 

@@ -18,7 +18,7 @@ function button(text, action, cls='secondary') {
 function row(image,title,note,action,selected=false) {
   const item=button('',action,'row'+(selected?' selected':''));
   const label=el('span','',title);
-  if (note) label.append(el('small','',note));
+  if (note) label.append(typeof note==='string'?el('small','',note):note);
   item.append(icon(image),label);
   if (selected) {item.append(icon('check'));item.setAttribute('aria-current','true');}
   return item;
@@ -88,6 +88,7 @@ function modal(id,title) {
   if(!sheet) trigger=document.activeElement;
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
+  $('workspaceSettings').hidden=id!=='threads';
   $('sheetExtra').hidden=id!=='models';$('threadActions').hidden=id!=='options';
   panel.replaceChildren();panel.scrollTop=0;
   veil.inert=false;veil.setAttribute('aria-hidden','false');veil.classList.add('open');
@@ -198,10 +199,13 @@ $('connect').onclick=()=>{
 function disconnect(){store('active','');store('configured','');Device.disconnect();close();}
 function connectionOptions() {
   modal('connection','Termux connected');
-  panel.append(el('p','','Disconnecting closes the bridge and stops Pi in all threads.'),
-    el('div','caption','Appearance'),appearanceOptions(),button('Disconnect',disconnect,'secondary danger'));
+  const permissions=row('shield','Notification permissions','',()=>Device.settings());
+  permissions.append(icon('external'));
+  panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions,
+    el('p','','Disconnecting closes the bridge and stops Pi in all threads.'),
+    button('Disconnect Termux',disconnect,'secondary danger'));
 }
-$('disconnect').onclick=connectionOptions;
+$('disconnect').onclick=$('workspaceSettings').onclick=connectionOptions;
 function saveThread(title) {
   if(!current.title && title) current.title=title.trim().replace(/\s+/g,' ').slice(0,80);
   current.time=Date.now();recent=[current,...recent.filter(t=>t.session!==current.session)];
@@ -273,7 +277,13 @@ function historyRows(container,threads=()=>recent,options={}) {
     if(!t.session) return folderRow(t.cwd);
     const active=current?.session===t.session;
     const note=t.parent?'Subagent of '+parentTitle(t):options.tree?'Root thread':pathLabel(t.cwd);
-    const item=row(t.parent?'branch':'bubble',t.title || 'New thread',note,()=>{
+    const details=el('small','thread-details');
+    const status=el('b',t.result==='Failed'?'thread-state minus':'thread-state',runs.get(t.session) || t.result || '');
+    status.dataset.session=t.session;
+    details.append(el('span','',note),status);
+    const date=new Date(t.time);
+    if(!active && !Number.isNaN(date.getTime())) details.append(el('time','',date.toDateString()===today?'Today':dates.format(date)));
+    const item=row(t.parent?'branch':'bubble',t.title || 'New thread',details,()=>{
       if(active && phase==='ready'){
         if(!busy) setRun(t.session);
         close();page('chat');showApproval();return;
@@ -281,10 +291,6 @@ function historyRows(container,threads=()=>recent,options={}) {
       open(t);
     },active);
     if(options.tree) item.style.setProperty('--depth',String(t.depth || 0));
-    const status=el('b',t.result==='Failed'?'thread-state minus':'thread-state',runs.get(t.session) || t.result || '');
-    status.dataset.session=t.session;item.append(status);
-    const date=new Date(t.time);
-    if(!active && !Number.isNaN(date.getTime())) item.append(el('time','',date.toDateString()===today?'Today':dates.format(date)));
     return item;
   },options);
 }
@@ -348,10 +354,18 @@ $('chooseModel').onclick=()=>$('model').click();
 $('new').onclick=()=>open({cwd:current.cwd,session:uuid()});
 $('menu').onclick=()=>{
   modal('threads','Workspaces');
-  const rows=el('div');historyRows(rows);
-  panel.append(row('panel','Inbox','',projects),el('p','path',pathLabel(current.cwd)),button('Open another folder',()=>browse(),'primary'),
-    el('div','caption','Appearance'),appearanceOptions(),el('div','caption','Recent threads'),rows,
-    button('Notification permissions',()=>Device.settings()),button('Disconnect Termux',()=>runs.size?connectionOptions():disconnect(),'secondary danger'));
+  const nav=el('nav','workspace-nav'),cwd=current.cwd;
+  const inbox=row('panel','Inbox','',projects);
+  const folder=row(pinned.has(cwd)?'projectIcon':'folder',base(cwd),pathLabel(cwd),()=>showWorkspace(cwd));
+  inbox.append(icon('right'));folder.append(icon('right'));
+  nav.append(inbox,folder,row('addFolder','Open another folder','',()=>browse()));
+  const heading=el('div','line group-title'),rows=el('div');
+  heading.append(el('h2','','Recent threads'));
+  historyRows(rows);
+  panel.append(nav,heading,rows);
+  // Keep results above the software keyboard even when only one row matches.
+  const search=rows.querySelector('input');
+  if(search) search.onfocus=()=>rows.scrollIntoView({block:'start'});
 };
 $('artifacts').onclick=()=>reviewRequest('artifacts','Artifacts');
 $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{

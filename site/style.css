@@ -34,7 +34,8 @@ svg { width: 1.14em; height: 1.14em; stroke-width: 1.75; flex: none }
 header { position: relative; z-index: 1; border-bottom: 1px solid var(--line) }
 .bar, nav, footer, .actions { display: flex; align-items: center }
 .bar { height: 72px; justify-content: space-between }
-.brand { font-size: 34px; line-height: 1; letter-spacing: -.075em; font-weight: 780; text-transform: lowercase; transform: skewX(-10deg); padding: 0 .08em .12em }
+.brand { font-size: 34px; line-height: 1; letter-spacing: -.075em; font-weight: 780; padding: 0 .08em .12em }
+.brand img { width: 36px; height: 36px; flex: none }
 nav, footer { gap: 32px; font-size: 14px; font-weight: 470 }
 nav svg { width: 1em }
 .pill { border-radius: 11px; padding: 0 22px; height: 48px; background: var(--ink); color: white; box-shadow: 0 4px 10px #1717141a; gap: 9px }

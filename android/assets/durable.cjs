@@ -31,6 +31,27 @@ async function importLegacy(dir,session,root,engine) {
   },ctx);
 }
 
+// Watch windows are bounded, but the transcript is not. Read a stable ID range
+// in pages on replay or when a live window no longer overlaps the previous one.
+async function transcriptEntries(root,previous,next,replay,ctx) {
+  const last=previous.entries.at(-1)?.id ?? previous.before;
+  const end=next.entries.at(-1)?.id ?? next.before;
+  if(end===undefined || !replay && last!==undefined && end<=last) return [];
+  const overlap=last===undefined?-1:next.entries.findIndex(e=>e.id===last);
+  if(!replay && (overlap>=0 || last===undefined && next.before===undefined))
+    return next.entries.slice(overlap+1);
+  const query={order:'ascending',maxEntryId:end};
+  if(!replay && last!==undefined) query.minEntryId=last+1;
+  const entries=[];
+  let cursor;
+  do {
+    const page=await root.entries(query,150,cursor,ctx);
+    for(const entry of page.items) entries.push(entry);
+    cursor=page.next;
+  } while(cursor!==undefined);
+  return entries;
+}
+
 async function openDurable(dir,{cwd,session},emit,launch,seed) {
   const engine=await loadEngine();
   const {durable,ctx,schema,storage,environment,coding,ai,runtime,resolver,search}=engine;
@@ -108,10 +129,10 @@ async function openDurable(dir,{cwd,session},emit,launch,seed) {
   // lock on process death, including SIGKILL, without stale PID files.
   const file=path.join(dir,session+'.sqlite');
   const lock=new (require('node:sqlite').DatabaseSync)(file+'.lock');
-  let harness,watch,graph,closing=false;
+  let harness,watch,graph,closing=false,updates=Promise.resolve();
   async function close() {
     closing=true;
-    try {await graph?.stop();await watch?.stop();await harness?.close(ctx);}
+    try {await graph?.stop();await watch?.stop();await updates;await harness?.close(ctx);}
     finally {lock.close();await models.dispose();}
   }
   try {
@@ -132,21 +153,20 @@ async function openDurable(dir,{cwd,session},emit,launch,seed) {
     if(! (await root.entries({},1,undefined,ctx)).items.length) await importLegacy(dir,session,root,engine);
     watch=await root.watch(ctx,{min:150,max:300});
     let view=watch.value,partial='',busy=!!view.docs['pi.live']?.run,activity='',failed=false;
-    function update(next,replay=false) {
+    async function update(next,replay=false) {
       const live=next.docs['pi.live'] || {};
-      const last=view.entries.at(-1)?.id;
-      const start=replay?0:next.entries.findIndex(e=>e.id===last)+1;
-      const messages=next.entries.slice(start).flatMap(entry=>entry.model || []);
+      const entries=await transcriptEntries(root,view,next,replay,ctx);
+      const messages=entries.flatMap(entry=>entry.model || []);
       view=next;
       if(replay) {
         state();
         const usage=Object.values(view.docs['pi.usage']?.models || {});
         const total=usage.reduce((sum,u)=>sum+tokens({role:'assistant',usage:u}),0);
-        const legacy=view.entries.filter(e=>e.kind==='sonic.legacy').flatMap(e=>e.model).reduce((sum,m)=>sum+tokens(m),0);
-        emit({kind:'history',partial:!!view.before || messages.length>150,tokens:total+legacy});
+        const legacy=entries.filter(e=>e.kind==='sonic.legacy').flatMap(e=>e.model).reduce((sum,m)=>sum+tokens(m),0);
+        emit({kind:'history',partial:false,tokens:total+legacy});
         partial='';shown=null;activity='';
       }
-      const rows=messages.slice(-150).flatMap(m=>message(m,replay));
+      const rows=messages.flatMap(m=>message(m,replay));
       let budget=6*maxImageChars;
       for(const row of rows.slice().reverse()) if(row.images) {
         for(const image of row.images) budget-=image.data.length;
@@ -197,9 +217,16 @@ async function openDurable(dir,{cwd,session},emit,launch,seed) {
     }
     graph=await harness.watchTaskGraph(ctx);
     graph.start(async call=>{if(call.kind==='value') publishApproval();});
-    watch.start(async call=>{if(call.kind==='value') update(call.value);});
+    // Serialize watch updates and replay: paged reads must finish before the
+    // next snapshot advances the cursor or emits newer messages.
+    function enqueue(next,replay=false) {
+      const job=updates.then(()=>update(next || view,replay));
+      updates=job.catch(err=>{if(!closing) emit({kind:'closed',error:err.message});});
+      return job;
+    }
+    watch.start(async call=>{if(call.kind==='value') await enqueue(call.value);});
     // Schedule surviving runs only once the bridge can route their events.
-    function replay() {update(view,true);if(busy) harness.resume();}
+    async function replay() {await enqueue(null,true);if(busy) harness.resume();}
     async function startTask(content) {
       return root.submit({type:'input',content,requestId:'sonic.initial',whenBusy:'reject'},ctx);
     }

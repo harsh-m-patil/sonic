@@ -89,7 +89,7 @@
 <section id="projects" hidden>
  <main class="scroll"><div class="page">
   <header>
-   <button id="disconnect" aria-label="Sonic · Termux connection and appearance"><svg><use href="#mark"/></svg></button>
+   <button id="disconnect" aria-label="Sonic · Appearance, notifications and Termux connection"><svg><use href="#mark"/></svg></button>
    <span class="spacer"></span>
    <button id="inboxSearch" aria-label="Search agents and folders"><svg><use href="#search"/></svg></button>
    <button id="browse" aria-label="Open folder to start a new thread"><svg><use href="#addFolder"/></svg></button>
@@ -152,7 +152,12 @@
 </section>
 <div id="veil" aria-hidden="true" inert><div id="shade"></div>
 <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
- <header id="grip"><button id="close" class="icon-btn sheet-close" aria-label="Close"><svg><use href="#cross"/></svg></button><h2 id="sheetTitle"></h2><span class="spacer"></span><button id="sheetExtra" class="icon-btn" hidden aria-label="Sheet options"><svg><use href="#shield"/></svg></button></header>
+ <header id="grip">
+  <button id="close" class="icon-btn sheet-close" aria-label="Close"><svg><use href="#cross"/></svg></button>
+  <h2 id="sheetTitle"></h2>
+  <button id="workspaceSettings" class="icon-btn" hidden aria-label="Sonic · Appearance, notifications and Termux connection"><svg class="logo"><use href="#mark"/></svg></button>
+  <button id="sheetExtra" class="icon-btn" hidden aria-label="Sheet options"><svg><use href="#shield"/></svg></button>
+ </header>
  <div id="threadActions" hidden>
   <button class="row" id="new"><svg><use href="#edit"/></svg>New thread</button>
   <button class="row" id="newSubagent"><svg><use href="#branch"/></svg>New subagent</button>

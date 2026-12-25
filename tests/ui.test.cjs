@@ -19,7 +19,8 @@ function app(threads = [], configured = false, storage, browser = {}) {
   $('problem').scrollIntoView = () => {};
   const Device = {
     send: line => sent.push(JSON.parse(line)), copy: text => copied.push(text),
-    notifications:()=>sent.push({type:'notifications'}),diff:(...args)=>sent.push({type:'nativeDiff',args}),
+    notifications:()=>sent.push({type:'notifications'}),settings:()=>sent.push({type:'settings'}),
+    diff:(...args)=>sent.push({type:'nativeDiff',args}),
     html:(...args)=>sent.push({type:'nativeHTML',args}),
     diagram:(...args)=>sent.push({type:'nativeDiagram',args}),
     pickImage:epoch=>sent.push({type:'pickImage',epoch}),paste:epoch=>sent.push({type:'paste',epoch}),
@@ -78,9 +79,35 @@ test('appearance follows the system unless overridden and persists across screen
   const b=app([],false,a.local,{matchMedia:()=>media});
   assert.equal(b.document.documentElement.dataset.theme,'light');
   b.start();b.$('menu').click();
+  assert(!b.$('workspaceSettings').hidden);b.$('workspaceSettings').click();
+  assert.equal(b.$('veil').dataset.view,'connection');assert(b.$('workspaceSettings').hidden);
   assert.equal(b.$('content').querySelector('.appearance .selected').textContent,'Light');
   b.$('content').querySelector('.appearance button').click();
   assert.equal(b.document.documentElement.dataset.theme,'dark');
+  b.$('content').querySelector('.row').click();assert.equal(b.sent.at(-1).type,'settings');
+});
+
+test('workspace drawer links to the current folder, folder picker and Inbox and keeps search live',()=>{
+  const threads=Array.from({length:7},(_,i)=>({session:String(i),cwd:home+'/repo'+i,title:'Task '+i,time:Date.now()}));
+  const {$,emit,sent}=app(threads);
+  emit('connected',{home,live:threads[0],runs:{5:false}});emit('ready');
+  const nav=()=>$('content').querySelectorAll('.workspace-nav button');
+  $('menu').click();
+  assert.equal($('content').querySelector('[aria-current=true] small span').textContent,'~/repo0');
+  const search=$('content').querySelector('input');
+  let aligned;
+  $('content').querySelector('.threads').scrollIntoView=({block})=>{aligned=block;};
+  search.onfocus();assert.equal(aligned,'start');
+  search.value='repo5';search.oninput();
+  assert.equal($('content').querySelectorAll('.threads .row').length,1);
+  emit('approval',{session:'5',body:'echo private'});
+  assert.equal($('content').querySelector('.thread-state').textContent,'Review');
+  assert.equal(search.value,'repo5');
+  nav()[1].click();assert.equal($('veil').dataset.view,'workspace');
+  assert.equal($('content').querySelectorAll('.threads .row').length,1);
+  assert.match($('content').textContent,/Task 0/);
+  $('close').click();$('menu').click();nav()[2].click();assert.equal(sent.at(-1).type,'browse');
+  $('close').click();$('menu').click();nav()[0].click();assert(!$('projects').hidden);
 });
 
 test('inbox cards track live approvals, completed replies and failures without switching threads',()=>{

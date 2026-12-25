@@ -11,7 +11,7 @@ const repo = 'https://github.com/harsh-m-patil/sonic'
 const docs = `${repo}#readme`
 
 function Brand() {
-  return <a className="brand" href="#top">Sonic</a>
+  return <a className="brand" href="#top"><img src="./sonic.svg?v=4" alt="" />Sonic</a>
 }
 
 function Header() {
@@ -55,7 +55,7 @@ function Preview() {
       <div className="appbar"><Menu /><strong>portfolio</strong><ChevronDown /><span /><GitBranch /><Layers /></div>
       <div className="chat">
         <div className="request">Add a dark mode toggle to the navbar and test it.</div>
-        <strong><img src="./sonic.svg?v=3" alt="" />Pi</strong>
+        <strong><img src="./sonic.svg?v=4" alt="" />Pi</strong>
         I’ll add a theme toggle and save your preference across visits.
         <div className="activity">
           <div><FileCode2 />Read <code>Navbar.tsx</code><Check /></div>

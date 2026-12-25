@@ -230,7 +230,7 @@ async function main() {
     selected=thread;thread.holds--;
     if(previous && previous!==thread) retire(previous);
     thread.epoch=epoch;
-    thread.replay();
+    await thread.replay();
   }
   async function launch(info,task,settings,context) {
     const {session,cwd}=info;

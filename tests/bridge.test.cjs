@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const net = require('node:net');
-const {randomUUID,randomBytes} = require('node:crypto');
+const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -106,6 +106,32 @@ test('local provider: image prompts and steering, approval, reattachment and his
   send({type:'decision',epoch:2,request:denied.id,value:'Deny'});
   assert((await until('result')).failed);await until('idle');
   assert(!fs.existsSync(path.join(home,'result.txt')));
+});
+
+test('reopening a long stored chat restores every message across history pages', {timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  const requests=await mockProvider(t,home,()=>({content:'Unexpected request'}));
+  const session=randomUUID(),timestamp=new Date().toISOString();
+  const dir=path.join(home,'.pi','pocket',createHash('sha256').update(home).digest('hex'));
+  fs.mkdirSync(dir,{recursive:true});
+  const records=[{type:'session',version:3,id:session,timestamp,cwd:home}];
+  let parentId=null;
+  for(let i=0;i<420;i++) {
+    const id=randomUUID();
+    records.push({type:'message',id,parentId,timestamp,message:{role:'user',content:'Stored message '+i,timestamp:Date.now()}});
+    parentId=id;
+  }
+  fs.writeFileSync(path.join(dir,'history_'+session+'.jsonl'),records.map(r=>JSON.stringify(r)).join('\n')+'\n');
+  for(const epoch of [1,2]) {
+    send({type:'open',session,cwd:home,epoch});await until('state');
+    assert.equal((await next('history')).partial,false);
+    for(let i=0;i<420;i++) {
+      const row=await next('user');
+      assert.equal(row.body,'Stored message '+i);assert.equal(row.epoch,epoch);assert(row.history);
+    }
+    assert.equal((await next('ready')).busy,false);
+  }
+  assert.equal(requests.length,0,'history must never resubmit old prompts');
 });
 
 test('parallel threads keep approvals, steering, abort and background completion isolated', {timeout:30000},async t=>{
