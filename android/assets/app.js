@@ -1,5 +1,5 @@
 'use strict';
-const $ = id => document.getElementById(id);
+function $(id) { return document.getElementById(id); }
 const embedded=globalThis.Device?.embedded?.()===true;
 const runtimeMode=()=>embedded?(Device.runtime?.()||'bundled'):'termux';
 const standalone=()=>embedded && runtimeMode()!=='termux';
@@ -870,9 +870,17 @@ window.receive=e=>{
       sync();scroll();break;
   }
 };
-setupInbox();
 $('setup').hidden=false;
-if(standalone()) $('connect').click();
-else if(localStorage.getItem('configured')) {
-  $('setup').classList.add('reconnecting');$('connect').click();
+try { setupInbox(); }
+catch(err) {
+  $('problem').textContent=err?.message || String(err);
+  $('problem').hidden=false;
 }
+function startBridge() {
+  if(standalone()) $('connect').click();
+  else if(localStorage.getItem('configured')) {
+    $('setup').classList.add('reconnecting');$('connect').click();
+  }
+}
+if(typeof requestAnimationFrame==='function') requestAnimationFrame(()=>startBridge());
+else setTimeout(startBridge,0);

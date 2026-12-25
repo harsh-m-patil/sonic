@@ -1,7 +1,7 @@
 'use strict';
-const embedded=globalThis.Device?.embedded?.()===true;
-const standalone=()=>embedded && (Device.runtime?.()||'bundled')!=='termux';
-const termuxRuntime=()=>!standalone();
+const inboxRuntime=()=>Device.runtime?.()||'bundled';
+const inboxStandalone=()=>Device.embedded?.()===true && inboxRuntime()!=='termux';
+const inboxTermuxRuntime=()=>Device.embedded?.()===true && inboxRuntime()==='termux';
 // Projects are local shortcuts. Workspaces come from thread history; pinning a
 // folder never moves files or changes the workspace a thread runs in.
 const pinned=new Set(JSON.parse(localStorage.getItem('projects') || '[]'));
@@ -230,9 +230,9 @@ function startQuick(cwd) {
 function chooseWorkspace() {
   $('quickDraft').blur();
   const paths=workspacePaths();
-  if(termuxRuntime() && !paths.length) return browse('~','quick');
+  if(inboxTermuxRuntime() && !paths.length) return browse('~','quick');
   modal('chooseWorkspace','New thread in…');
-  if(standalone()) panel.append(row('plus','New Project','',()=>newProject(true)));
+  if(inboxStandalone()) panel.append(row('plus','New Project','',()=>newProject(true)));
   panel.append(row('addFolder','Open another folder','',()=>browse('~','quick')));
   if(paths.length) filterList(panel,paths.map(cwd=>({text:pathLabel(cwd).toLowerCase(),value:cwd})),
     'Search folders',cwd=>folderRow(cwd,startQuick));
@@ -256,7 +256,7 @@ function setupInbox() {
   for(const [id,filter] of Object.entries(inboxFilters)) $(id).onclick=()=>showAgents(filter);
   $('inboxSearch').onclick=()=>showAgents(inboxFilters.allAgents,true);
   $('addProject').onclick=()=>browse('~','project');
-  $('newProject').onclick=standalone()?()=>newProject():$('addProject').onclick;
+  $('newProject').onclick=inboxStandalone()?()=>newProject():$('addProject').onclick;
   const quick=$('quickDraft');
   quick.value=localStorage.getItem('inboxDraft') || '';
   quick.oninput=updateQuickDraft;updateQuickDraft();

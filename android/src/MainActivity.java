@@ -59,7 +59,17 @@ public final class MainActivity extends Activity {
         flags.setAllowFileAccess(false);
         flags.setAllowContentAccess(false);
         flags.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage msg) {
+                android.util.Log.println(msg.messageLevel()==ConsoleMessage.MessageLevel.ERROR?
+                    android.util.Log.ERROR:android.util.Log.WARN,"Sonic",msg.message()+" @"+msg.sourceId()+":"+msg.lineNumber());
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error) {
+                if(request.isForMainFrame()) problem("Could not load the Sonic interface.");
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
