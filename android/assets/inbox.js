@@ -193,7 +193,7 @@ function showLineage() {
   const list=el('div');panel.append(list);historyRows(list,familyTree,{tree:true});
 }
 function newSubagent() {
-  if(needsKey()) return manageProvider();
+  if(needsProvider()) return manageProvider();
   modal('subagent','New subagent');
   const task=el('textarea');task.id='subtask';task.maxLength=16000;
   task.placeholder='What should the subagent do?';task.setAttribute('aria-label','Subagent task');

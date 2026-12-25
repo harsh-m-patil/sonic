@@ -98,6 +98,7 @@ test('standalone setup starts automatically, allows retry and guides key setup w
   assert(!$('settings').hidden);$('settings').click();assert.equal(native.dialogs,1);
   $('connect').click();assert($('problem').hidden);assert.equal(sent.length,2);
   connect();assert(!$('projects').hidden && !$('providerIntro').hidden);
+  assert.match($('addProvider').textContent,/Sign in.*API key/);
   $('addProvider').click();assert.equal(native.dialogs,2);
   $('disconnect').click();assert.equal($('sheetTitle').textContent,'Settings');
   assert.match($('content').textContent,/Shell commands.*file edits.*private.*uninstall/);
@@ -189,7 +190,7 @@ test('first quick draft can create a project, waits for a key and survives nativ
   connect();assert.equal(sent.at(-1).session,thread.session);emit('ready');
   assert.equal($('attachments').querySelector('img').src,'data:image/jpeg;base64,YQ==');
   assert($('chatProvider').hidden && !$('send').disabled);assert.equal($('draft').value,'Build a calculator');
-  $('menu').click();$('workspaceSettings').click();assert.match($('content').textContent,/openai.*remove API key/);
+  $('menu').click();$('workspaceSettings').click();assert.match($('content').textContent,/openai.*sign out/);
   $('content').querySelector('.row').click();assert.equal(native.dialogs,2);
   native.provider='';emit('offline');connect();emit('ready');
   assert.equal(sent.at(-1).session,thread.session);assert($('send').disabled && !$('chatProvider').hidden);

@@ -1,5 +1,5 @@
 'use strict';
-// Executed as node -e <bridge.cjs + durable.cjs>. Secrets arrive on stdin.
+// Executed as node -e <bridge.cjs + durable.cjs + providers.cjs>. Secrets arrive on stdin.
 const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -211,22 +211,13 @@ function message(m,history=false) {
 }
 const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
 const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level']);
-function decodeLogin(encoded) {
-  try {
-    const data=JSON.parse(Buffer.from(encoded,'base64').toString('utf8'));
-    if(data && typeof data==='object' && !Array.isArray(data) && !Object.keys(data).length) return {};
-    const {provider,key}=data;
-    if(typeof provider==='string' && /^[a-z0-9-]+$/.test(provider) && typeof key==='string' && key.trim() && !/[\r\n\0]/.test(key))
-      return {provider,key};
-  } catch {} // JSON parse errors may include the secret.
-  throw Error('Invalid Sonic login.');
-}
 async function main() {
   const timeout=setTimeout(()=>process.exit(1),15000);
-  const {value:pair}=await lines(process.stdin).next();
+  const control=lines(process.stdin);
+  const {value:pair}=await control.next();
   const [hello,reply,encoded]=pair.trim().split(' ');
   if(![hello,reply].every(x=>/^[0-9a-f]{64}$/.test(x))) throw Error('Bad handshake');
-  const login=embedded ? decodeLogin(encoded) : undefined;
+  const login=embedded ? providerAccounts(encoded,control) : undefined;
   if(embedded) {
     fs.mkdirSync(projects,{recursive:true,mode:0o700});
     folder('~'); // Reject a substituted Projects symlink before advertising it.
@@ -235,7 +226,7 @@ async function main() {
   socket.setNoDelay(true);
   const input=lines(socket);
   socket.write(hello+'\n');
-  if((await input.next()).value!==reply) {clearTimeout(timeout);socket.destroy();return;}
+  if((await input.next()).value!==reply) {clearTimeout(timeout);login?.close();socket.destroy();return;}
   clearTimeout(timeout);
   // Only the selected view accepts commands. Other running sessions retain
   // their own harness and approval gate, but don't stream transcripts to Android.
@@ -326,6 +317,6 @@ async function main() {
         } else throw Error('Unknown request');
       } catch(err) {fail(err);}
     }
-  } finally {disconnected=true;socket.destroy();await Promise.all([...threads.values()].map(release));}
+  } finally {disconnected=true;socket.destroy();login?.close();await Promise.all([...threads.values()].map(release));}
 }
 main().catch(err=>{console.error(err.message);process.exitCode=1});

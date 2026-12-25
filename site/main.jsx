@@ -94,7 +94,7 @@ function Setup() {
         <p>Open <b>sonic-alpha.apk</b> on an ARM64 Android phone. Sonic prepares its tools automatically. See the <a href={`${repo}#build-in-termux`}>local build instructions</a> for this preview.</p>
       </li>
       <li><h3>Connect a provider</h3>
-        <p>Tap <b>Add API key</b> and choose your AI provider. Your key is encrypted on this device. Provider usage may cost extra.</p>
+        <p>Tap <b>Sign in or add API key</b>. Use your provider’s account sign-in where supported, or enter a key. Credentials are encrypted on your device. Provider usage may cost extra.</p>
       </li>
       <li><h3>Start a project</h3>
         <p>Choose <b>New Project</b> to start from scratch, import a ZIP or clone a public GitHub repo. Describe what you want to build.</p>

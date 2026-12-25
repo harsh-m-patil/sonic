@@ -32,6 +32,15 @@ public final class Pocket extends Application {
     private final HashMap<String,String> results=new HashMap<>();
     private final HashMap<String,JSONObject> newThreads=new HashMap<>();
     boolean running() {return !runs.isEmpty();}
+    private boolean signingIn;
+    boolean signingIn() {return signingIn;}
+    // Keep Pi's callback listener or device poller alive while a browser is foregrounded.
+    void signingIn(boolean active) {
+        if(signingIn==active) return;
+        signingIn=active;
+        if(active) startTaskService();
+        else if(!running()) stopService(new Intent(this,TaskService.class));
+    }
     boolean embedded() {return "dev.pipocket.alpha".equals(getPackageName());}
 
     @Override public void onCreate() {
@@ -59,13 +68,15 @@ public final class Pocket extends Application {
     private void begin(String session) {
         boolean first=!running();
         runs.putIfAbsent(session,false);
-        if(!first) return;
+        if(first) startTaskService();
+    }
+    private void startTaskService() {
         try {startForegroundService(new Intent(this,TaskService.class));}
         catch(RuntimeException ignored) { /* Android can restrict service starts during backgrounding. */ }
     }
     private void end(String session,boolean error,boolean stopped) {
         if(runs.remove(session)==null) return;
-        if(!running()) stopService(new Intent(this,TaskService.class));
+        if(!running() && !signingIn) stopService(new Intent(this,TaskService.class));
         if(!runs.containsValue(true)) notifications.cancel(3);
         if(!stopped) {
             if(ui==null) results.put(session,error?"Failed":"Finished");
@@ -102,7 +113,10 @@ public final class Pocket extends Application {
             runs.clear();stopService(new Intent(this,TaskService.class));notifications.cancel(3);
             if(!reason.isEmpty()) alert(2,"Connection lost",reason);
         }
-        if(ui!=null) ui.emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");
+        if(ui!=null) {
+            ui.providers.close();
+            ui.emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");
+        }
     }
     private void receive(String line) {
         try {
@@ -128,6 +142,20 @@ public final class Pocket extends Application {
         } catch(JSONException e){offline("Invalid bridge response.");return;}
         if(ui!=null) ui.emit(line);
         else if(!running()) offline("");
+    }
+    // Login responses are never routed through the WebView or task socket.
+    boolean providerRequest(JSONObject request) {
+        Link link=current;
+        if(!embedded() || link==null || connected==null || link.child==null) return false;
+        writes.execute(()->{
+            if(link!=current) return;
+            try {
+                if("login".equals(request.optString("action")) && "openai".equals(request.optString("provider")))
+                    request.put("deviceId",ProviderKeys.deviceId(this));
+                link.control(request);
+            } catch(IOException | JSONException e) {link.fail("Provider connection lost. Please reconnect.");}
+        });
+        return true;
     }
     void send(String line) {
         Link link=current;
@@ -194,11 +222,11 @@ public final class Pocket extends Application {
             String login=ProviderKeys.payload(Pocket.this);
             File sink=new File("/dev/null");
             child=EmbeddedRuntime.process(runtime,new File(getFilesDir(),"home"),new File(getCacheDir(),"tmp"),script,port)
-                .redirectOutput(sink).redirectError(sink).start();
+                .redirectError(sink).start();
             if(current!=this) {child.destroyForcibly();return;}
-            try(OutputStream in=child.getOutputStream()) {
-                in.write((proof+" "+login+"\n").getBytes(StandardCharsets.US_ASCII));
-            }
+            OutputStream in=child.getOutputStream();
+            in.write((proof+" "+login+"\n").getBytes(StandardCharsets.US_ASCII));in.flush();
+            new Thread(this::providerEvents,"Provider events").start();
             new Thread(()->{
                 try {
                     int status=child.waitFor();
@@ -206,10 +234,27 @@ public final class Pocket extends Application {
                 } catch(InterruptedException e) {Thread.currentThread().interrupt();}
             },"Sonic runtime").start();
         }
+        synchronized void control(JSONObject message) throws IOException {
+            OutputStream stream=child.getOutputStream();
+            stream.write((message.toString()+"\n").getBytes(StandardCharsets.UTF_8));stream.flush();
+        }
+        void providerEvents() {
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(child.getInputStream(),StandardCharsets.UTF_8))) {
+                String line;
+                while((line=reader.readLine())!=null && current==this) {
+                    if(!line.startsWith("{\"action\":")) continue;
+                    JSONObject event=new JSONObject(line);
+                    if("store".equals(event.getString("action"))) {
+                        boolean ok=ProviderKeys.save(Pocket.this,event.getString("payload"));
+                        control(new JSONObject().put("action","saved").put("id",event.getString("id")).put("ok",ok));
+                    } else main.post(()->{if(current==this && ui!=null) ui.providers.receive(event);});
+                }
+            } catch(IOException | JSONException e) {fail("Provider connection lost. Please reconnect.");}
+        }
         String program() throws IOException {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] bytes=new byte[4096];
-            for(String asset:new String[]{"bridge.cjs","durable.cjs"}) {
+            for(String asset:new String[]{"bridge.cjs","durable.cjs","providers.cjs"}) {
                 try(InputStream in=getAssets().open(asset)) {
                     int size;
                     while((size=in.read(bytes))!=-1) out.write(bytes,0,size);

@@ -21,6 +21,7 @@ public final class MainActivity extends Activity {
     private FrameLayout host;
     private SharedPreferences preferences;
     private Pocket pocket;
+    ProviderLogin providers;
     private final ImageInput images=new ImageInput(this);
     private final ProjectPicker archives=new ProjectPicker(this);
     private static final int DICTATE=10;
@@ -31,6 +32,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         pocket=(Pocket)getApplication();
+        providers=new ProviderLogin(this,pocket);
         preferences=getPreferences(MODE_PRIVATE);
         host=new FrameLayout(this);
         web=new WebView(this);
@@ -170,10 +172,7 @@ public final class MainActivity extends Activity {
             if(!embedded()) return;
             runOnUiThread(()->{
                 if(web==null || pocket.running()) return;
-                ProviderKeys.manage(MainActivity.this,()->{
-                    if(web==null || pocket.running()) return;
-                    pocket.offline("");startLink();
-                });
+                providers.open();
             });
         }
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
@@ -214,6 +213,6 @@ public final class MainActivity extends Activity {
         web.evaluateJavascript("window.goBack && window.goBack()",result->{if(!"true".equals(result)) moveTaskToBack(true);});
     }
     @Override protected void onDestroy() {
-        pocket.detach(this);web.destroy();web=null;super.onDestroy();
+        providers.close();pocket.detach(this);web.destroy();web=null;super.onDestroy();
     }
 }

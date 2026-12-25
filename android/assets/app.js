@@ -4,7 +4,7 @@ const embedded=globalThis.Device?.embedded?.()===true;
 const accessNote='Shell commands and file edits have the same access as Sonic. Only work with code you trust.';
 const storageNote='Projects are private to Sonic and removed when you uninstall the app.';
 let provider='';
-const needsKey=()=>embedded && !provider;
+const needsProvider=()=>embedded && !provider;
 const el = (tag,cls='',text='') => {
   const node = document.createElement(tag);
   if (cls) node.className=cls;
@@ -211,7 +211,7 @@ function connecting() {
 $('connect').onclick=()=>{connecting();Device.connect();};
 function manageProvider() {
   if(!embedded) return;
-  if(busy || runs.size) return toast('Wait for all tasks to finish before changing your API key.');
+  if(busy || runs.size) return toast('Wait for all tasks to finish before changing providers.');
   if(creating) return toast('Wait for project creation to finish first.');
   persistDraft();Device.manageProvider();
 }
@@ -219,8 +219,8 @@ if(embedded) {
   document.title=$('setup').querySelector('header b').textContent='sonic-alpha';
   $('setup').classList.add('standalone');
   for(const id of ['steps','install']) $(id).remove();
-  $('settings').textContent='Manage API key';$('settings').onclick=manageProvider;
-  for(const id of ['disconnect','workspaceSettings']) $(id).setAttribute('aria-label','Sonic settings and API key');
+  $('settings').textContent='Manage providers';$('settings').onclick=manageProvider;
+  for(const id of ['disconnect','workspaceSettings']) $(id).setAttribute('aria-label','Sonic settings and providers');
   $('disconnect').classList.add('settings-link');$('disconnect').append(el('span','','Settings'));
   $('addProvider').onclick=$('chatProvider').onclick=manageProvider;
   $('welcomeNote').textContent=accessNote;
@@ -240,7 +240,7 @@ function connectionOptions() {
   const permissions=row('shield','Notification permissions','',()=>Device.settings());
   permissions.append(icon('external'));
   if(embedded) {
-    const key=row('layers',provider || 'Add API key',provider?'Change provider, update or remove API key':'Connect a model provider to send tasks',manageProvider);
+    const key=row('layers',provider || 'Sign in or add API key',provider?'Switch provider, add an account or sign out':'Connect a model provider to send tasks',manageProvider);
     key.append(icon('right'));panel.append(el('div','caption','Model provider'),key);
   }
   panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
@@ -435,7 +435,7 @@ $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
   item.append(icon('insert'));return item;
 }));
 $('model').onclick=()=>{
-  if(needsKey()) return manageProvider();
+  if(needsProvider()) return manageProvider();
   modal('models','Model');
   models=null;levels=null;panel.append(el('p','','Loading models…'));
   rpc('get_available_models');rpc('get_available_thinking_levels');
@@ -459,10 +459,11 @@ function showModels() {
     panel.append(wrap);
   }
   if(!models.length) {
-    if(embedded) panel.append(el('p','','No models available. Check your provider and API key.'),button('Manage API key',manageProvider));
+    if(embedded) panel.append(el('p','','No models available. Try reconnecting your provider.'),button('Manage providers',manageProvider));
     else panel.append(el('p','','Open Pi in Termux and use /login, then reconnect.'));
     return;
   }
+  if(embedded) panel.append(row('layers',provider,'Switch or manage providers',manageProvider));
   const active=selectedModel && models.find(m=>m.id===selectedModel.id && m.provider===selectedModel.provider);
   const rest=models.filter(m=>!active || m.id!==active.id || m.provider!==active.provider);
   if(active) {
@@ -541,7 +542,7 @@ function sync() {
   $('model').replaceChildren(el('span','',modelName),icon('down'));
   $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
   $('chooseModel').disabled=$('model').disabled=!ready || busy;$('changes').disabled=$('artifacts').disabled=!ready;
-  $('newSubagent').disabled=!ready || stopping || needsKey();
+  $('newSubagent').disabled=!ready || stopping || needsProvider();
   $('newSubagent').hidden=current?.depth>=2;
   $('welcome').hidden=!ready || !!log.childElementCount || busy;
   $('activity').hidden=!busy && phase!=='starting';
@@ -564,8 +565,8 @@ function resize() {
   $('attachMenu').disabled=$('dictate').disabled=$('paste').disabled=phase!=='ready' || importing;
   $('attach').disabled=$('paste').disabled || images.length>=imageLimit;
   $('send').hidden=!busy && !canSend;
-  $('send').disabled=phase!=='ready' || stopping || (!busy && (!canSend || needsKey()));
-  $('steer').hidden=!busy || !canSend || stopping || needsKey();
+  $('send').disabled=phase!=='ready' || stopping || (!busy && (!canSend || needsProvider()));
+  $('steer').hidden=!busy || !canSend || stopping || needsProvider();
   $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
 }
 draft.onfocus=()=>{editing=true;resize()};
@@ -646,7 +647,7 @@ function recover(text,photos=[]) {
 }
 function takeDraft() {
   const message=draft.value.trim();
-  if(importing || phase!=='ready' || (!message && !images.length) || needsKey()) return;
+  if(importing || phase!=='ready' || (!message && !images.length) || needsProvider()) return;
   if(images.length>imageLimit) return toast('Remove images to send up to three at once.');
   if(images.length && selectedModel?.vision===false) return toast('Choose a model that supports images.');
   const payload=images.length ? {message,images} : {message};

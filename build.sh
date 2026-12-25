@@ -8,6 +8,7 @@ ANDROID_JAR=${ANDROID_JAR:-$ROOT/build/android.jar}
 APP=$ROOT/android
 OUT=$ROOT/Sonic.apk
 VERSION=0.5.0
+CODE=5
 MANIFEST=$APP/AndroidManifest.xml
 ASSETS=()
 NATIVE=()
@@ -18,7 +19,8 @@ mkdir classes
 case ${1:-termux} in
   standalone)
     OUT=$ROOT/sonic-alpha.apk
-    VERSION=0.5.0-alpha
+    VERSION=0.5.1-alpha
+    CODE=6
     MANIFEST=$APP/standalone/AndroidManifest.xml
     node "$ROOT/tools/runtime/package.cjs"
     cp runtime/packages.txt "$ROOT/build/standalone-packages.txt"
@@ -29,8 +31,8 @@ case ${1:-termux} in
   *) echo 'Usage: bash build.sh [termux|standalone]' >&2; exit 2;;
 esac
 for script in "$APP"/assets/*.js "$APP"/assets/vendor/*.js; do node --check "$script"; done
-node --check "$APP/assets/bridge.cjs"
-"$TOOLS/bin/aapt" package -f -M "$MANIFEST" --custom-package dev.pipocket.app -S "$APP/res" -A "$APP/assets" "${ASSETS[@]}" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 5 --version-name "$VERSION" -J classes -m -F unsigned.apk
+for script in "$APP"/assets/*.cjs; do node --check "$script"; done
+"$TOOLS/bin/aapt" package -f -M "$MANIFEST" --custom-package dev.pipocket.app -S "$APP/res" -A "$APP/assets" "${ASSETS[@]}" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code "$CODE" --version-name "$VERSION" -J classes -m -F unsigned.apk
 javac --release 17 -cp "$ANDROID_JAR" -d classes classes/dev/pipocket/app/R.java "$APP"/src/*.java
 D8_JAR="${TOOLS}/share/java/d8.jar"
 if [ ! -f "$D8_JAR" ] && [ -f "${PREFIX:-}/share/java/d8.jar" ]; then

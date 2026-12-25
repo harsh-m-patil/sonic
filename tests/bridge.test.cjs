@@ -5,7 +5,7 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['bridge.cjs','durable.cjs'].map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n');
+const source = ['bridge.cjs','durable.cjs','providers.cjs'].map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n');
 
 async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}) {
   const home = existingHome || fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));
@@ -17,11 +17,23 @@ async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}
       PATH:process.env.PATH, PREFIX:process.env.PREFIX, TMPDIR:process.env.TMPDIR, HOME:home, PI_OFFLINE:'1',
       SONIC_RUNTIME:process.env.SONIC_RUNTIME || path.join(__dirname,'../build/durable'),
       ...(login ? {SONIC_EMBEDDED:'1'} : {}),...env},
-    stdio:['pipe','inherit','inherit']});
+    stdio:['pipe',login?'pipe':'inherit','inherit']});
   const exited = new Promise(r=>child.on('exit',r));
   const keys = [0,1].map(()=>randomBytes(32).toString('hex'));
   if(login) keys.push(Buffer.from(JSON.stringify(login)).toString('base64'));
-  child.stdin.end(keys.join(' ')+'\n');
+  const native=login && require('node:readline').createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  const control=message=>child.stdin.write(JSON.stringify(message)+'\n');
+  async function event(action) {
+    const line=await native.next();assert(!line.done,'Native provider pipe closed');
+    const message=JSON.parse(line.value);assert.equal(message.action,action);return message;
+  }
+  async function store(ok=true) {
+    const {id,payload}=await event('store');
+    control({action:'saved',id,ok});
+    return JSON.parse(Buffer.from(payload,'base64').toString());
+  }
+  child.stdin.write(keys.join(' ')+'\n');
+  if(!login) child.stdin.end();
   const socket = await connected;
   server.close();
   t.after(async()=>{socket.destroy(); await exited; if(!existingHome) fs.rmSync(home,{recursive:true,force:true})});
@@ -50,7 +62,7 @@ async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}
     }
     assert.fail('Missing '+kind);
   }
-  return {home,next,until,kill:async()=>{child.kill('SIGKILL');await exited;},send:req=>socket.write(JSON.stringify({epoch:1,...req})+'\n')};
+  return {home,next,until,control,event,store,kill:async()=>{child.kill('SIGKILL');await exited;},send:req=>socket.write(JSON.stringify({epoch:1,...req})+'\n')};
 }
 
 async function mockProvider(t,home,reply) {
@@ -399,4 +411,93 @@ test('embedded: in-memory login, provider change on reopen and real Pi file/shel
     const target=path.join(home,file);
     if(fs.statSync(target).isFile()) assert(!fs.readFileSync(target).includes(key),'Key persisted in '+file);
   }
+});
+
+test('embedded: Pi catalog, native-only API login, cancel, persistence, switching and logout', {timeout:35000},async t=>{
+  const key=randomUUID();
+  const {next,send,control,event,store,home}=await connect(t,true,null,{login:{provider:'openai',key}});
+  await next('connected');
+  send({type:'login',provider:'openai'});assert.equal((await next('error')).command,'login');
+  control({action:'catalog',flow:'catalog'});
+  const catalog=await event('catalog');
+  assert.equal(catalog.active,'openai');assert(!JSON.stringify(catalog).includes(key));
+  for(const id of ['openai','openai-codex','github-copilot','anthropic','kimi-coding','meta','xai','radius','openrouter'])
+    assert(catalog.providers.find(p=>p.id===id)?.oauth,id);
+  assert(!catalog.providers.some(p=>p.id==='google-ai-ultra'));
+  assert(catalog.providers.filter(p=>p.apiKey).length>20);
+  const login={action:'login',method:'api_key',provider:'deepseek'};
+  control({...login,flow:'a'});const a=await event('prompt');assert.equal(a.prompt.type,'secret');
+  control({action:'cancel',flow:'a'});
+  control({...login,flow:'b'});const b=await event('prompt');
+  control({action:'answer',flow:'b',id:a.id,value:'stale'});
+  control({action:'answer',flow:'b',id:b.id,value:'not-stored'});
+  await store(false);await event('error');
+  control({...login,flow:'c'});const c=await event('prompt');
+  control({action:'answer',flow:'c',id:c.id,value:'new-key'});
+  const valid=await store();await event('done');
+  assert.equal(valid.provider,'deepseek');assert.equal(valid.credentials.openai.key,key);
+  assert.deepEqual(valid.credentials.deepseek,{type:'api_key',key:'new-key'});
+  control({action:'use',provider:'openai',flow:'d'});assert.equal((await store()).provider,'openai');await event('done');
+  control({action:'logout',provider:'openai',flow:'e'});const removed=await store();await event('done');
+  assert.equal(removed.provider,'deepseek');assert(!removed.credentials.openai);
+  control({action:'logout',provider:'deepseek',flow:'f'});assert.deepEqual(await store(),{});await event('done');
+  send({type:'browse',path:'~'});await next('folders'); // no credentials or prompts on the task socket
+  assert(!fs.existsSync(path.join(home,'.pi','agent','auth.json')));
+});
+
+// Use Pi's real callback server and OAuth adapters. Only token/provider HTTP
+// traffic is simulated. No account, API credits or external service is needed.
+function mockOAuth() {
+  globalThis.fetch=async(url,{body})=>{
+    if(String(url).endsWith('deviceauth/usercode')) return Response.json({device_auth_id:'private',user_code:'TEST-CODE',interval:1});
+    if(String(url).endsWith('deviceauth/token')) return Response.json({authorization_code:'test',code_verifier:'test'});
+    if(String(url)==='https://auth.openai.com/oauth/token') {
+      const claims={'https://api.openai.com/auth':{chatgpt_account_id:'test-account'}};
+      return Response.json({access_token:'test.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.test',refresh_token:'fake-refresh',expires_in:3600});
+    }
+    if(String(url)!=='https://auth.openai.com/api/accounts/oauth/token') return Response.json({error:{message:'offline'}},{status:401});
+    const refresh=body.get('grant_type')==='refresh_token';
+    if(body.get('client_id')!=='sonic-test' || (refresh?body.get('refresh_token')!=='first-refresh':body.get('code')!=='test-code'))
+      throw Error('Unexpected token exchange');
+    return Response.json({access_token:refresh?'next-access':'first-access',refresh_token:refresh?'next-refresh':'first-refresh',
+      expires_in:3600,id_token:'placeholder',scope:'chatgpt.tokens.use.direct'});
+  };
+}
+
+test('embedded: Pi Codex device login offers methods and stores only after the provider approves', {timeout:25000},async t=>{
+  const {control,event,store,next}=await connect(t,true,null,{login:{},prelude:`(${mockOAuth})();`});
+  await next('connected');
+  control({action:'login',provider:'openai-codex',method:'oauth',flow:'device'});
+  const methods=await event('prompt');assert.equal(methods.prompt.type,'select');
+  assert(methods.prompt.options.some(o=>o.id==='browser'));
+  control({action:'answer',flow:'device',id:methods.id,value:'device_code'});
+  const {event:device}=await event('notify');assert.equal(device.type,'device_code');assert.equal(device.userCode,'TEST-CODE');
+  assert(!JSON.stringify(device).includes('private'));
+  const saved=await store();assert.equal(saved.provider,'openai-codex');
+  assert.equal(saved.credentials['openai-codex'].accountId,'test-account');await event('done');
+});
+
+test('embedded: ChatGPT browser callback, login restore and Pi token rotation', {timeout:35000},async t=>{
+  const prelude=`(${mockOAuth})();`,deviceId=randomUUID();
+  const first=await connect(t,true,null,{login:{},prelude});await first.next('connected');
+  first.control({action:'login',provider:'openai',method:'oauth',deviceId,flow:'browser'});
+  const {event:browser}=await first.event('notify');assert.equal(browser.type,'auth_url');
+  const auth=new URL(browser.url);assert.equal(auth.hostname,'auth.openai.com');
+  assert.equal(auth.searchParams.get('ext_agent_host_id'),'urn:uuid:'+deviceId);
+  assert.equal((await first.event('prompt')).prompt.type,'manual_code');
+  const callback=new URL(auth.searchParams.get('redirect_uri'));assert.equal(callback.hostname,'127.0.0.1');
+  callback.searchParams.set('code','test-code');callback.searchParams.set('client_id','sonic-test');
+  callback.searchParams.set('state','wrong');assert.equal((await fetch(callback)).status,400);
+  callback.searchParams.set('state',auth.searchParams.get('state'));assert.equal((await fetch(callback)).status,200);
+  assert.equal((await first.event('notify')).event.type,'progress');
+  const login=await first.store();await first.event('done');await first.kill();
+  assert.equal(login.credentials.openai.refresh,'first-refresh');login.credentials.openai.expires=1;
+  const second=await connect(t,true,first.home,{login,prelude});
+  const {home:cwd}=await second.next('connected');
+  second.send({type:'open',cwd,session:randomUUID()});
+  assert.equal((await second.next('state')).model.provider,'openai');await second.until('ready');
+  second.send({type:'prompt',message:'Test refresh'});
+  const refreshed=await second.store();assert.equal(refreshed.credentials.openai.refresh,'next-refresh');
+  assert.equal(refreshed.credentials.openai.access,'next-access');
+  await second.kill();
 });
