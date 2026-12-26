@@ -15,7 +15,7 @@ trap 'rm -rf -- "$STAGE"' EXIT
 cd "$STAGE"
 mkdir classes
 # Pinned JS for the embedded runtime (Pi + Cursor SDK). Keep in sync with package-lock.json.
-npm ci --prefix "$ROOT/tools/runtime" --ignore-scripts
+bash "$ROOT/tools/runtime/npm-ci.sh"
 node "$ROOT/tools/runtime/package.cjs"
 cp runtime/packages.txt "$ROOT/build/bundled-packages.txt"
 for script in "$APP"/assets/*.js "$APP"/assets/vendor/*.js; do node --check "$script"; done

@@ -117,8 +117,8 @@ async function npmInstallPrefix(prefix, packages, ignoreScripts = true) {
   const run = require('node:util').promisify(execFile);
   const args = ['install', '--prefix', prefix];
   if (ignoreScripts) args.push('--ignore-scripts');
-  // Node on Android reports os=android; platform CLI packages only publish linux/cpu tuples.
-  if (process.platform === 'android') args.push('--os=linux', '--cpu=arm64', '--force');
+  // Termux Node is os=android; OpenCode CLI packages are published for os=linux only.
+  if (process.platform === 'android') args.push('--os=linux', `--cpu=${process.arch}`);
   args.push('--save-exact', ...packages);
   await run(process.execPath, [npmCli, ...args], {env: process.env, cwd: prefix, maxBuffer: 64 * 1024 * 1024});
 }

@@ -29,7 +29,7 @@ help:
 all: build smoke test
 
 runtime:
-	npm ci --prefix $(ROOT)/tools/runtime --ignore-scripts
+	bash $(ROOT)/tools/runtime/npm-ci.sh
 
 build: runtime
 	bash $(ROOT)/build.sh
