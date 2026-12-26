@@ -37,7 +37,7 @@ const ideas=[['plus','Implement a feature','Implement the following feature: '],
 let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map(); // Session -> status, independent of the displayed transcript.
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, models, levels;
-let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null;
+let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOpenedCursorUrl='';
 const HARNESSES={pi:'Pi Durable',cursor:'Cursor SDK'};
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
@@ -307,31 +307,43 @@ function cursorAgentRow() {
     'Off — new threads use Pi Durable.';
   return row('layers','Cursor agent',hint,()=>setCursorAgent(!on),on);
 }
+function openCursorSignIn(url) {
+  if(!url) return;
+  if(Device.openUrl) Device.openUrl(url);
+  else {Device.copy(url);toast('Paste the link in a browser to finish Cursor sign-in.');}
+}
 function cursorAuthNote() {
   const fallback=cursorAgentOn()?
     (cursorAuthSnapshot?.sdkReady===false?'Turning on Cursor installs the SDK automatically.':'Sign in to use Cursor on new threads.'):
     'Turn on Cursor above to sign in.';
   return el('p','',cursorAuthSnapshot?.message || (cursorAuthUrl?
-    'Open the sign-in link in a browser to finish.':fallback));
+    'Finish signing in in your browser, then return to Sonic.':fallback));
 }
 function cursorAuthActions() {
   const start=button('Sign in to Cursor',()=>rpc('cursor_auth_start'),'primary');
   start.hidden=!cursorAuthSnapshot?.canSignIn;
   const cancel=button('Cancel sign-in',()=>rpc('cursor_auth_cancel',{flowId:cursorAuthFlowId}),'secondary');
   cancel.hidden=!cursorAuthSnapshot?.canCopyLink;
-  const copyLink=button('Open sign-in link',()=>{
-    if(cursorAuthUrl) {Device.copy(cursorAuthUrl);toast('Paste the link in a browser to finish Cursor sign-in.');}
-  },'secondary');
-  copyLink.hidden=!cursorAuthSnapshot?.canCopyLink;
+  const openLink=button('Open browser again',()=>openCursorSignIn(cursorAuthUrl),'secondary');
+  openLink.hidden=!cursorAuthSnapshot?.canCopyLink;
   const logout=button('Sign out of Cursor',()=>rpc('cursor_auth_logout'),'secondary danger');
   logout.hidden=!cursorAuthSnapshot?.canSignOut;
-  return [start,cancel,copyLink,logout];
+  return [start,cancel,openLink,logout];
 }
 function applyCursorSnapshot(data) {
   if(!data) return;
   cursorAuthSnapshot=data;
   cursorAuthFlowId=data.flowId || null;
-  cursorAuthUrl=data.authorizationUrl || '';
+  const url=data.authorizationUrl || '';
+  if(data.phase!=='waiting') lastAutoOpenedCursorUrl='';
+  else if(url && url!==lastAutoOpenedCursorUrl) {
+    lastAutoOpenedCursorUrl=url;
+    openCursorSignIn(url);
+    if(!cursorAuthSnapshot?.message?.includes('browser')) {
+      cursorAuthSnapshot={...cursorAuthSnapshot,message:'Finish signing in in your browser, then return to Sonic.'};
+    }
+  }
+  cursorAuthUrl=url;
 }
 function handleCursorResponse(e) {
   if(e.cursor) applyCursorSnapshot(e.cursor);

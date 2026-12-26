@@ -234,6 +234,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void copy(String value) {
             runOnUiThread(()->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name),value)));
         }
+        @JavascriptInterface public void openUrl(String address) {
+            runOnUiThread(()->Browser.open(MainActivity.this,address));
+        }
         @JavascriptInterface public void send(String line) {runOnUiThread(()->{if(web!=null) pocket.send(line);});}
         @JavascriptInterface public void diff(String path,String work,String index) {
             runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,path).diff(work,index);});

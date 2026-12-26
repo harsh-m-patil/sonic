@@ -83,17 +83,11 @@ final class ProviderLogin {
                     question=null;
                     if(pocket.providerRequest(request(action).put("id",item).put("value",value))) return;
                     break;
-                case "visit":if(url!=null) visit(url);return;
+                case "visit":if(url!=null) Browser.open(activity,url);return;
                 default:return;
             }
         } catch(JSONException ignored) {}
         cancel();error("startup");
-    }
-    private void visit(String address) {
-        Uri uri=Uri.parse(address);
-        if(!"https".equals(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null) return;
-        try {activity.startActivity(new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE));}
-        catch(ActivityNotFoundException | SecurityException e) {Toast.makeText(activity,"No browser available.",Toast.LENGTH_LONG).show();}
     }
     void receive(JSONObject data) {
         if(flow==null || !flow.equals(data.optString("flow")) || activity.isDestroyed()) return;
@@ -115,7 +109,7 @@ final class ProviderLogin {
                         url=event.getString(field);event.remove(field);
                         event.put("host",Uri.parse(url).getHost());
                         emit(data);
-                        if(type.equals("auth_url") && activity.visible) visit(url);
+                        if(type.equals("auth_url") && activity.visible) Browser.open(activity,url);
                     } else emit(data);
                     return;
             }

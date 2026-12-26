@@ -143,7 +143,7 @@ function createCursorAuth() {
             publish({
               phase: 'waiting',
               authorizationUrl,
-              message: 'Open the Cursor sign-in page and finish signing in. Sonic updates when sign-in completes.',
+              message: 'Finish signing in in your browser, then return to Sonic.',
             });
           }
         },
