@@ -323,7 +323,10 @@ test('inbox cards track live approvals, completed replies and failures without s
   $('close').click();$('inReview').click();assert.equal($('content').querySelectorAll('.row').length,2);
   emit('idle',{session:'b',aborted:true});emit('idle',{session:'d',failed:true});emit('idle',{session:'a'});
   assert.deepEqual(counts(),['4','0','1','2']);
-  assert.equal($('attentionNote').textContent,'1 failed · +1 finished');
+  assert.equal($('attention').getAttribute('aria-label'),'Needs Attention: 2 (1 failed, 1 finished). Task d +1 more');
+  const used=node=>node.querySelector('use').getAttribute('href');
+  assert.equal(used($('attention')),'#warningIcon');assert($('working').hidden);assert(!$('inReview').hidden);assert($('caughtUp').hidden);
+  assert.deepEqual([...$('recent').querySelectorAll('.row')].map(used),['#doneIcon','#bubble','#promptIcon','#warningIcon']);
   $('close').click();$('attention').click();assert.equal($('content').querySelectorAll('.row').length,2);
   $('content').querySelector('.row').click();assert.equal(sent.at(-1).session,'a');emit('ready',{session:'a'});
   const restored=app([],false,local);restored.emit('connected',{home,results:{c:'Finished'}});
@@ -371,12 +374,15 @@ test('recent threads and models filter long labels, paths and providers',()=>{
   threads[7].cwd=home+'/日本語 💻';
   const {$,sent,emit}=app(threads);
   emit('connected',{home});
-  const filter=$('recent').querySelector('input');
+  // The Inbox stays short and leaves searching to its sheets.
+  assert.equal($('recent').querySelectorAll('.row').length,5);assert(!$('recent').querySelector('input'));
+  $('recent').querySelector('.show-all').click();
+  const filter=$('content').querySelector('input');
   filter.value='none';filter.oninput();
-  assert.match($('recent').textContent,/No matches/);
+  assert.match($('content').textContent,/No matches/);
   filter.value='日本語';filter.oninput();
-  assert.equal($('recent').querySelectorAll('.row').length,1);
-  $('recent').querySelector('.row').click();
+  assert.equal($('content').querySelectorAll('.row').length,1);
+  $('content').querySelector('.row').click();
   assert.equal(sent.at(-1).session,'7');
   emit('ready');
   $('model').click();
@@ -845,6 +851,29 @@ test('threads move between pinned, active, snoozed and settled',()=>{
   assert(!stored('a').snoozedUntil);assert.match(shown(),/Alpha.*Review/);
   emit('subagent',{thread:{session:'b',cwd:home,title:'Beta'},busy:true});
   assert(!stored('b').settledAt);assert.match(shown(),/Beta.*Running/);
+});
+
+test('the inbox states give way to one line when nothing is happening',()=>{
+  const {$,emit}=app([{session:'a',cwd:home,title:'Alpha',time:Date.now()}]);emit('connected',{home});
+  const rows=()=>['attention','working','inReview'].filter(id=>!$(id).hidden);
+  assert.deepEqual(rows(),[]);assert(!$('caughtUp').hidden);
+  emit('approval',{session:'a',id:'q',body:'ls'});assert.deepEqual(rows(),['inReview']);
+  assert.match($('inReview').textContent,/Alpha/);assert($('caughtUp').hidden);
+  emit('idle',{session:'a'});assert.deepEqual(rows(),['attention']);
+  assert.equal($('attention').querySelector('use').getAttribute('href'),'#bellIcon');
+  const empty=app();empty.emit('connected',{home});
+  assert(empty.$('states').hidden);assert(empty.$('allAgents').hidden);
+});
+
+test('a long active list is shortened without hiding threads that need a look',()=>{
+  const threads=Array.from({length:9},(_,i)=>({session:'t'+i,cwd:home,title:'Task '+i,time:Date.now()}));
+  threads[7].result='Failed';
+  const {$,emit}=app(threads);emit('connected',{home,runs:{t8:false}});
+  assert.deepEqual([...$('recent').querySelectorAll('.row')].map(row=>row.textContent.match(/Task \d/)[0]),
+    ['Task 0','Task 1','Task 2','Task 3','Task 4','Task 7','Task 8']);
+  assert.equal($('recent').querySelector('.show-all').textContent,'Show all 9 active');
+  $('recent').querySelector('.show-all').click();
+  assert.equal($('content').querySelectorAll('.row').length,9);
 });
 
 test('an expired snooze shows as woken and sending reactivates a thread',()=>{

@@ -72,14 +72,16 @@ Sonic follows the Android theme by default. Select **System**, **Light** or **Da
 
 ## Inbox
 
-Press Back in a thread or choose **Workspaces → Inbox**. Tap **All Agents** to see recent threads, **Working** for running tasks, or **In Review** for commands waiting for approval. **Needs Attention** collects failures and replies finished in other threads until you open them.
+Press Back in a thread or choose **Workspaces → Inbox**. The card at the top shows what is happening now and names the thread: tap **Working** for running tasks, or **Review** for commands waiting for approval. States with no threads are hidden. Tap **All** next to **Threads** to see every thread. **Attention** collects failures and replies finished in other threads until you open them.
+
+**Threads** lists pinned and active threads first, with **Snoozed**, **Settled** and **Archived** folded below. Only the latest active threads and those with something to report are shown; tap **Show all** for the rest. Projects and workspaces follow.
 
 Long-press a thread, or choose **⋯ → Pin, snooze, settle or archive**, to change its state, as in T3 Code:
 
 - **Pinned** threads stay at the top and never settle by themselves.
 - **Snoozed** threads are hidden until the time you pick, or until you wake them. An approval, failure or new message wakes them early.
 - **Settled** threads are done for now. They stay searchable, and new activity makes them active again. Idle threads settle after 7 days unless you turn auto-settle off for the thread.
-- **Archived** threads and their subagents leave the Inbox, workspaces and search. Tap one under **Archived** at the bottom of the Inbox to bring it back.
+- **Archived** threads and their subagents leave the Inbox, workspaces and search. Tap one under **Archived** to bring it back.
 
 **Workspaces** groups recent threads by folder. Use **New Project** to create a workspace or pin an existing folder. Unpinning only removes the shortcut. Tap the search icon to find a folder or thread, or the folder-plus icon to open another folder.
 

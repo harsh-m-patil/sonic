@@ -12,9 +12,7 @@ section { height: 100%; overflow: hidden }
 #chat, #projects { padding-top: 26px }
 main { overflow: hidden }
 #veil, #shade { position: absolute }
-textarea { overflow: hidden }
-.inbox-grid button { padding: 11px; font-size: .9375rem }
-.inbox-grid small { font-size: .75rem }`)
+textarea { overflow: hidden }`)
 
 export function AppView({ html, onReady, ...props }) {
   const host = useRef(null)
