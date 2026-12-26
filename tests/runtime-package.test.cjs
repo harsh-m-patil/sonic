@@ -15,5 +15,6 @@ test('bundled runtime zip must not ship ELF binaries under data/bin', () => {
   // EmbeddedRuntime unpacks the zip first, then creates bin/ and lib/ for native symlinks.
   // Any file under bin/ in the archive makes install fail on Android (FileAlreadyExistsException).
   assert.doesNotMatch(packageScript, /copy\([^,]+,\s*data\s*\+\s*['"]\/bin\//);
-  assert.match(packageScript, /shipNative\(oc,'bin\/opencode'\)/);
+  assert.match(packageScript, /gnuLinuxInterpreter/);
+  assert.match(packageScript, /prefix,'bin',command\)/);
 });
