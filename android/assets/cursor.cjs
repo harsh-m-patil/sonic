@@ -176,10 +176,21 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
 
   function applyUpdate(update) {
     switch (update.type) {
-      case 'text-delta':
-        if (update.text.length > partial.length) emit({kind: 'delta', body: update.text.slice(partial.length)});
-        partial = update.text;
+      case 'text-delta': {
+        const chunk = update.text;
+        if (!chunk) break;
+        // Local agents emit incremental chunks; some paths send cumulative snapshots.
+        let delta;
+        if (partial && chunk.startsWith(partial)) {
+          delta = chunk.slice(partial.length);
+          partial = chunk;
+        } else {
+          delta = chunk;
+          partial += chunk;
+        }
+        if (delta) emit({kind: 'delta', body: delta});
         break;
+      }
       case 'tool-call-started':
         emit(format.tool(update.callId, update.toolCall.type, update.toolCall.args));
         emit({kind: 'activity', body: 'Running tool…', thinking: false});
