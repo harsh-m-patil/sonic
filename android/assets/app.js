@@ -249,7 +249,7 @@ function chooseRuntime(next) {
   if(creating) return toast('Wait for project creation to finish first.');
   Device.setRuntime(next);provider='';
   // Saved threads point into the other runtime's folders, which this one can't open.
-  recent=[];store('threads','[]');store('inboxOpen','');current=null;
+  recent=[];store('threads','[]');pinned.clear();store('projects','[]');store('inboxOpen','');current=null;
   disconnect();applyRuntimeUI();
   toast(next==='termux'?'Switched to Termux. Finish setup, then connect.':'Switched to bundled tools.');
   if(next==='bundled') $('connect').click();
