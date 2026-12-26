@@ -159,9 +159,11 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
     activeRun = run;
     busy = true;
     partial = '';
+    let turnFailed = false;
     try {
       const result = await run.wait();
       if (result?.status === 'error' && result.error) {
+        turnFailed = true;
         emit({kind: 'answer', body: '', error: result.error.message || String(result.error)});
       } else {
         const text = partial || format.text(result?.response);
@@ -173,7 +175,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
       granted = false;
       pending = null;
       shown = null;
-      emit({kind: 'idle', aborted: stopping, failed: false});
+      emit({kind: 'idle', aborted: stopping, failed: turnFailed});
       stopping = false;
     }
   }
@@ -264,7 +266,6 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
         case 'steer': {
           const steering = req.type === 'steer';
           if (!modelRecord) throw Error('No Cursor model available. Sign in and reopen the thread.');
-          busy = true;
           emit({kind: 'activity', body: steering ? 'Steering…' : 'Waiting for the model…', thinking: false});
           try {
             await sendTurn(req.message, req.images, steering);
@@ -272,7 +273,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
             busy = false;
             emit({kind: 'answer', body: '', error: err.message});
             emit({kind: 'idle', aborted: false, failed: true});
-            throw err;
+            return;
           }
           if (steering) emit({kind: 'steered', id: req.id, queued: true});
           return;
