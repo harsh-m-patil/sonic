@@ -12,8 +12,8 @@ const source = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cj
   .replace(/async function openCursor[\s\S]*$/m, '');
 
 const sandbox = {exports: {}, console, require, path, fs, pathToFileURL: require('node:url').pathToFileURL};
-vm.runInNewContext(`${prelude}\n${source}\nexports.cursorTextDelta=cursorTextDelta;`, sandbox);
-const {cursorTextDelta} = sandbox.exports;
+vm.runInNewContext(`${prelude}\n${source}\nexports.cursorTextDelta=cursorTextDelta;exports.cursorFinalAnswerText=cursorFinalAnswerText;`, sandbox);
+const {cursorTextDelta, cursorFinalAnswerText} = sandbox.exports;
 
 function streamChunks(chunks) {
   let partial = '';
@@ -45,6 +45,17 @@ test('Cursor text-delta replay matches @cursor/sdk fixtures', () => {
   const {partial, deltas} = streamChunks(chunks);
   assert.equal(partial, 'fixture simple ok');
   assert.equal(deltas.join(''), partial);
+});
+
+test('final answer keeps streamed partial after turn-ended usage updates', () => {
+  assert.equal(
+    cursorFinalAnswerText('**Flow:** site/', {status: 'finished', result: ''}),
+    '**Flow:** site/',
+  );
+  assert.equal(
+    cursorFinalAnswerText('', {status: 'finished', result: 'from run.wait'}),
+    'from run.wait',
+  );
 });
 
 test('incremental slices are not treated as cumulative snapshots', () => {
