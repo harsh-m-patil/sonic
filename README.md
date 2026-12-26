@@ -38,17 +38,11 @@ Run `/login` in Pi before connecting in Sonic. Complete Sonic’s Termux setup s
 
 **Back up work before uninstalling.** Projects and history are private to this installation. Choose **⋯ → Export project ZIP** in a thread to save the current folder with Android’s file picker. ZIP transfers are source snapshots (128 MiB unpacked, 10,000 entries), not full backups: no `.git` or `node_modules`; export skips symbolic links and can include hidden secrets such as `.env`. Imports start a new Git repository. GitHub clones are shallow and do not support private credentials.
 
-### Optional: Cursor harness (Termux)
+### Optional: Cursor agent
 
-Sonic’s default harness is **Pi Durable**. In Termux you can opt in to **Cursor** per thread (⋯ menu) or as the default for new threads (Sonic icon in **Workspaces**). Cursor runs the local agent through the official `@cursor/sdk` package (same integration model as [T3 Code](https://github.com/pingdotgg/t3code): browser sign-in with `FileCredentialStore`, `CURSOR_API_KEY` override, `onDelta` streaming, and `onToolApproval` for shell commands).
+Sonic’s default agent is **Pi Durable**. Turn on **Cursor agent** in **Settings** (Sonic icon) to use the official `@cursor/sdk` for new threads (same integration model as [T3 Code](https://github.com/pingdotgg/t3code): browser sign-in with `FileCredentialStore`, `CURSOR_API_KEY` override, `onDelta` streaming, and `onToolApproval` for shell commands). Bundled tools ship the SDK with the app; Termux installs it automatically the first time you enable Cursor. Per-thread overrides remain under **⋯ → Harness**.
 
-Install the SDK in Termux:
-
-```sh
-npm install --prefix ~/.pi/sonic/cursor --ignore-scripts --save-exact @cursor/sdk@1.7.0
-```
-
-Sign in from **Workspaces → Sonic icon → Sign in to Cursor**. Sonic opens no browser itself; copy the sign-in link and finish in a browser. Alternatively set `CURSOR_API_KEY` in Termux; that overrides browser sign-in. Subagents and Pi-style reasoning levels are not available on the Cursor harness yet.
+Sign in from **Settings → Sign in to Cursor**. Sonic opens no browser itself; copy or open the sign-in link and finish in a browser. Alternatively set `CURSOR_API_KEY` in the environment; that overrides browser sign-in. Subagents and Pi-style reasoning levels are not available with Cursor yet.
 
 **Trust boundary:** Pi edits files without approval. Shell commands require review and run as Sonic, not in a per-project sandbox. A command can access other Sonic projects and modify runtime data. Only use trusted code. Pi handles account login and token refresh. Sonic stores provider credentials encrypted with Android Keystore. Sonic's offline WebView renders the provider sheet, including device codes and transient inputs such as manually entered keys or redirects. The sheet does not store them in chat or local storage. Stored credentials and tokens exchanged by Pi travel over private process pipes, not WebView messages, the shell environment, command-line arguments or Pi's `auth.json`. A previously saved API key is migrated automatically on next login. This does not isolate credentials from malicious code running with Sonic's privileges. Bundled tools do not include the full Termux package ecosystem; downloaded native executables and some npm scripts will not run under Android restrictions.
 

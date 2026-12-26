@@ -233,7 +233,7 @@ function message(m,history=false) {
 }
 const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
 const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level',
-  'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout']);
+  'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout','cursor_ensure_sdk']);
 async function main() {
   const cursorAuth = createCursorAuth();
   const timeout=setTimeout(()=>process.exit(1),15000);
@@ -319,7 +319,7 @@ async function main() {
       child.holds--;retire(child);
     }
   }
-  send({kind:'connected',home:projects,cursorAuth:await cursorAuth.authStatus().catch(()=>({status:'logged-out'}))});
+  send({kind:'connected',home:projects,cursor:await cursorAuth.view().catch(()=>({phase:'idle',sdkReady:cursorSdkInstalled(),signedIn:false}))});
   try {
     for await(const raw of input) {
       const req=JSON.parse(raw);
@@ -331,17 +331,21 @@ async function main() {
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
         else if(type==='cursor_auth_start') {
-          const status=await cursorAuth.startLogin(event=>send({...event,epoch,id}));
-          respond({status});
+          const cursor=await cursorAuth.startLogin(event=>send({...event,epoch,id}));
+          respond({cursor});
         }
         else if(type==='cursor_auth_cancel') {
-          respond({status:await cursorAuth.cancelLogin(req.flowId)});
+          respond({cursor:await cursorAuth.cancelLogin(req.flowId)});
         }
         else if(type==='cursor_auth_status') {
-          respond({status:await cursorAuth.authStatus(),snapshot:cursorAuth.snapshot()});
+          respond({cursor:await cursorAuth.view()});
+        }
+        else if(type==='cursor_ensure_sdk') {
+          await ensureCursorSdkInstalled();
+          respond({cursor:await cursorAuth.view()});
         }
         else if(type==='cursor_auth_logout') {
-          respond({status:await cursorAuth.logout()});
+          respond({cursor:await cursorAuth.logout()});
         }
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);

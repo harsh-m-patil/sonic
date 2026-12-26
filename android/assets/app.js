@@ -186,12 +186,10 @@ window.goBack=()=>{
   return false;
 };
 const setupCommand=`mkdir -p ~/.termux && (grep -Eq '^allow-external-apps[[:space:]]*=[[:space:]]*true' ~/.termux/termux.properties 2>/dev/null || printf '\\nallow-external-apps = true\\n' >> ~/.termux/termux.properties) && termux-reload-settings`;
-const cursorSetupCommand=`npm install --prefix ~/.pi/sonic/cursor --ignore-scripts --save-exact @cursor/sdk@1.7.0`;
 $('install').onclick=()=>{
   modal('install','Install Pi');
   panel.append(el('p','','Install Termux from F-Droid or GitHub. Run these commands in Termux, then type /login in Pi.'),
     block('Termux','pkg install nodejs git\nnpm i -g --ignore-scripts @earendil-works/pi-coding-agent\npi'),
-    block('Optional: Cursor harness',cursorSetupCommand+'\n# Or set CURSOR_API_KEY in Termux instead of browser sign-in.'),
     button('Open Termux',()=>Device.termux(),'primary'));
 };
 function copied(control,label) {
@@ -286,24 +284,58 @@ function harnessDefault() {
 }
 function harnessRow(id) {
   const selected=(current?.harness || harnessDefault())===id;
-  return row('layers',HARNESSES[id],id==='cursor'?'Requires Cursor SDK sign-in.':'' ,()=>{
+  return row('layers',HARNESSES[id],id==='cursor'?'Uses Cursor agent.':'' ,()=>{
     if(busy) {toast('Wait for the thread to finish before changing harness.');return;}
     if(current) {current.harness=id;saveThread(current.title || '');}
     else store('defaultHarness',id);
     close();toast(`${HARNESSES[id]} ${current?'for this thread':'for new threads'}.`);
   },selected);
 }
+function cursorAgentOn() {
+  return harnessDefault()==='cursor';
+}
+function setCursorAgent(on) {
+  if(busy) {toast('Wait for the thread to finish before changing the agent.');return;}
+  store('defaultHarness',on?'cursor':'pi');
+  if(on) rpc('cursor_ensure_sdk');
+  else toast('Pi is the default agent for new threads.');
+  connectionOptions();
+}
+function cursorAgentRow() {
+  const on=cursorAgentOn();
+  const hint=on?'New threads use Cursor. Sonic installs the SDK when you turn this on.':
+    'Off — new threads use Pi Durable.';
+  return row('layers','Cursor agent',hint,()=>setCursorAgent(!on),on);
+}
 function cursorAuthNote() {
+  const fallback=cursorAgentOn()?
+    (cursorAuthSnapshot?.sdkReady===false?'Turning on Cursor installs the SDK automatically.':'Sign in to use Cursor on new threads.'):
+    'Turn on Cursor above to sign in.';
   return el('p','',cursorAuthSnapshot?.message || (cursorAuthUrl?
-    'Open the sign-in link in a browser to finish.':'Optional: sign in for the Cursor harness.'));
+    'Open the sign-in link in a browser to finish.':fallback));
 }
 function cursorAuthActions() {
   const start=button('Sign in to Cursor',()=>rpc('cursor_auth_start'),'primary');
+  start.hidden=!cursorAuthSnapshot?.canSignIn;
   const cancel=button('Cancel sign-in',()=>rpc('cursor_auth_cancel',{flowId:cursorAuthFlowId}),'secondary');
-  cancel.hidden=cursorAuthSnapshot?.phase!=='waiting';
+  cancel.hidden=!cursorAuthSnapshot?.canCopyLink;
+  const copyLink=button('Open sign-in link',()=>{
+    if(cursorAuthUrl) {Device.copy(cursorAuthUrl);toast('Paste the link in a browser to finish Cursor sign-in.');}
+  },'secondary');
+  copyLink.hidden=!cursorAuthSnapshot?.canCopyLink;
   const logout=button('Sign out of Cursor',()=>rpc('cursor_auth_logout'),'secondary danger');
-  logout.hidden=!cursorAuthSnapshot || cursorAuthSnapshot.phase==='waiting' || cursorAuthSnapshot.usesApiKey;
-  return [start,cancel,logout];
+  logout.hidden=!cursorAuthSnapshot?.canSignOut;
+  return [start,cancel,copyLink,logout];
+}
+function applyCursorSnapshot(data) {
+  if(!data) return;
+  cursorAuthSnapshot=data;
+  cursorAuthFlowId=data.flowId || null;
+  cursorAuthUrl=data.authorizationUrl || '';
+}
+function handleCursorResponse(e) {
+  if(e.cursor) applyCursorSnapshot(e.cursor);
+  if(sheet==='connection') connectionOptions();
 }
 function connectionOptions() {
   modal('connection',embedded?'Settings':'Termux connected');
@@ -317,12 +349,9 @@ function connectionOptions() {
     const key=row('layers',provider || 'Sign in or add API key',provider?'Switch provider, add an account or sign out':'Connect a model provider to send tasks',manageProvider);
     key.append(icon('right'));panel.append(el('div','caption','Model provider'),key);
   }
-  if(termuxRuntime()) {
-    panel.append(el('div','caption','Default harness for new threads'),harnessRow('pi'),harnessRow('cursor'),
-      el('div','caption','Cursor sign-in'),cursorAuthNote(),
-      button('Copy sign-in link',()=>{Device.copy(cursorAuthUrl);toast('Paste the link in a browser to finish Cursor sign-in.');},'secondary'),
-      ...cursorAuthActions(),
-      button('Copy Cursor SDK install',()=>{Device.copy(cursorSetupCommand);toast('Paste in Termux to enable the Cursor harness.');},'secondary'));
+  if(termuxRuntime() || standalone()) {
+    panel.append(el('div','caption','Agent'),cursorAgentRow(),
+      el('div','caption','Cursor sign-in'),cursorAuthNote(),...cursorAuthActions());
     rpc('cursor_auth_status');
   }
   panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
@@ -555,7 +584,7 @@ function showModels() {
   if(!models.length) {
     if(standalone()) panel.append(el('p','','No models available. Try reconnecting your provider.'),button('Manage providers',manageProvider));
     else panel.append(el('p','',current?.harness==='cursor'?
-      'Sign in to Cursor from the Sonic icon, install @cursor/sdk in Termux, or set CURSOR_API_KEY.':
+      'Turn on Cursor in Settings and sign in, or set CURSOR_API_KEY.':
       'No models from Pi yet. In Termux run `pi`, use /login, pick a default with /model if needed, then tap Settings and reconnect Sonic.'));
     return;
   }
@@ -771,9 +800,9 @@ function problem(e) {
   if(['open','get_messages','get_state'].includes(e.command)){failed(e.error);return;}
   if(['changes','artifacts','artifact'].includes(e.command)) return reviewResult(e);
   if(e.command==='diff') return diffResult(e);
-  if(e.command?.startsWith('cursor_auth_')) {
-    if(e.snapshot) cursorAuthSnapshot=e.snapshot;
-    if(sheet==='connection') connectionOptions();
+  if(e.command?.startsWith('cursor_')) {
+    handleCursorResponse(e);
+    if(e.error) toast(e.error);
     return;
   }
   if(['get_available_thinking_levels','get_available_models'].includes(e.command)) {
@@ -844,13 +873,16 @@ window.receive=e=>{
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
       break;
     case 'cursor_auth':
-      cursorAuthSnapshot=e;cursorAuthFlowId=e.flowId || null;
-      cursorAuthUrl=e.authorizationUrl || '';
+      applyCursorSnapshot(e);
       if(sheet==='connection') connectionOptions();
+      break;
+    case 'cursor_auth_status':case 'cursor_auth_start':case 'cursor_auth_cancel':case 'cursor_auth_logout':case 'cursor_ensure_sdk':
+      handleCursorResponse(e);
+      if(e.kind==='cursor_ensure_sdk' && cursorAgentOn()) toast(cursorAuthSnapshot?.signedIn?'Cursor is ready.':'Cursor enabled. Sign in to continue.');
       break;
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');
-      if(e.cursorAuth) cursorAuthSnapshot={...e.cursorAuth,phase:e.cursorAuth.status==='logged-in'?'succeeded':'idle'};
+      if(e.cursor) applyCursorSnapshot(e.cursor);
       if(standalone()) {
         provider=Device.provider();
         if(loginComplete) {

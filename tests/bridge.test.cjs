@@ -5,7 +5,7 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['runtime-prelude.cjs','cursor-auth.cjs','harness.cjs','cursor.cjs','durable.cjs','providers.cjs','bridge.cjs']
+const source = ['runtime-prelude.cjs','cursor-sdk.cjs','cursor-auth.cjs','harness.cjs','cursor.cjs','durable.cjs','providers.cjs','bridge.cjs']
   .map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n');
 
 async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}) {

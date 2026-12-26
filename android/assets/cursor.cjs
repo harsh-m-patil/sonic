@@ -1,9 +1,8 @@
 'use strict';
 // Local Cursor agent via @cursor/sdk (t3code CursorAgentSdk pattern: create/resume, onDelta, onToolApproval).
-async function loadSqliteStore(home) {
-  const base = process.env.SONIC_CURSOR_RUNTIME || path.join(home, '.pi', 'sonic', 'cursor');
-  const entry = path.join(base, 'node_modules', '@cursor/sdk', 'dist', 'esm', 'sqlite.js');
-  return import(pathToFileURL(entry).href);
+async function loadSqliteStore() {
+  await ensureCursorSdkInstalled();
+  return import(pathToFileURL(cursorSdkEntry('sqlite.js')).href);
 }
 
 function toolResultBody(toolCall) {
