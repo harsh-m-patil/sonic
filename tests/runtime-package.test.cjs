@@ -18,4 +18,5 @@ test('bundled runtime zip must not ship ELF binaries under data/bin', () => {
   assert.match(packageScript, /gnuLinuxInterpreter/);
   assert.match(packageScript, /tryBundleOpencode/);
   assert.match(packageScript, /opencode-termux/);
+  assert.match(packageScript, /findCompiler/);
 });

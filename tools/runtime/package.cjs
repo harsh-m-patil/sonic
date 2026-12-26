@@ -65,11 +65,20 @@ function copyTree(src,dest) {
     else {fs.copyFileSync(from,to); if(/opencode-pty/.test(entry.name) || entry.name.endsWith('.so')) fs.chmodSync(to,0o755);}
   }
 }
+function findCompiler() {
+  if(process.env.CC) return process.env.CC;
+  for(const name of ['clang','gcc','cc']) {
+    const termux=path.join(prefix,'bin',name);
+    if(fs.existsSync(termux)) return termux;
+  }
+  throw Error('Need a C compiler for the OpenCode launcher (Termux: pkg install clang). Set CC if it is installed elsewhere.');
+}
 function shipOpencodeStub() {
   const stubSrc=path.join(__dirname,'opencode-stub.c');
   const stubOut=path.join(root,'build','opencode-stub');
   mkdir(path.dirname(stubOut));
-  exec('cc',['-O2','-o',stubOut,stubSrc]);
+  const cc=findCompiler();
+  exec(cc,['-O2','-o',stubOut,stubSrc]);
   shipNative(stubOut,'bin/opencode');
   bundleNativeDeps(stubOut);
 }
