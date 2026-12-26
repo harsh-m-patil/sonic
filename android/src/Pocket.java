@@ -43,9 +43,10 @@ public final class Pocket extends Application {
     }
     boolean embedded() {return true;}
     // Bundled tools are the default runtime; Termux is opt-in under Settings.
+    // MainActivity.getPreferences() stores under its local class name, not the package-qualified one.
     boolean bundledRuntime() {
         if(!embedded()) return false;
-        return !"termux".equals(getSharedPreferences(MainActivity.class.getName(),MODE_PRIVATE).getString("runtime","bundled"));
+        return !"termux".equals(getSharedPreferences("MainActivity",MODE_PRIVATE).getString("runtime","bundled"));
     }
 
     @Override public void onCreate() {
