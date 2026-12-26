@@ -7,7 +7,7 @@ const termuxRuntime=()=>!standalone();
 const accessNote='Shell commands and file edits have the same access as Sonic. Only work with code you trust.';
 const storageNote='Projects are private to Sonic and removed when you uninstall the app.';
 let provider='';
-// Only Pi uses Sonic's provider sign-in. Cursor and OpenCode bring their own.
+// Only Pi uses Sonic's provider sign-in. The other harnesses bring their own.
 const needsProvider=()=>standalone() && !provider && ownHarness()==='pi';
 const el = (tag,cls='',text='') => {
   const node = document.createElement(tag);
@@ -39,11 +39,14 @@ let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map(); // Session -> status, independent of the displayed transcript.
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, levels;
 let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOpenedCursorUrl='';
-const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode'};
+const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude'};
+// Claude runs the user's own CLI, which only exists in Termux.
+const harnessIds=()=>Object.keys(HARNESSES).filter(id=>id!=='claude' || termuxRuntime());
 const harnessNotes={
   pi:'Uses your Pi model provider. Supports subagents.',
   cursor:'Uses your Cursor account and its models.',
-  opencode:'Uses the model providers set up in OpenCode.'
+  opencode:'Uses the model providers set up in OpenCode.',
+  claude:'Uses the Claude CLI you signed in to in Termux.'
 };
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
@@ -695,7 +698,7 @@ function modelRow(m) {
 function harnessList() {
   const list=el('div','harness-list');
   list.append(el('p','picker-note','Choose a harness for this thread.'));
-  for(const id of Object.keys(HARNESSES)) {
+  for(const id of harnessIds()) {
     const item=row(harnessMark(id),HARNESSES[id],harnessNotes[id],()=>showTab(id));
     item.append(icon('right'));list.append(item);
   }
@@ -725,7 +728,8 @@ function harnessSetup(id) {
   if(!entry.models.length) {
     box.append(el('p','',id==='pi'?(standalone()?'No models available. Try reconnecting your provider.':
       'No models from Pi yet. In Termux run `pi`, use /login, then reconnect Sonic.'):
-      id==='cursor'?'Cursor returned no models for this account.':'No models yet. Set up a model provider with the OpenCode CLI.'));
+      id==='cursor'?'Cursor returned no models for this account.':
+      id==='claude'?'Claude returned no models. Run `claude` in Termux and check your sign-in.':'No models yet. Set up a model provider with the OpenCode CLI.'));
     box.append(id==='pi' && standalone()?button('Manage providers',manageProvider):button('Try again',()=>{delete catalog[id];showTab(id);}));
     return box;
   }
@@ -750,11 +754,11 @@ function renderPicker() {
   rail.setAttribute('role','tablist');rail.setAttribute('aria-label','Harnesses');
   rail.setAttribute('aria-orientation','vertical');
   harnessSideTab(rail,{id:'favorites',label:'Favorites',iconNode:icon(favorites?'starOn':'star')});
-  for(const id of Object.keys(HARNESSES)) harnessSideTab(rail,{id,label:HARNESSES[id],iconNode:harnessMark(id)});
+  for(const id of harnessIds()) harnessSideTab(rail,{id,label:HARNESSES[id],iconNode:harnessMark(id)});
   body.append(rail,main);picker.append(body);panel.append(picker);
   if(!tab) {main.append(harnessList());return;}
   const setup=favorites?null:harnessSetup(tab);
-  const models=favorites?readFavoriteModels():(catalog[tab]?.models || []).map(m=>({...m,harness:tab}));
+  const models=favorites?readFavoriteModels().filter(m=>harnessIds().includes(m.harness)):(catalog[tab]?.models || []).map(m=>({...m,harness:tab}));
   if(threadStarted() && models.some(m=>m.harness!==own)) main.append(el('p','picker-note',
     `This thread stays on ${HARNESSES[own]}. ${favorites?'A model from another harness':'A model here'} starts a new thread in this folder.`));
   if(setup) {main.append(setup);return;}
@@ -852,7 +856,7 @@ function sync() {
     $('model').setAttribute('aria-label',choosing?'Choose a harness and model':
       `${HARNESSES[harness] || 'Harness'}, model and reasoning: ${modelName}${level?', '+level:''}`);
     $('chooseModel').disabled=$('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('artifacts').disabled=!ready;
-    $('newSubagent').disabled=!ready || stopping || needsProvider() || current?.harness==='cursor' || current?.harness==='opencode';
+    $('newSubagent').disabled=!ready || stopping || needsProvider() || harness!=='pi';
     $('newSubagent').hidden=current?.depth>=2;
     $('chatProvider').hidden=!needsProvider();
     $('welcome').hidden=!(ready || choosing) || !!log.childElementCount || busy;

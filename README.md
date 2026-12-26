@@ -1,6 +1,6 @@
 # Sonic
 
-Sonic is an Android harness on top of other harnesses: Pi Durable, Cursor and OpenCode. The Java activity, offline WebView interface and coding tools run locally on your phone. Model requests, including relevant code and attachments, go to your chosen AI provider.
+Sonic is an Android harness on top of other harnesses: Pi Durable, Cursor, OpenCode and Claude. The Java activity, offline WebView interface and coding tools run locally on your phone. Model requests, including relevant code and attachments, go to your chosen AI provider.
 
 See the [architecture map](architecture.html) for components, data flow and trust boundaries.
 
@@ -40,7 +40,7 @@ Run `/login` in Pi before connecting in Sonic. Complete Sonic’s Termux setup s
 
 ### Choosing a harness
 
-Every new thread asks which harness to use: **Pi Durable**, **Cursor** or **OpenCode**. There is no default. Tap the model button in the composer, pick a harness from the side rail, then pick one of its models. Star a model to keep it under **Favorites**, across harnesses.
+Every new thread asks which harness to use: **Pi Durable**, **Cursor**, **OpenCode** or, with the Termux runtime, **Claude**. There is no default. Tap the model button in the composer, pick a harness from the side rail, then pick one of its models. Star a model to keep it under **Favorites**, across harnesses.
 
 You can change harness until you send the first message. After that the thread keeps its harness, because each one stores its own history. Picking a model from another harness then starts a new thread in the same folder.
 
@@ -55,6 +55,14 @@ Sign in from the Cursor tab, or from **Settings** once the SDK is installed. Son
 Pick **OpenCode** to run a thread through [OpenCode](https://opencode.ai) using `@opencode-ai/sdk`, following the same pattern as [T3 Code’s OpenCode provider](https://github.com/pingdotgg/t3code/tree/main/packages/provider-opencode): Sonic downloads the SDK and CLI automatically the first time you open the OpenCode tab, starts a loopback `opencode serve` (unless you set `OPENCODE_SERVER_URL`), streams session events, and routes shell permission prompts through Sonic’s command approval UI. Configure model providers with OpenCode itself; Sonic does not reuse Pi provider sign-in for OpenCode threads.
 
 Install payloads live under `~/sonic/opencode` in Termux, or ship inside the bundled runtime when present. **Bundled OpenCode** is packaged on the Termux build host from either **`pkg install opencode bun`** (launcher script + `$PREFIX/lib/opencode` + a small native stub, same layout Termux uses) or a single native ELF in `$PREFIX/bin` (for example [opencode-android](https://github.com/Astreele/opencode-android)). The npm `opencode-linux-*` packages are GNU/Linux only and are not bundled. Without a host install, use **Termux** runtime mode in Sonic or set `OPENCODE_SERVER_URL`. Subagents, steer, and Pi-style reasoning levels are not available with OpenCode yet.
+
+### Optional: Claude (Termux only)
+
+Pick **Claude** to run a thread through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), following the same pattern as [T3 Code](https://github.com/pingdotgg/t3code): one streaming session per open thread, resumed by session ID, with `canUseTool` approvals. It needs **Settings → Runtime → Termux** and is hidden with the bundled tools.
+
+Sonic runs the `claude` you installed and never downloads or signs in to one. Anthropic’s current builds target glibc and musl, so making `claude` start in Termux is up to you. It must be a command in `$PREFIX/bin` or `~/.local/bin`: Sonic does not read shell aliases or variables exported in `.bashrc`. Sign in by running `claude` in Termux first. The first time you open the Claude tab, Sonic installs the JavaScript SDK (without its CLI binaries) in `~/sonic/claude`.
+
+Claude reads your user and project Claude settings, including `CLAUDE.md`, MCP servers and hooks. Hooks in a project run without asking, so only open projects you trust. Sonic asks before every shell command, even one those settings allow; edits inside the project need no approval. Reasoning levels, images and steering work. Sonic subagents, questions and plan mode are not available with Claude yet.
 
 **Trust boundary:** Pi edits files without approval. Shell commands require review and run as Sonic, not in a per-project sandbox. A command can access other Sonic projects and modify runtime data. Only use trusted code. Pi handles account login and token refresh. Sonic stores provider credentials encrypted with Android Keystore. Sonic's offline WebView renders the provider sheet, including device codes and transient inputs such as manually entered keys or redirects. The sheet does not store them in chat or local storage. Stored credentials and tokens exchanged by Pi travel over private process pipes, not WebView messages, the shell environment, command-line arguments or Pi's `auth.json`. A previously saved API key is migrated automatically on next login. This does not isolate credentials from malicious code running with Sonic's privileges. Bundled tools do not include the full Termux package ecosystem; downloaded native executables and some npm scripts will not run under Android restrictions.
 
