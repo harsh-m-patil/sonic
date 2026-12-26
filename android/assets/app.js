@@ -27,7 +27,7 @@ function row(image,title,note,action,selected=false) {
   const item=button('',action,'row'+(selected?' selected':''));
   const label=el('span','',title);
   if (note) label.append(typeof note==='string'?el('small','',note):note);
-  item.append(icon(image),label);
+  item.append(typeof image==='string'?icon(image):image,label);
   if (selected) {item.append(icon('check'));item.setAttribute('aria-current','true');}
   return item;
 }
@@ -53,6 +53,8 @@ let appearance=globalThis.Device?.appearance?.() || localStorage.getItem('appear
 window.systemThemeChanged=()=>{
   const dark=globalThis.Device?.systemDark?.() ?? systemTheme.matches;
   document.documentElement.dataset.theme=appearance==='system'?(dark?'dark':'light'):appearance;
+  if(typeof clearHarnessIcons==='function') clearHarnessIcons();
+  if(sheet==='models' && models && levels) showModels();
 };
 systemTheme.addEventListener?.('change',window.systemThemeChanged);
 window.systemThemeChanged();
@@ -394,7 +396,7 @@ function saveThread(title) {
   current.time=Date.now();recent=[current,...recent.filter(t=>t.session!==current.session)];
   saveRecent();store('active',JSON.stringify(current));
 }
-function filterList(container,items,placeholder,render,{search=false,match,empty}={}) {
+function filterList(container,items,placeholder,render,{search=false,match,empty,onQuery}={}) {
   const list=el('div');
   let query='';
   function update() {
@@ -416,7 +418,7 @@ function filterList(container,items,placeholder,render,{search=false,match,empty
     const wrap=el('label','search-field'),field=el('input');
     field.type='search';field.enterKeyHint='search';field.placeholder=placeholder;field.setAttribute('aria-label',placeholder);
     field.autocapitalize='off';field.spellcheck=false;
-    field.oninput=()=>{query=field.value.trim().toLowerCase();update();};
+    field.oninput=()=>{query=field.value.trim().toLowerCase();onQuery?.(query);update();};
     wrap.append(icon('search'),field);container.append(wrap);
   }
   container.append(list);update();return update;
@@ -587,16 +589,60 @@ $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
   const item=row(symbol,title,'',()=>{draft.value=text;persistDraft();resize();draft.focus()});
   item.append(icon('insert'));return item;
 }));
+const FAVORITES_KEY='favoriteModels';
+let modelProvider='', modelPickerScope='';
+function readFavoriteModels() {
+  try {
+    const list=JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]');
+    return Array.isArray(list)?list.filter(x=>x?.provider && x?.id):[];
+  } catch {return [];}
+}
+function isFavoriteModel(m) {
+  return readFavoriteModels().some(f=>f.provider===m.provider && f.id===m.id);
+}
+function toggleFavoriteModel(m) {
+  let list=readFavoriteModels(),on=false;
+  if(list.some(f=>f.provider===m.provider && f.id===m.id)) {
+    list=list.filter(f=>f.provider!==m.provider || f.id!==m.id);
+  } else {list.push({provider:m.provider,id:m.id});on=true;}
+  store(FAVORITES_KEY,JSON.stringify(list));
+  if(!on && modelPickerScope==='favorites' && sheet==='models') {
+    const left=models.some(x=>list.some(f=>f.provider===x.provider && f.id===x.id));
+    if(!left) modelPickerScope='';
+  }
+  if(sheet==='models') showModels();
+}
+function favoriteModelRows() {
+  const keys=new Set(readFavoriteModels().map(f=>`${f.provider}\0${f.id}`));
+  return models.filter(m=>keys.has(`${m.provider}\0${m.id}`));
+}
+function harnessSideTab(rail,{id,label,iconNode,selected,onSelect}) {
+  const tab=button('',onSelect,'harness-side'+(selected?' selected':''));
+  tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(selected));
+  tab.setAttribute('aria-label',label);tab.append(iconNode);rail.append(tab);
+}
 $('model').onclick=()=>{
   if(needsProvider()) return manageProvider();
+  modelProvider='';modelPickerScope='';
   modal('models','Model');
   models=null;levels=null;panel.append(el('p','','Loading models…'));
   rpc('get_available_models');rpc('get_available_thinking_levels');
 };
 function modelRow(m) {
-  return row('layers',m.name || m.id,m.provider+(m.vision?' · Images':''),()=>{
-    close();rpc('set_model',{provider:m.provider,modelId:m.id});
-  },selectedModel?.id===m.id && selectedModel.provider===m.provider);
+  const active=selectedModel?.id===m.id && selectedModel.provider===m.provider;
+  const item=button('',()=>{close();rpc('set_model',{provider:m.provider,modelId:m.id});},'model-row row'+(active?' selected':''));
+  const body=el('div','model-row-body');
+  body.append(el('span','model-title',m.name || m.id));
+  const badge=el('span','model-badge');
+  badge.append(harnessIcon(m.provider),el('span','',harnessLabel(m.provider)));
+  if(m.vision) badge.append(el('span','model-tag','Images'));
+  body.append(badge);
+  const fav=button('',e=>{e.stopPropagation();toggleFavoriteModel(m);},'model-fav icon-btn');
+  fav.setAttribute('aria-label',isFavoriteModel(m)?'Remove favorite':'Add favorite');
+  fav.append(icon(isFavoriteModel(m)?'starOn':'star'));
+  item.append(body,fav);
+  if(active) {item.append(icon('check'));item.setAttribute('aria-current','true');}
+  return item;
 }
 function showModels() {
   if(sheet!=='models' || !models || !levels) return;
@@ -619,13 +665,42 @@ function showModels() {
     return;
   }
   if(standalone()) panel.append(row('layers',provider,'Switch or manage providers',manageProvider));
+  const byProvider=new Map();
+  for(const m of models) {
+    if(!byProvider.has(m.provider)) byProvider.set(m.provider,[]);
+    byProvider.get(m.provider).push(m);
+  }
+  const providers=[...byProvider.keys()].sort((a,b)=>harnessLabel(a).localeCompare(harnessLabel(b)));
   const active=selectedModel && models.find(m=>m.id===selectedModel.id && m.provider===selectedModel.provider);
-  const rest=models.filter(m=>!active || m.id!==active.id || m.provider!==active.provider);
-  if(active) {
-    panel.append(el('div','caption','Active'),modelRow(active));
-    if(rest.length) panel.append(el('div','caption','Models'));
-  } else panel.append(el('div','caption','Models'));
-  filterList(panel,rest.map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider}`.toLowerCase()})),'Models…',modelRow);
+  if(modelPickerScope==='favorites' && !favoriteModelRows().length) modelPickerScope='';
+  if(modelPickerScope!=='favorites' && (!modelProvider || !byProvider.has(modelProvider)))
+    modelProvider=active?.provider || providers[0] || '';
+  const favorites=favoriteModelRows();
+  const picker=el('div','model-picker'),body=el('div','model-picker-body'),main=el('div','model-picker-main');
+  picker.append(body);panel.append(picker);
+  const showSidebar=providers.length>1 || favorites.length;
+  if(showSidebar) {
+    const rail=el('div','harness-sidebar');
+    rail.setAttribute('role','tablist');rail.setAttribute('aria-label','Providers');
+    harnessSideTab(rail,{id:'favorites',label:'Favorites',iconNode:icon('star'),
+      selected:modelPickerScope==='favorites',onSelect:()=>{modelPickerScope='favorites';showModels();}});
+    for(const id of providers) {
+      harnessSideTab(rail,{id,label:harnessLabel(id),iconNode:harnessIcon(id),
+        selected:modelPickerScope!=='favorites' && id===modelProvider,onSelect:()=>{modelPickerScope='';modelProvider=id;showModels();}});
+    }
+    body.append(rail);
+  }
+  body.append(main);
+  let query='';
+  const items=()=>{
+    const pool=query?models:modelPickerScope==='favorites'?favorites:byProvider.get(modelProvider) || [];
+    return pool.map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider} ${harnessLabel(m.provider)}`.toLowerCase()}));
+  };
+  filterList(main,items,'Search models…',modelRow,{
+    search:true,
+    onQuery:value=>{query=value;},
+    empty:modelPickerScope==='favorites'?'No favorite models yet. Star a model to pin it here.':'No models for this provider.'
+  });
 }
 $('sheetExtra').onclick=()=>{
   if(sheet!=='models') return;
@@ -694,7 +769,7 @@ $('review').onclick=showApproval;
 function sync() {
   const ready=phase==='ready';
   const modelName=selectedModel?.name || selectedModel?.id || 'Model';
-  $('model').replaceChildren(el('span','',modelName),icon('down'));
+  $('model').replaceChildren(selectedModel?.provider?harnessIcon(selectedModel.provider):icon('layers'),el('span','',modelName),icon('down'));
   $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
   $('chooseModel').disabled=$('model').disabled=!ready || busy;$('changes').disabled=$('artifacts').disabled=!ready;
   $('newSubagent').disabled=!ready || stopping || needsProvider() || current?.harness==='cursor';

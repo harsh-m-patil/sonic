@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data:; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data:; connect-src https://api.svgl.app; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Sonic</title>
 <link rel="stylesheet" href="style.css">
 <script src="vendor/marked.js" defer></script>
@@ -16,6 +16,7 @@
 <script src="attachments.js" defer></script>
 <script src="inbox.js" defer></script>
 <script src="login.js" defer></script>
+<script src="harness.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -57,6 +58,8 @@
 <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
 <symbol id="stop" viewBox="0 0 24 24"><rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2"/></symbol>
 <symbol id="edit" viewBox="0 0 24 24"><path d="M19 13v7H4V5h8m-3 9 1-4 8-8 4 4-8 8-5 1z"/></symbol>
+<symbol id="star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 2.5 14.6 9h6.9l-5.6 4.1 2.1 6.9L12 17.8l-5.9 4.2 2.1-6.9L2.5 9h6.9z"/></symbol>
+<symbol id="starOn" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2.5 14.6 9h6.9l-5.6 4.1 2.1 6.9L12 17.8l-5.9 4.2 2.1-6.9L2.5 9h6.9z"/></symbol>
 </defs></svg>
 <section id="setup" class="scroll">
  <div class="page">
