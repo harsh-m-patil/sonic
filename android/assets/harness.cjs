@@ -1,6 +1,6 @@
 'use strict';
 
-const HARNESSES = new Set(['pi', 'cursor']);
+const HARNESSES = new Set(['pi', 'cursor', 'opencode']);
 
 function metaFile(dir, session) {
   return path.join(dir, `${session}.meta.json`);
@@ -24,7 +24,10 @@ function resolveHarness(dir, session, requested) {
   if (requested && HARNESSES.has(requested)) harness = requested;
   if (harness !== meta.harness) {
     const next = {...meta, harness};
-    if (harness === 'pi') delete next.agentId;
+    if (harness === 'pi') {
+      delete next.agentId;
+      delete next.opencodeSessionId;
+    }
     writeMeta(dir, session, next);
   }
   return harness;
@@ -35,6 +38,10 @@ async function openHarness(dir, thread, emit, launch, seed, requestedHarness, de
   if (harness === 'cursor') {
     await ensureCursorSdkInstalled();
     return deps.openCursor(dir, thread, emit, launch, seed, deps);
+  }
+  if (harness === 'opencode') {
+    await ensureOpencodeInstalled();
+    return deps.openOpencode(dir, thread, emit, launch, seed, deps);
   }
   return deps.openDurable(dir, thread, emit, launch, seed, deps.login);
 }

@@ -6,13 +6,13 @@ const HARNESS_LABELS={
   openai:'OpenAI','openai-codex':'Codex',anthropic:'Anthropic',google:'Google','google-vertex':'Vertex AI',
   deepseek:'DeepSeek',mistral:'Mistral',meta:'Meta',xai:'xAI',cohere:'Cohere',amazon:'Amazon',
   'amazon-bedrock':'Bedrock',groq:'Groq',perplexity:'Perplexity',together:'Together',fireworks:'Fireworks',
-  openrouter:'OpenRouter',cerebras:'Cerebras',github:'GitHub',microsoft:'Microsoft',nvidia:'NVIDIA',cursor:'Cursor'
+  openrouter:'OpenRouter',  cerebras:'Cerebras',github:'GitHub',microsoft:'Microsoft',nvidia:'NVIDIA',cursor:'Cursor',opencode:'OpenCode'
 };
 const HARNESS_SEARCH={
   openai:'OpenAI','openai-codex':'OpenAI',anthropic:'Anthropic',google:'Google','google-vertex':'Google Cloud',
   deepseek:'DeepSeek',mistral:'Mistral AI',meta:'Meta',xai:'xAI',cohere:'Cohere','amazon-bedrock':'AWS',
   groq:'Groq',perplexity:'Perplexity',together:'Together AI',fireworks:'Fireworks AI',openrouter:'OpenRouter',
-  cerebras:'Cerebras',github:'GitHub',microsoft:'Azure',nvidia:'NVIDIA',cursor:'Cursor'
+  cerebras:'Cerebras',github:'GitHub',microsoft:'Azure',nvidia:'NVIDIA',cursor:'Cursor',opencode:'OpenCode'
 };
 function harnessLabel(id) {
   return HARNESS_LABELS[id] || id.replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase());

@@ -2,7 +2,7 @@
 // never from a repository's node_modules.
 async function loadEngine() {
   if(embedded && !process.env.SONIC_RUNTIME) throw Error('Sonic runtime not found.');
-  const base=path.join(process.env.SONIC_RUNTIME || path.join(home,'.pi','sonic'),'node_modules','@earendil-works');
+  const base=path.join(sonicRuntimeRoot(),'node_modules','@earendil-works');
   const load=file=>import(require('node:url').pathToFileURL(path.join(base,file+'.js')).href);
   const core=file=>load('pi-coding-agent/dist/core/'+file);
   try {

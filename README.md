@@ -28,7 +28,7 @@ Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid or GitHu
 ```sh
 pkg install nodejs git
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
-npm install --prefix ~/.pi/sonic --ignore-scripts --save-exact \
+npm install --prefix ~/sonic --ignore-scripts --save-exact \
   @earendil-works/pi-coding-agent@1.11.0 \
   @earendil-works/pi-durable@1.11.0
 pi
@@ -43,6 +43,12 @@ Run `/login` in Pi before connecting in Sonic. Complete Sonic’s Termux setup s
 Sonic’s default agent is **Pi Durable**. Turn on **Cursor agent** in **Settings** (Sonic icon) to use the official `@cursor/sdk` for new threads (same integration model as [T3 Code](https://github.com/pingdotgg/t3code): browser sign-in with `FileCredentialStore`, `CURSOR_API_KEY` override, `onDelta` streaming, and `onToolApproval` for shell commands). Bundled tools ship the SDK with the app; Termux installs it automatically the first time you enable Cursor. Per-thread overrides remain under **⋯ → Harness**.
 
 Sign in from **Settings → Sign in to Cursor**. Sonic opens your browser to the Cursor sign-in page (same as model-provider browser login). Alternatively set `CURSOR_API_KEY` in the environment; that overrides browser sign-in. Subagents and Pi-style reasoning levels are not available with Cursor yet.
+
+### Optional: OpenCode agent
+
+Turn on **OpenCode agent** in **Settings** to run new threads through [OpenCode](https://opencode.ai) using `@opencode-ai/sdk`, following the same pattern as [T3 Code’s OpenCode provider](https://github.com/pingdotgg/t3code/tree/main/packages/provider-opencode): Sonic downloads the SDK and CLI automatically on first enable (same idea as the Cursor agent toggle), starts a loopback `opencode serve` (unless you set `OPENCODE_SERVER_URL`), streams session events, and routes shell permission prompts through Sonic’s command approval UI. Configure model providers with OpenCode itself; Sonic does not reuse Pi provider sign-in for OpenCode threads.
+
+Install payloads live under `~/sonic/opencode` in Termux, or ship inside the bundled runtime when present. Per-thread overrides remain under **⋯ → Harness**. Subagents, steer, and Pi-style reasoning levels are not available with OpenCode yet.
 
 **Trust boundary:** Pi edits files without approval. Shell commands require review and run as Sonic, not in a per-project sandbox. A command can access other Sonic projects and modify runtime data. Only use trusted code. Pi handles account login and token refresh. Sonic stores provider credentials encrypted with Android Keystore. Sonic's offline WebView renders the provider sheet, including device codes and transient inputs such as manually entered keys or redirects. The sheet does not store them in chat or local storage. Stored credentials and tokens exchanged by Pi travel over private process pipes, not WebView messages, the shell environment, command-line arguments or Pi's `auth.json`. A previously saved API key is migrated automatically on next login. This does not isolate credentials from malicious code running with Sonic's privileges. Bundled tools do not include the full Termux package ecosystem; downloaded native executables and some npm scripts will not run under Android restrictions.
 

@@ -38,7 +38,8 @@ let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map(); // Session -> status, independent of the displayed transcript.
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, models, levels;
 let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOpenedCursorUrl='';
-const HARNESSES={pi:'Pi Durable',cursor:'Cursor SDK'};
+let opencodeSnapshot=null;
+const HARNESSES={pi:'Pi Durable',cursor:'Cursor SDK',opencode:'OpenCode'};
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
@@ -286,7 +287,8 @@ function harnessDefault() {
 }
 function harnessRow(id) {
   const selected=(current?.harness || harnessDefault())===id;
-  return row('layers',HARNESSES[id],id==='cursor'?'Uses Cursor agent.':'' ,()=>{
+  const hint=id==='cursor'?'Uses Cursor agent.':id==='opencode'?'Uses OpenCode CLI + SDK.':'';
+  return row('layers',HARNESSES[id],hint,()=>{
     if(busy) {toast('Wait for the thread to finish before changing harness.');return;}
     if(current) {current.harness=id;saveThread(current.title || '');}
     else store('defaultHarness',id);
@@ -296,12 +298,31 @@ function harnessRow(id) {
 function cursorAgentOn() {
   return harnessDefault()==='cursor';
 }
-function setCursorAgent(on) {
+function opencodeAgentOn() {
+  return harnessDefault()==='opencode';
+}
+function setCursorAgent(on,{quiet=false}={}) {
   if(busy) {toast('Wait for the thread to finish before changing the agent.');return;}
+  if(on && opencodeAgentOn()) setOpencodeAgent(false,{quiet:true});
   store('defaultHarness',on?'cursor':'pi');
   if(on) rpc('cursor_ensure_sdk');
-  else toast('Pi is the default agent for new threads.');
+  else if(!quiet) toast('Pi is the default agent for new threads.');
   connectionOptions();
+}
+function setOpencodeAgent(on,{quiet=false}={}) {
+  if(busy) {toast('Wait for the thread to finish before changing the agent.');return;}
+  if(on && cursorAgentOn()) setCursorAgent(false,{quiet:true});
+  store('defaultHarness',on?'opencode':'pi');
+  if(on) rpc('opencode_ensure_sdk');
+  else if(!quiet) toast('Pi is the default agent for new threads.');
+  connectionOptions();
+}
+function opencodeAgentRow() {
+  const on=opencodeAgentOn();
+  const snap=opencodeSnapshot;
+  let hint=on?'New threads use OpenCode. Sonic downloads the SDK and CLI when you turn this on.':'Off — new threads use Pi Durable.';
+  if(on && snap && !snap.ready) hint=snap.sdkReady===false || snap.cliReady===false?'Installing OpenCode…':'Preparing OpenCode…';
+  return row('layers','OpenCode agent',hint,()=>setOpencodeAgent(!on),on);
 }
 function cursorAgentRow() {
   const on=cursorAgentOn();
@@ -327,6 +348,16 @@ function deliverCursorEvent(e) {
 }
 function isCursorDelivery(e) {
   return e.kind==='cursor_auth' || (typeof e.kind==='string' && e.kind.startsWith('cursor_'));
+}
+function applyOpencodeSnapshot(data) {
+  if(data) opencodeSnapshot=data;
+}
+function handleOpencodeResponse(e) {
+  if(e.opencode) applyOpencodeSnapshot(e.opencode);
+  if(sheet==='connection') connectionOptions();
+}
+function isOpencodeDelivery(e) {
+  return typeof e.kind==='string' && e.kind.startsWith('opencode_');
 }
 function cursorAuthNote() {
   const fallback=cursorAgentOn()?
@@ -382,9 +413,10 @@ function connectionOptions() {
     key.append(icon('right'));panel.append(el('div','caption','Model provider'),key);
   }
   if(termuxRuntime() || standalone()) {
-    panel.append(el('div','caption','Agent'),cursorAgentRow(),
+    panel.append(el('div','caption','Agent'),cursorAgentRow(),opencodeAgentRow(),
       el('div','caption','Cursor sign-in'),cursorAuthNote(),...cursorAuthActions());
     rpc('cursor_auth_status');
+    rpc('opencode_status');
   }
   panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
   if(standalone()) panel.append(el('div','caption','Project access'),el('p','',accessNote),el('p','',storageNote));
@@ -548,7 +580,7 @@ function open(thread,resume=false) {
   activity='';outcome='Ready';setTokens(0);
   importing=false;pendingImages=[];setImages([]);sync();
   rpc('open',{cwd:current.cwd,session:current.session,resume,harness:current.harness});
-  const agentLabel=current.harness==='cursor'?'Cursor':'Pi';
+  const agentLabel=current.harness==='cursor'?'Cursor':current.harness==='opencode'?'OpenCode':'Pi';
   clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed(
     standalone()?'The workspace took too long to open. Try again.':
     `${agentLabel} did not start. Check Termux setup and reconnect.`
@@ -562,9 +594,11 @@ function failed(error) {
 }
 $('more').onclick=()=>{
   modal('options',base(current.cwd));
-  panel.append(el('div','caption','Harness'),harnessRow('pi'),harnessRow('cursor'),
+  panel.append(el('div','caption','Harness'),harnessRow('pi'),harnessRow('cursor'),harnessRow('opencode'),
     el('p','',current.harness==='cursor'?
       'Cursor runs through @cursor/sdk with project rules and command approval for shell tools.':
+      current.harness==='opencode'?
+      'OpenCode runs a local server via @opencode-ai/sdk. Configure model providers with the OpenCode CLI.':
       'Pi Durable is Sonic’s default local agent runtime.'));
 };
 $('chooseModel').onclick=()=>$('model').click();
@@ -666,9 +700,9 @@ function showModels() {
   }
   if(!models.length) {
     if(standalone()) panel.append(el('p','','No models available. Try reconnecting your provider.'),button('Manage providers',manageProvider));
-    else panel.append(el('p','',current?.harness==='cursor'?
-      'Turn on Cursor in Settings and sign in, or set CURSOR_API_KEY.':
-      'No models from Pi yet. In Termux run `pi`, use /login, pick a default with /model if needed, then tap Settings and reconnect Sonic.'));
+    else if(current?.harness==='cursor') panel.append(el('p','','Turn on Cursor in Settings and sign in, or set CURSOR_API_KEY.'));
+    else if(current?.harness==='opencode') panel.append(el('p','','Turn on OpenCode in Settings and wait for install to finish. Configure model providers in OpenCode after the first thread opens.'));
+    else panel.append(el('p','','No models from Pi yet. In Termux run `pi`, use /login, pick a default with /model if needed, then tap Settings and reconnect Sonic.'));
     return;
   }
   if(standalone()) panel.append(row('layers',provider,'Switch or manage providers',manageProvider));
@@ -780,7 +814,7 @@ function sync() {
     $('model').replaceChildren(selectedModel?.provider?providerIcon(selectedModel.provider):icon('layers'),el('span','',modelName),icon('down'));
     $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
     $('chooseModel').disabled=$('model').disabled=!ready || busy;$('changes').disabled=$('artifacts').disabled=!ready;
-    $('newSubagent').disabled=!ready || stopping || needsProvider() || current?.harness==='cursor';
+    $('newSubagent').disabled=!ready || stopping || needsProvider() || current?.harness==='cursor' || current?.harness==='opencode';
     $('newSubagent').hidden=current?.depth>=2;
     $('welcome').hidden=!ready || !!log.childElementCount || busy;
     $('activity').hidden=!busy && phase!=='starting';
@@ -921,6 +955,11 @@ function problem(e) {
     if(e.error) toast(e.error);
     return;
   }
+  if(e.command?.startsWith('opencode_')) {
+    handleOpencodeResponse(e);
+    if(e.error) toast(e.error);
+    return;
+  }
   if(['get_available_thinking_levels','get_available_models'].includes(e.command)) {
     if(sheet==='models') panel.replaceChildren(el('p','error',e.error));return;
   }
@@ -967,7 +1006,13 @@ window.receive=e=>{
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
+  if(isOpencodeDelivery(e)) {
+    handleOpencodeResponse(e);
+    if(e.kind==='opencode_ensure_sdk' && opencodeAgentOn()) toast(e.opencode?.ready?'OpenCode is ready.':'OpenCode enabled. Finishing install…');
+    return;
+  }
   if(e.kind==='error' && e.command?.startsWith('cursor_')) {problem(e);return;}
+  if(e.kind==='error' && e.command?.startsWith('opencode_')) {problem(e);return;}
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
   switch(e.kind) {
@@ -993,6 +1038,7 @@ window.receive=e=>{
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');
       if(e.cursor) applyCursorSnapshot(e.cursor);
+      if(e.opencode) applyOpencodeSnapshot(e.opencode);
       if(standalone()) {
         provider=Device.provider();
         if(loginComplete) {

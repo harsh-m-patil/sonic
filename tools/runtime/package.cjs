@@ -84,6 +84,10 @@ function scripts(from,to,relative='') {
   }
 }
 scripts(modules,data+'/node_modules');
+for (const name of ['opencode-linux-arm64','opencode-linux-arm64-musl']) {
+  const oc = path.join(modules,name,'bin','opencode');
+  if (fs.existsSync(oc)) {copy(oc,data+'/bin/opencode');break;}
+}
 // Pi's loopback page is sent before token exchange and the Keystore write.
 // Change only the bundled page copy, not the provider or its callback checks.
 const page=data+'/node_modules/@earendil-works/pi-ai/dist/utils/oauth-page.js';

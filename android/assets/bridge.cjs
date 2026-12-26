@@ -233,7 +233,8 @@ function message(m,history=false) {
 }
 const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
 const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level',
-  'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout','cursor_ensure_sdk']);
+  'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout','cursor_ensure_sdk',
+  'opencode_ensure_sdk','opencode_status']);
 async function main() {
   const cursorAuth = createCursorAuth();
   const timeout=setTimeout(()=>process.exit(1),15000);
@@ -290,7 +291,7 @@ async function main() {
         if(event.kind==='closed') release(thread);
         else if(event.kind==='idle') retire(thread);
       };
-      const runtimeDeps={home,openDurable,openCursor,cursorAuth,login,format:{message,text,tool,result,tokens,model}};
+      const runtimeDeps={home,openDurable,openCursor,openOpencode,cursorAuth,login,format:{message,text,tool,result,tokens,model}};
       thread.opening=openHarness(dir,thread,emit,launch,seed,harness,runtimeDeps).then(runtime=>Object.assign(thread,runtime));
     }
     thread.holds++;
@@ -319,7 +320,7 @@ async function main() {
       child.holds--;retire(child);
     }
   }
-  send({kind:'connected',home:projects,cursor:await cursorAuth.view().catch(()=>({phase:'idle',sdkReady:cursorSdkInstalled(),signedIn:false}))});
+  send({kind:'connected',home:projects,cursor:await cursorAuth.view().catch(()=>({phase:'idle',sdkReady:cursorSdkInstalled(),signedIn:false})),opencode:opencodeRuntimeStatus()});
   try {
     for await(const raw of input) {
       const req=JSON.parse(raw);
@@ -347,6 +348,13 @@ async function main() {
         else if(type==='cursor_auth_logout') {
           respond({cursor:await cursorAuth.logout()});
         }
+        else if(type==='opencode_ensure_sdk') {
+          await ensureOpencodeInstalled();
+          respond({opencode:opencodeRuntimeStatus()});
+        }
+        else if(type==='opencode_status') {
+          respond({opencode:opencodeRuntimeStatus()});
+        }
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);
         else if(type==='diff') diff(child,req).then(respond,fail);
@@ -360,6 +368,6 @@ async function main() {
         } else throw Error('Unknown request');
       } catch(err) {fail(err);}
     }
-  } finally {disconnected=true;socket.destroy();login?.close();await Promise.all([...threads.values()].map(release));}
+  } finally {disconnected=true;socket.destroy();login?.close();await Promise.all([...threads.values()].map(release));releaseOpencodeRuntime();}
 }
 main().catch(err=>{console.error(err.message);process.exitCode=1});

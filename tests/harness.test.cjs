@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'sonic-harness-'));
+const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sonic-harness-'));
 const session = '00000000-0000-4000-8000-000000000001';
 const pocket = path.join(dir, 'pocket');
 fs.mkdirSync(pocket, {recursive: true});
@@ -24,4 +24,10 @@ test('harness metadata defaults to Pi and locks after first use', () => {
   assert.equal(resolveHarness(pocket, session, 'pi'), 'pi');
   assert.equal(readMeta(pocket, session).harness, 'pi');
   assert.equal(readMeta(pocket, session).agentId, undefined);
+});
+
+test('switching harness away from OpenCode clears opencodeSessionId', () => {
+  writeMeta(pocket, session, {harness: 'opencode', opencodeSessionId: 'ses-1', modelId: 'anthropic:claude'});
+  assert.equal(resolveHarness(pocket, session, 'pi'), 'pi');
+  assert.equal(readMeta(pocket, session).opencodeSessionId, undefined);
 });
