@@ -1,6 +1,6 @@
 # Sonic
 
-Android coding assistant powered by Pi Durable. The Java activity, offline WebView interface and coding tools run locally on your phone. Model requests, including relevant code and attachments, go to your chosen AI provider.
+Sonic is an Android harness on top of other harnesses: Pi Durable, Cursor and OpenCode. The Java activity, offline WebView interface and coding tools run locally on your phone. Model requests, including relevant code and attachments, go to your chosen AI provider.
 
 See the [architecture map](architecture.html) for components, data flow and trust boundaries.
 

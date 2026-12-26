@@ -1,145 +1,108 @@
 import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import {
-  ArrowDown, ArrowUp, ArrowUpRight, BatteryFull, Check, ChevronDown,
-  FileCode2, GitBranch, GitCompareArrows, Github, Layers, Menu, Plus,
-  RotateCcw, ShieldCheck, Signal, SquareTerminal, Terminal, Wifi, X,
-} from 'lucide-react'
+import { Check, Copy, Github, Plus } from 'lucide-react'
+import Bento from './bento.jsx'
+import { InboxPhone, ThreadPhone } from './app/preview.jsx'
 import './style.css'
 
 const repo = 'https://github.com/harsh-m-patil/sonic'
-const docs = `${repo}#readme`
 
 function Brand() {
-  return <a className="brand" href="#top"><img src="./sonic.svg?v=4" alt="" />Sonic</a>
+  return <a className="brand" href="#top"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1.1 10.5A11 11 0 0 1 14 1.18C9.4 1.8 6 3.55 6 6.1C6 8.6 8.6 9.7 12 9.7C17.4 9.7 20.6 9.7 22.9 13.5A11 11 0 0 1 10 22.82C14.6 22.2 18 20.45 18 17.9C18 15.4 15.4 14.3 12 14.3C6.6 14.3 3.4 14.3 1.1 10.5ZM18 2.78A11 11 0 0 1 22.73 9.6C18.8 6.5 11 8.6 8.35 6.2Q10 3.4 18 2.78ZM6 21.22A11 11 0 0 1 1.27 14.4C5.2 17.5 13 15.4 15.65 17.8Q14 20.6 6 21.22Z" /></svg>Sonic</a>
 }
 
-function Header() {
-  const [open, setOpen] = useState(false)
-  return <header onKeyDown={e => e.key === 'Escape' && setOpen(false)}>
-    <div className="wrap bar">
-      <Brand />
-      <nav id="links" className={open ? 'open' : ''} onClick={() => setOpen(false)}>
-        <a href="#features">Features</a>
-        <a href="#setup">Setup</a>
-        <a href="#faq">FAQ</a>
-        <a href={docs}>Docs <ArrowUpRight /></a>
-      </nav>
-      <a className="pill small" href={repo}><Github />GitHub</a>
-      <button className="menu" aria-label="Menu" aria-controls="links" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? <X /> : <Menu />}
-      </button>
-    </div>
-  </header>
+const agents = [
+  ['Pi Durable', 'Sign in to a model provider or use an API key. Runs up to three subagents at once.',
+    <svg viewBox="165.29 165.29 469.43 469.43"><path fill="#f09082" d="M165.29 165.29h352.07V400H400V282.65H165.29Z" /><path fill="#4d9abf" d="M165.29 282.65h117.36V400H400v117.36H282.65v117.36H165.29Z" /><path fill="#f1be58" d="M517.36 400h117.36v234.72H517.36Z" /></svg>],
+  ['Cursor', 'Sign in with your Cursor account and use its models. No subagents yet.',
+    <svg viewBox="0 0 466.73 532.09"><path fill="#edecec" d="M457.43,125.94L244.42,2.96c-6.84-3.95-15.28-3.95-22.12,0L9.3,125.94c-5.75,3.32-9.3,9.46-9.3,16.11v247.99c0,6.65,3.55,12.79,9.3,16.11l213.01,122.98c6.84,3.95,15.28,3.95,22.12,0l213.01-122.98c5.75-3.32,9.3-9.46,9.3-16.11v-247.99c0-6.65-3.55-12.79-9.3-16.11h-.01ZM444.05,151.99l-205.63,356.16c-1.39,2.4-5.06,1.42-5.06-1.36v-233.21c0-4.66-2.49-8.97-6.53-11.31L24.87,145.67c-2.4-1.39-1.42-5.06,1.36-5.06h411.26c5.84,0,9.49,6.33,6.57,11.39h-.01Z" /></svg>],
+  ['OpenCode', 'Use the model providers you’ve set up in OpenCode. No subagents yet.',
+    <svg viewBox="128 96 256 320"><path fill="#5a5858" d="M320 224V352H192V224H320Z" /><path fill="#fff" fillRule="evenodd" d="M384 416H128V96H384V416ZM320 160H192V352H320V160Z" /></svg>],
+]
+
+// Each logo sits on a tilted tile that drifts; inside the hero it also follows the pointer.
+function Logo({ index }) {
+  return <span className="tile" aria-hidden="true"><span>{agents[index][2]}</span></span>
 }
 
-// Vary the crest and phase across the strands to form a single twisted ribbon.
-function SignalWave() {
-  return <svg className="wave" viewBox="0 0 1600 760" preserveAspectRatio="none" aria-hidden="true">
-    {Array.from({ length: 55 }, (_, i) => {
-      const t = i / 54
-      return <path key={i} d={`M-10 ${610 + 120*t}
-        C300 ${800 - 175*t} 520 ${555 + 240*t} 740 ${640 - 145*t}
-        S970 ${40 + 580*t} 1190 ${340 + 85*t}
-        S1470 ${740 - 740*t} 1620 ${245 - 215*t}`} />
-    })}
-  </svg>
-}
-
-function Preview() {
-  const [decision, decide] = useState(null)
-  return <section className="scene" data-result={decision} aria-label="Interactive example: approve or deny a test run">
-    <SignalWave />
-    <div className="phone" id="demo">
-      <div className="status" aria-hidden="true">9:41 <span /><Wifi /><Signal /><BatteryFull /></div>
-      <div className="appbar"><Menu /><strong>portfolio</strong><ChevronDown /><span /><GitBranch /><Layers /></div>
-      <div className="chat">
-        <div className="request">Add a dark mode toggle to the navbar and test it.</div>
-        <strong><img src="./sonic.svg?v=4" alt="" />Pi</strong>
-        I’ll add a theme toggle and save your preference across visits.
-        <div className="activity">
-          <div><FileCode2 />Read <code>Navbar.tsx</code><Check /></div>
-          <div><FileCode2 />Edited <code>Navbar.tsx</code><Check /></div>
-          <div><FileCode2 />Edited <code>theme.css</code><Check /></div>
-        </div>
-        <div className="approval" aria-live="polite">
-          {decision ? <>
-            <strong><Terminal />npm test</strong>
-            <p>{decision === 'deny' ? 'Command denied. Tests skipped.' : 'All 12 tests passed.'}</p>
-            <button onClick={() => decide(null)}><RotateCcw /> Replay demo</button>
-          </> : <>
-            <strong><Terminal />Run command?</strong>
-            <code>npm test</code>
-            <div><button onClick={() => decide('deny')}>Deny</button><button onClick={() => decide('allow')}>Allow once</button></div>
-          </>}
-        </div>
+function Hero() {
+  const follow = e => {
+    const box = e.currentTarget.getBoundingClientRect()
+    e.currentTarget.style.setProperty('--x', ((e.clientX - box.left) / box.width - .5).toFixed(3))
+    e.currentTarget.style.setProperty('--y', ((e.clientY - box.top) / box.height - .5).toFixed(3))
+  }
+  return <section className="hero wrap" onPointerMove={follow}>
+    <div className="intro">
+      <h1>Your coding agents, on your phone.</h1>
+      <p>Sonic is one harness on top of the others. Run Pi, Cursor and OpenCode on Android, and approve commands before they run.</p>
+      <div className="actions">
+        <a className="button primary" href="#install">Install Sonic</a>
+        <a className="button" href={repo}><Github />View source</a>
       </div>
-      <div className="composer" aria-hidden="true"><Plus />Message Pi…<span /><ArrowUp /></div>
     </div>
-    <div className="readout">Demo / {decision === 'allow' ? 'Tests passed' : decision === 'deny' ? 'Tests skipped' : 'Awaiting approval'}</div>
+    <div className="phones"><InboxPhone /><ThreadPhone />{agents.map(([name], i) => <Logo key={name} index={i} />)}</div>
   </section>
 }
 
-const features = [
-  [SquareTerminal, 'Local workspaces', 'Create a workspace, import a ZIP, or clone a public GitHub project. Pi edits files on your phone.'],
-  [ShieldCheck, 'Command approvals', 'Inspect shell commands before they run. Allow one command, approve the task, or deny it.'],
-  [GitCompareArrows, 'Git diff review', 'See staged and unstaged changes together in a native Android diff viewer.'],
-]
+const commands = `git clone ${repo}.git\ncd sonic\nmake build`
 
-function Setup() {
-  return <section className="split" id="setup">
-    <h2>Get started</h2>
-    <ol>
-      <li><h3>Install Sonic</h3>
-        <p>Open <b>Sonic.apk</b> on an ARM64 Android phone. Sonic prepares its tools automatically. See the <a href={`${repo}#build`}>build instructions</a> to create a local APK.</p>
-      </li>
-      <li><h3>Connect a provider</h3>
-        <p>Tap <b>Sign in or add API key</b>. Use your provider’s account sign-in where supported, or enter a key. Credentials are encrypted on your device. Provider usage may cost extra.</p>
-      </li>
-      <li><h3>Start a project</h3>
-        <p>Choose <b>New Project</b> to start from scratch, import a ZIP or clone a public GitHub repo. Describe what you want to build.</p>
-      </li>
-    </ol>
+function Install() {
+  const [copied, setCopied] = useState('')
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(commands); setCopied('Copied') }
+    catch { setCopied('Select the text to copy it') }
+  }
+  return <section className="wrap install" id="install">
+    <div>
+      <h2>Build it and open it.</h2>
+      <p className="lead">There’s no ready-made APK yet. Build Sonic on an ARM64 machine, which can be a phone running Termux.</p>
+      <a href={`${repo}#build`}>What you need to build</a>
+    </div>
+    <div>
+      <div className="terminal">
+        <pre tabIndex="0" aria-label="Build commands">{commands}</pre>
+        <button className="button" onClick={copy}>{copied === 'Copied' ? <Check /> : <Copy />}<span aria-live="polite">{copied || 'Copy'}</span></button>
+      </div>
+      <ol>
+        <li>Open <b>Sonic.apk</b> on an ARM64 phone with Android 8 or later.</li>
+        <li>Sign in to a provider, or paste an API key.</li>
+        <li>Tap <b>New Project</b>. Start empty, import a ZIP or clone a public GitHub repo.</li>
+      </ol>
+    </div>
   </section>
 }
 
 const questions = [
-  ['Do I need Termux or a computer?', 'No for the default bundled runtime. You can optionally switch to Termux in Settings if you already use Pi there.'],
-  ['Does my code stay on my phone?', 'Project files live on your phone, but Pi sends model requests, including relevant code and attached images, to your configured provider. Export project ZIPs before uninstalling.'],
-  ['What can Pi access?', 'Pi reads and edits files directly. Commands require approval and have the same access as Sonic, including other projects. Only work with code you trust.'],
-  ['Can I leave a task running?', 'Yes. Enable notifications for completion and approval requests. Reopening Sonic reconnects to the active task unless Android has stopped the runtime.'],
+  ['Is Sonic a coding agent?', 'No. It’s a harness that runs on top of other harnesses: Pi, Cursor and OpenCode. Sonic gives them one place on your phone for threads, approvals and diffs.'],
+  ['Does my code leave the phone?', 'Your files, thread history and tools stay on the phone. Prompts, relevant code and attached pictures go to the AI provider you choose. Provider sign-ins you add in Sonic are encrypted with Android Keystore.'],
+  ['What can the agents access?', 'They edit files without asking. Commands need your approval, then run with Sonic’s own access, which includes your other Sonic projects. Only work with code you trust.'],
+  ['Do I need Termux to use it?', 'No. Sonic brings its own tools. If you already have a Termux setup you like, switch to it in Settings.'],
+  ['Will a task survive if I close the app?', 'Usually. Reopening Sonic reconnects you to the running task. Android can still stop the app, and a stopped task doesn’t continue by itself.'],
+  ['What does it cost?', 'Your AI provider bills you for model use. API usage can be charged separately from a chat subscription.'],
+  ['What happens if I uninstall?', 'Your projects and history go with it. Export each project as a ZIP first. The ZIP leaves out Git history and node_modules.'],
 ]
 
 function App() {
   return <div id="top">
-    <Header />
-    <main className="wrap">
-      <div className="hero">
-        <div className="intro">
-          <div className="eyebrow"><Terminal /> Sonic for Android</div>
-          <h1>Your code,<br /><em>in your pocket.</em></h1>
-          <p>Build with the Pi coding agent on Android. Edit files, approve commands, and review diffs without setting up a terminal.</p>
-          <div className="actions">
-            <a className="pill" href="#setup">Get started <ArrowDown /></a>
-            <a href="#demo" onClick={e => {
-              e.preventDefault()
-              document.querySelector('.approval button:last-child').focus()
-              document.getElementById('demo').scrollIntoView({ block: 'center' })
-            }}>Try the demo <ArrowDown /></a>
-          </div>
-        </div>
-        <Preview />
-      </div>
-      <section id="features" aria-label="Features">
-        {features.map(([Icon, title, text]) => <article key={title}><Icon /><h3>{title}</h3><p>{text}</p></article>)}
+    <header><div className="wrap">
+      <Brand />
+      <nav aria-label="Main"><a href="#harnesses">Harnesses</a><a href="#features">Features</a><a href="#questions">Questions</a><a href={`${repo}#readme`}>Docs</a><a href={repo}>GitHub</a></nav>
+    </div></header>
+    <main>
+      <Hero />
+      <section className="wrap" id="harnesses">
+        <h2>Pick a harness for each thread.</h2>
+        <p className="lead">Choose before your first message. The thread keeps that harness and its history.</p>
+        <div className="agents">{agents.map(([name, text], i) => <article key={name}><Logo index={i} /><h3>{name}</h3><p>{text}</p></article>)}</div>
       </section>
-      <Setup />
-      <section className="split" id="faq">
-        <h2>Frequently asked<br />questions</h2>
+      <Bento />
+      <Install />
+      <section className="wrap questions" id="questions">
+        <h2>Questions</h2>
         <div>{questions.map(([q, a]) => <details key={q}><summary>{q}<Plus /></summary><p>{a}</p></details>)}</div>
       </section>
     </main>
-    <footer className="wrap"><Brand /><a href={docs}>Documentation <ArrowUpRight /></a><a href={repo}>GitHub <ArrowUpRight /></a></footer>
+    <footer><div className="wrap"><Brand /><nav aria-label="Footer"><a href={`${repo}#readme`}>Docs</a><a href={`${repo}/releases`}>Releases</a><a href={repo}>GitHub</a></nav></div></footer>
   </div>
 }
 
