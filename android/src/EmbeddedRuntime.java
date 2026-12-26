@@ -34,7 +34,7 @@ final class EmbeddedRuntime {
             unpack(source,staging);
             Properties links=new Properties();
             try(InputStream input=Files.newInputStream(staging.resolve("links.properties"))) {links.load(input);}
-            Files.createDirectory(staging.resolve("bin"));Files.createDirectory(staging.resolve("lib"));
+            Files.createDirectories(staging.resolve("bin"));Files.createDirectories(staging.resolve("lib"));
             for(String alias:links.stringPropertyNames()) {
                 String name=links.getProperty(alias);
                 if(!alias.matches("(bin|lib)/[a-zA-Z0-9_+.-]+") || !name.matches("libsonic_[0-9]+\\.so"))

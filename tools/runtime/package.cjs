@@ -22,14 +22,18 @@ const mkdir=dir=>fs.mkdirSync(dir,{recursive:true});
 const copy=(src,dest)=>{mkdir(path.dirname(dest));fs.copyFileSync(src,dest);};
 mkdir(lib);mkdir(path.dirname(asset));
 const native=new Map(),links=new Map();
-function include(file,alias) {
+function shipNative(file,alias) {
   file=fs.realpathSync(file);
-  if(!file.startsWith(prefix+'/')) throw Error('Unexpected native source '+file);
   if(!native.has(file)) {
     const name=`libsonic_${native.size}.so`;
     copy(file,path.join(lib,name));native.set(file,name);
   }
   links.set(alias,native.get(file));
+}
+function include(file,alias) {
+  file=fs.realpathSync(file);
+  if(!file.startsWith(prefix+'/')) throw Error('Unexpected native source '+file);
+  shipNative(file,alias);
 }
 const commands=['node','git','bash','rg','fd','grep','sed','find','diff','coreutils','curl','gawk'];
 for(const command of [...commands,'git-remote-http']) {
@@ -86,7 +90,7 @@ function scripts(from,to,relative='') {
 scripts(modules,data+'/node_modules');
 for (const name of ['opencode-linux-arm64','opencode-linux-arm64-musl']) {
   const oc = path.join(modules,name,'bin','opencode');
-  if (fs.existsSync(oc)) {copy(oc,data+'/bin/opencode');break;}
+  if (fs.existsSync(oc)) {shipNative(oc,'bin/opencode');break;}
 }
 // Pi's loopback page is sent before token exchange and the Keystore write.
 // Change only the bundled page copy, not the provider or its callback checks.
