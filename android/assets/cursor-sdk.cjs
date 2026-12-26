@@ -24,7 +24,9 @@ async function ensureCursorSdkInstalled() {
   fs.mkdirSync(base, {recursive: true, mode: 0o700});
   const prefix = process.env.PREFIX || process.env.SONIC_RUNTIME;
   if (!prefix) throw Error('No npm runtime is available to install the Cursor SDK.');
-  const npmCli = path.join(prefix, 'npm', 'bin', 'npm-cli.js');
+  const npmCli = [path.join(prefix, 'npm'), path.join(prefix, 'lib', 'node_modules', 'npm')]
+    .map(dir => path.join(dir, 'bin', 'npm-cli.js')).find(file => fs.existsSync(file));
+  if (!npmCli) throw Error('npm was not found. In Termux run `pkg install nodejs`, then try again.');
   const run = require('node:util').promisify(execFile);
   await run(process.execPath, [
     npmCli, 'install', '--prefix', base, '--ignore-scripts', '--save-exact',
