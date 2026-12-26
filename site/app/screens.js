@@ -1,5 +1,5 @@
 // Markup captured from the running app (android/assets), trimmed to what each preview shows.
-const icon = name => `<svg aria-hidden="true"><use href="#${name}"></use></svg>`
+const icon = (name, tone) => `<svg aria-hidden="true"${tone ? ` data-tone="${tone}"` : ''}><use href="#${name}"></use></svg>`
 
 export const thread = `<section id="chat">
   <header inert>
@@ -38,23 +38,27 @@ export function messages(state) {
 
 const folder = (name, total = '', image = 'projectIcon') => `<button class="row folder-row">${icon(image)}<span>${name}</span>${total && `<b class="folder-total">${total}</b>`}${icon('right')}</button>`
 
+const statusIcons = { Running: ['runningIcon', 'working'], Review: ['promptIcon', 'review'], Finished: ['doneIcon', 'done'] }
+const state = (id, title, note, status) => `<button id="${id}">${icon(...status)}<span>${title}</span><small>${note}</small><b>1</b></button>`
+const agent = (title, note, state, depth) => `<button class="row" style="--depth:${depth}">${icon(...statusIcons[state])}<span>${title}<small class="thread-details"><span>${note}</span><b class="thread-state">${state}</b></small></span></button>`
+const shelf = (image, name, total) => `<button class="section-head shelf">${icon(image)}<span>${name} <b>${total}</b></span>${icon('right')}</button>`
+
 export const inbox = `<section id="projects"><main><div class="page">
   <header><button id="disconnect" class="settings-link">${icon('mark')}<span>Settings</span></button><span class="spacer"></span><button>${icon('search')}</button><button>${icon('addFolder')}</button></header>
   <h1>Inbox</h1>
-  <div class="inbox-grid">
-    <button id="allAgents">${icon('agentsIcon')}<span>All Agents <b>4</b></span></button>
-    <button id="attention">${icon('alert')}<span>Needs Attention <b>1</b></span><small>1 finished</small></button>
-    <button id="working">${icon('workingIcon')}<span>Working <b>1</b></span></button>
-    <button id="inReview">${icon('reviewIcon')}<span>In Review <b>1</b></span></button>
+  <div class="inbox-strip">
+    ${state('attention', 'Attention', 'Fix the contact form', ['bellIcon', 'attention'])}
+    ${state('working', 'Working', 'Import bank statements', statusIcons.Running)}
+    ${state('inReview', 'Review', 'Add a dark mode toggle', statusIcons.Review)}
   </div>
+  <div class="line group-title"><h2>Threads</h2><button id="allAgents">All <b>3</b>${icon('right')}</button></div>
+  <div class="threads">${agent('Add a dark mode toggle', '~/portfolio', 'Review', 0)}${agent('Import bank statements', '~/expenses', 'Running', 0)}${agent('Fix the contact form', '~/portfolio', 'Finished', 0)}</div>
+  ${shelf('moonIcon', 'Snoozed', 1)}${shelf('archive', 'Archived', 3)}
   <div class="line group-title"><h2>Projects</h2><button>${icon('addFolder')}</button></div>
   <div id="projectList">${folder('portfolio', '2')}${folder('expenses')}</div>
   <button id="newProject" class="row">${icon('plus')}New Project</button>
-  <div class="line group-title"><h2>Workspaces</h2></div>${folder('cookbook', '', 'folder')}
 </div></main>
 <footer><div id="quickComposer" class="line"><button class="icon-btn">${icon('plus')}</button><textarea id="quickDraft" rows="1" placeholder="Plan, ask, build…"></textarea><button class="icon-btn">${icon('mic')}</button></div></footer></section>`
-
-const agent = (title, note, state, depth) => `<button class="row" style="--depth:${depth}">${icon(depth ? 'branch' : 'bubble')}<span>${title}<small class="thread-details"><span>${note}</span><b class="thread-state">${state}</b></small></span></button>`
 
 export const lineage = `<div data-view="lineage"><button id="lineage">${icon('branch')}<span>3 subagents · 1 to review</span>${icon('right')}</button>
   <div class="threads">${agent('Plan the release', 'Root thread', 'Running', 0)}${agent('Check the UI', 'Subagent of Plan the release', 'Running', 1)}${agent('Review the tests', 'Subagent of Plan the release', 'Review', 1)}${agent('Read the docs', 'Subagent of Plan the release', 'Finished', 1)}</div></div>`

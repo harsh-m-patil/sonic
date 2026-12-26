@@ -37,6 +37,20 @@ function threadStatus(t) {
   return runs.get(t.session) || t.result ||
     (snoozed(t)?'Snoozed · '+wakeLabel(t.snoozedUntil):woke(t) && !t.settledAt?'Woke':'');
 }
+const STATUS_ICONS={Running:['runningIcon','working'],Stopping:['runningIcon','working'],Review:['promptIcon','review'],
+  Failed:['warningIcon','failed'],Finished:['doneIcon','done']};
+function toneIcon(name,tone) {
+  const svg=icon(name);
+  if(tone) svg.setAttribute('data-tone',tone);
+  return svg;
+}
+// A thread's icon shows its run status first, then where it is filed.
+function threadIcon(t) {
+  const status=STATUS_ICONS[runs.get(t.session) || t.result];
+  if(status) return toneIcon(...status);
+  const state=threadState(t);
+  return icon(SHELVES[state] || (state==='pinned'?'pin':t.parent?'branch':'bubble'));
+}
 // Waking counts as activity, so an old thread doesn't settle as soon as it returns.
 function wake(t) {
   if(t.snoozedUntil) t.unsettledAt=Math.max(t.unsettledAt || 0,Math.min(Date.now(),t.snoozedUntil));
@@ -49,10 +63,13 @@ function reactivate(session) {
   wake(t);delete t.settledAt;t.unsettledAt=Date.now();
 }
 const SECTIONS={pinned:'Pinned',active:'Active',snoozed:'Snoozed',settled:'Settled'};
+const SHELVES={snoozed:'moonIcon',settled:'settledIcon'}; // Threads put away for now.
+const INBOX_THREADS={inbox:true,limit:5};
 const openSections=new Set(JSON.parse(localStorage.getItem('sections') || '["pinned","active"]'));
 // Splits a thread list into its state sections. Searching looks through the
-// collapsed ones too.
-function sectioned(threads,query) {
+// collapsed ones too. A limit shortens Active, but never hides a thread with
+// something to report.
+function sectioned(threads,query,limit=Infinity) {
   const groups={pinned:[],active:[],snoozed:[],settled:[]},folders=[];
   for(const t of threads) if(t.session) groups[threadState(t)].push(t);else folders.push(t);
   groups.pinned.sort((a,b)=>a.pinnedAt-b.pinnedAt);
@@ -62,7 +79,11 @@ function sectioned(threads,query) {
     if(query) return rows;
     const open=openSections.has(section),head={section,count:rows.length,open};
     // The open thread stays visible in a collapsed section.
-    const shown=open?rows:rows.filter(t=>t.session===current?.session);
+    let shown=open?rows:rows.filter(t=>t.session===current?.session);
+    if(open && section==='active') {
+      shown=rows.filter((t,i)=>i<limit || threadStatus(t) || t.session===current?.session);
+      if(shown.length<rows.length) shown.push({more:rows.length});
+    }
     return section==='active' && !groups.pinned.length?shown:[head,...shown];
   })];
 }
@@ -71,21 +92,30 @@ function sectionRow({section,count,open}) {
     if(open) openSections.delete(section);else openSections.add(section);
     store('sections',JSON.stringify([...openSections]));
     for(const list of document.querySelectorAll('.threads')) list.refreshThreads?.();
-  },'section-head');
-  head.append(el('span','',SECTIONS[section]+' '+count),icon(open?'down':'right'));
+  },'section-head'+(SHELVES[section]?' shelf':''));
+  const label=el('span','',SECTIONS[section]+' ');label.append(el('b','',String(count)));
+  if(SHELVES[section]) head.append(icon(SHELVES[section]));
+  head.append(label,icon(open?'down':'right'));
   head.setAttribute('aria-expanded',String(open));return head;
 }
 function updateInbox() {
   const threads=activeThreads();
-  const attention=threads.filter(t=>inboxFilters.attention.match(t) && !snoozed(t));
-  const failed=attention.filter(t=>t.result==='Failed').length,finished=attention.length-failed;
-  $('allCount').textContent=String(threads.length);
-  $('attentionCount').textContent=String(attention.length);
-  $('workingCount').textContent=String(threads.filter(inboxFilters.working.match).length);
-  $('reviewCount').textContent=String(threads.filter(inboxFilters.inReview.match).length);
-  const note=$('attentionNote');note.replaceChildren();note.hidden=!attention.length;
-  if(failed) note.append(el('strong','',failed+' failed'));
-  if(finished) note.append((failed?' · +':'')+finished+' finished');
+  // Failures come first, so the row names the thread its warning is about.
+  const attention=threads.filter(t=>inboxFilters.attention.match(t) && !snoozed(t))
+    .sort((a,b)=>(b.result==='Failed')-(a.result==='Failed'));
+  const failed=attention.filter(t=>t.result==='Failed').length;
+  const working=threads.filter(inboxFilters.working.match),review=threads.filter(inboxFilters.inReview.match);
+  // Only states with threads in them get a row.
+  const show=(id,counter,rows,note='')=>{
+    const item=$(id);item.hidden=!rows.length;$(counter).textContent=String(rows.length);
+    item.querySelector('small').textContent=rows.length?(rows[0].title || 'New thread')+(rows.length>1?` +${rows.length-1} more`:''):'';
+    item.setAttribute('aria-label',`${inboxFilters[id].title}: ${rows.length}${note}. ${item.querySelector('small').textContent}`);
+  };
+  show('attention','attentionCount',attention,` (${failed} failed, ${attention.length-failed} finished)`);
+  show('working','workingCount',working);show('inReview','reviewCount',review);
+  $('attention').querySelector('svg').replaceWith(failed?toneIcon('warningIcon','failed'):toneIcon('bellIcon','attention'));
+  $('caughtUp').hidden=!!(attention.length || working.length || review.length);
+  $('states').hidden=$('allAgents').hidden=!threads.length;$('allCount').textContent=String(threads.length);
   const archived=recent.length-threads.length;
   $('archived').hidden=!archived;$('archivedCount').textContent=String(archived);
   if(sheet==='agents') refreshAgents?.();
@@ -191,13 +221,13 @@ function projects() {
   // A new thread with an unsent draft doesn't have a history row yet.
   if(current && draft.value.trim() && !recent.some(t=>t.session===current.session)) saveThread();
   close();page('projects');updateInbox();
-  refreshFolders();historyRows($('recent'));scheduleWake();
+  refreshFolders();historyRows($('recent'),activeThreads,INBOX_THREADS);scheduleWake();
 }
 function refreshFolders() {
   $('projectList').replaceChildren(...[...pinned].map(cwd=>folderRow(cwd)));
   const paths=workspacePaths().filter(cwd=>!pinned.has(cwd));
   $('workspaceList').replaceChildren(...paths.map(cwd=>folderRow(cwd)));
-  if(!paths.length) $('workspaceList').append(row('folder','Open folder','',()=>browse()));
+  $('workspaceGroup').hidden=!paths.length;
 }
 
 // Keep the ancestors of retained threads reachable even at the recents cap.
@@ -292,7 +322,7 @@ function subtree(t,seen=new Set()) {
 const threadWorking=t=>subtree(t).some(row=>runs.has(row.session));
 function refreshThreadViews() {
   saveRecent();updateMenu();
-  if(!$('projects').hidden) {refreshFolders();historyRows($('recent'));updateInbox();}
+  if(!$('projects').hidden) {refreshFolders();historyRows($('recent'),activeThreads,INBOX_THREADS);updateInbox();}
   scheduleWake();
 }
 // Moves a thread out of Snoozed when its time comes while the app is open.
@@ -375,12 +405,12 @@ function showThreadMenu(t) {
   const running=runs.has(t.session);
   if(t.pinnedAt) add('pin','Unpin','',()=>changeThread('Thread unpinned.',()=>delete t.pinnedAt));
   else add('pin','Pin','Keep at the top',()=>pinThread(t));
-  if(snoozed(t)) add('clock','Wake thread','',()=>changeThread('Thread awake.',()=>wake(t)));
-  else add('clock','Snooze…','Hide until later',()=>showSnooze(t),runs.get(t.session)==='Review');
-  if(settled(t)) add('check','Un-settle','Move back to Active',()=>changeThread('Thread is active.',()=>{
+  if(snoozed(t)) add('moonIcon','Wake thread','',()=>changeThread('Thread awake.',()=>wake(t)));
+  else add('moonIcon','Snooze…','Hide until later',()=>showSnooze(t),runs.get(t.session)==='Review');
+  if(settled(t)) add('settledIcon','Un-settle','Move back to Active',()=>changeThread('Thread is active.',()=>{
     delete t.settledAt;t.unsettledAt=Date.now();
   }));
-  else add('check','Settle',running?'Available when the thread finishes':'Done for now',()=>settleThread(t),running);
+  else add('settledIcon','Settle',running?'Available when the thread finishes':'Done for now',()=>settleThread(t),running);
   const auto=t.autoSettle!==false;
   add('layers','Auto-settle: '+(auto?'after 7 days':'never'),'Tap to change',()=>
     changeThread(auto?'This thread will not settle by itself.':'Auto-settle is on.',()=>{
