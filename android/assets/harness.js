@@ -1,5 +1,6 @@
 'use strict';
-// Harness logos via https://svgl.app/docs/api (cached client-side per API guidance).
+// Model provider logos via https://svgl.app/docs/api (cached client-side per API guidance).
+// Harness logos are embedded in index.html.
 const SVGL_API='https://api.svgl.app', CACHE_MS=5*60*1000;
 const iconCache=new Map();
 const HARNESS_LABELS={
@@ -82,5 +83,5 @@ function harnessIcon(providerId) {
 }
 function clearHarnessIcons() {
   iconCache.clear();
-  for(const node of document.querySelectorAll('.harness-icon')) mountHarnessIcon(node,node.dataset.provider || '');
+  for(const node of document.querySelectorAll('.harness-icon[data-provider]')) mountHarnessIcon(node,node.dataset.provider);
 }

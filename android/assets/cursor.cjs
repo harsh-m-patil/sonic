@@ -133,6 +133,16 @@ function rowsFromSdkMessage(msg, format, history = false) {
   return [];
 }
 
+async function listCursorModels(Cursor, apiKey) {
+  const list = await Cursor.models.list({apiKey});
+  return list.map(m => ({
+    id: m.id,
+    name: m.name || m.id,
+    provider: 'cursor',
+    vision: m.capabilities?.includes('image') || m.supportsImages === true,
+  }));
+}
+
 async function openCursor(dir, thread, emit, launch, seed, deps) {
   if (seed) throw Error('Subagents are not available with the Cursor harness yet.');
   const {cwd, session} = thread;
@@ -181,15 +191,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
     });
   };
 
-  async function listModels() {
-    const list = await Cursor.models.list({apiKey});
-    return list.map(m => ({
-      id: m.id,
-      name: m.name || m.id,
-      provider: 'cursor',
-      vision: m.capabilities?.includes('image') || m.supportsImages === true,
-    }));
-  }
+  const listModels = () => listCursorModels(Cursor, apiKey);
 
   function pickLocalModelId(models, preferred) {
     if (!models.length) {

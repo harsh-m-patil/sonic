@@ -233,8 +233,7 @@ function message(m,history=false) {
 }
 const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
 const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level',
-  'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout','cursor_ensure_sdk',
-  'opencode_ensure_sdk','opencode_status']);
+  'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout']);
 async function main() {
   const cursorAuth = createCursorAuth();
   const timeout=setTimeout(()=>process.exit(1),15000);
@@ -266,6 +265,18 @@ async function main() {
   function retire(thread) {
     if(thread!==selected && !thread.holds && !thread.isBusy()) release(thread);
   }
+  const pickerDeps={
+    listPiModels:()=>listPiModels(login),
+    listCursorModels:async()=>{
+      const apiKey=await cursorAuth.requireApiKey();
+      return listCursorModels((await loadCursorSdk()).Cursor,apiKey);
+    },
+    listOpencodeModels:async()=>{
+      const {client}=await acquireOpencodeRuntime();
+      try {return await listOpencodeModels(client,projects);}
+      finally {releaseOpencodeRuntime();}
+    }
+  };
   // A parent holds a reference while collecting the exact submission's answer.
   // Changing the selected view never changes who receives that answer.
   async function acquire(cwd,session,seed,harness) {
@@ -277,7 +288,13 @@ async function main() {
     if(disconnected) throw Error('Bridge disconnected');
     let thread=threads.get(session);
     if(thread && thread.cwd!==cwd) throw Error('Session already open in another workspace.');
-    if(thread && harness) thread.harness=harness;
+    // Each harness has its own runtime and history, so switching replaces it.
+    if(thread && HARNESSES.has(harness) && thread.harness!==harness) {
+      if(thread.holds || thread.isBusy()) throw Error('Wait for the thread to finish before changing the harness.');
+      await release(thread);
+      if(disconnected) throw Error('Bridge disconnected');
+      thread=null;
+    }
     if(!thread) {
       const dir=path.join(home,'.pi','pocket',createHash('sha256').update(cwd).digest('hex'));
       fs.mkdirSync(dir,{recursive:true,mode:0o700});
@@ -300,12 +317,13 @@ async function main() {
     if(thread.closing) throw Error('Thread closed');
     return thread;
   }
-  async function open({cwd,session,epoch,harness}) {
+  async function open({cwd,session,epoch,harness,model}) {
     const thread=await acquire(folder(cwd),session,undefined,harness);
     const previous=selected;
     selected=thread;thread.holds--;
     if(previous && previous!==thread) retire(previous);
     thread.epoch=epoch;
+    if(model) await thread.command({type:'set_model',provider:model.provider,modelId:model.id});
     await thread.replay();
   }
   async function launch(info,task,settings,context) {
@@ -331,9 +349,15 @@ async function main() {
         if(type==='browse') send({kind:'folders',id,...browse(req.path)});
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
+        else if(type==='harness_models') {
+          const {harness}=req;
+          listHarnessModels(harness,pickerDeps).then(models=>respond({harness,models}),
+            err=>send({kind:'error',command:type,id,epoch,session,harness,error:err.message}));
+        }
         else if(type==='cursor_auth_start') {
-          const cursor=await cursorAuth.startLogin(event=>send({...event}));
-          respond({cursor});
+          // Sign-in waits minutes for the browser. Keep serving requests,
+          // including the one that cancels it.
+          cursorAuth.startLogin(event=>send({...event})).then(cursor=>respond({cursor}),fail);
         }
         else if(type==='cursor_auth_cancel') {
           respond({cursor:await cursorAuth.cancelLogin(req.flowId)});
@@ -341,19 +365,8 @@ async function main() {
         else if(type==='cursor_auth_status') {
           respond({cursor:await cursorAuth.view()});
         }
-        else if(type==='cursor_ensure_sdk') {
-          await ensureCursorSdkInstalled();
-          respond({cursor:await cursorAuth.view()});
-        }
         else if(type==='cursor_auth_logout') {
           respond({cursor:await cursorAuth.logout()});
-        }
-        else if(type==='opencode_ensure_sdk') {
-          await ensureOpencodeInstalled();
-          respond({opencode:opencodeRuntimeStatus()});
-        }
-        else if(type==='opencode_status') {
-          respond({opencode:opencodeRuntimeStatus()});
         }
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);

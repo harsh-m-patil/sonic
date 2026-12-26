@@ -17,7 +17,7 @@ const sandbox = {fs, path, exports: {}};
 vm.runInNewContext(`${harnessSource}\nexports.readMeta=readMeta;exports.writeMeta=writeMeta;exports.resolveHarness=resolveHarness;`, sandbox);
 const {readMeta, writeMeta, resolveHarness} = sandbox.exports;
 
-test('harness metadata defaults to Pi and locks after first use', () => {
+test('stored threads without metadata fall back to Pi and keep an explicit harness', () => {
   assert.equal(resolveHarness(pocket, session), 'pi');
   writeMeta(pocket, session, {harness: 'cursor', agentId: 'agent-1'});
   assert.equal(readMeta(pocket, session).agentId, 'agent-1');

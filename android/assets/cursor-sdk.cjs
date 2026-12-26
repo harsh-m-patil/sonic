@@ -38,7 +38,7 @@ async function loadCursorSdk() {
   try {
     return await import(pathToFileURL(cursorSdkEntry('index.js')).href);
   } catch (err) {
-    throw Error('Could not load the Cursor SDK. Try turning Cursor off and on in Settings. '+err.message);
+    throw Error('Could not load the Cursor SDK. Check network access, then try again. '+err.message);
   }
 }
 

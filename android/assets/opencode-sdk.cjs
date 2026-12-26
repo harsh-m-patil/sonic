@@ -179,7 +179,7 @@ async function loadOpencodeSdk() {
   try {
     return await import(pathToFileURL(opencodeSdkEntry('index.js')).href);
   } catch (err) {
-    throw Error('Could not load OpenCode. Try turning OpenCode off and on in Settings. '+err.message);
+    throw Error('Could not load OpenCode. Check network access, then try again. '+err.message);
   }
 }
 

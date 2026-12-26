@@ -7,7 +7,8 @@ const termuxRuntime=()=>!standalone();
 const accessNote='Shell commands and file edits have the same access as Sonic. Only work with code you trust.';
 const storageNote='Projects are private to Sonic and removed when you uninstall the app.';
 let provider='';
-const needsProvider=()=>standalone() && !provider;
+// Only Pi uses Sonic's provider sign-in. Cursor and OpenCode bring their own.
+const needsProvider=()=>standalone() && !provider && ownHarness()==='pi';
 const el = (tag,cls='',text='') => {
   const node = document.createElement(tag);
   if (cls) node.className=cls;
@@ -36,10 +37,14 @@ const veil=$('veil'), drawer=$('sheet'), grip=$('grip'), shade=$('shade');
 const ideas=[['plus','Implement a feature','Implement the following feature: '],['edit','Fix a bug','Find and fix the cause of this issue: '],['check','Run project checks','Find the project’s test commands and run the checks. Report any failures.']];
 let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map(); // Session -> status, independent of the displayed transcript.
-let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, models, levels;
+let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, levels;
 let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOpenedCursorUrl='';
-let opencodeSnapshot=null;
-const HARNESSES={pi:'Pi Durable',cursor:'Cursor SDK',opencode:'OpenCode'};
+const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode'};
+const harnessNotes={
+  pi:'Uses your Pi model provider. Supports subagents.',
+  cursor:'Uses your Cursor account and its models.',
+  opencode:'Uses the model providers set up in OpenCode.'
+};
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
@@ -55,7 +60,7 @@ window.systemThemeChanged=()=>{
   const dark=globalThis.Device?.systemDark?.() ?? systemTheme.matches;
   document.documentElement.dataset.theme=appearance==='system'?(dark?'dark':'light'):appearance;
   if(typeof clearHarnessIcons==='function') clearHarnessIcons();
-  if(sheet==='models' && models && levels) showModels();
+  if(sheet==='models') renderPicker();
 };
 systemTheme.addEventListener?.('change',window.systemThemeChanged);
 window.systemThemeChanged();
@@ -261,7 +266,7 @@ function applyRuntimeUI() {
   $('addProvider').onclick=$('chatProvider').onclick=manageProvider;
   $('providerIntro').hidden=termuxRuntime() || !!provider;
   $('chatProvider').hidden=termuxRuntime() || !!provider;
-  $('welcomeNote').textContent=stand?accessNote:'Pi can edit files directly. You’ll review commands before they run in Termux.';
+  $('welcomeNote').textContent=stand?accessNote:'Agents can edit files directly. You’ll review commands before they run in Termux.';
   if($('exportZip')) $('exportZip').hidden=termuxRuntime();
   if(!stand) {
     $('setupTitle').textContent='Code from your phone';
@@ -282,53 +287,18 @@ if(embedded) {
   applyRuntimeUI();
 }
 function disconnect(){store('active','');store('configured','');Device.disconnect();close();}
-function harnessDefault() {
-  return localStorage.getItem('defaultHarness') || 'pi';
+// A thread without a harness is waiting for the user to pick one. There is no
+// default. Stored threads that predate the choice ran on Pi.
+function ownHarness() {
+  return current ? current.harness || (phase==='choose'?'':'pi') : '';
 }
-function harnessRow(id) {
-  const selected=(current?.harness || harnessDefault())===id;
-  const hint=id==='cursor'?'Uses Cursor agent.':id==='opencode'?'Uses OpenCode CLI + SDK.':'';
-  return row('layers',HARNESSES[id],hint,()=>{
-    if(busy) {toast('Wait for the thread to finish before changing harness.');return;}
-    if(current) {current.harness=id;saveThread(current.title || '');}
-    else store('defaultHarness',id);
-    close();toast(`${HARNESSES[id]} ${current?'for this thread':'for new threads'}.`);
-  },selected);
+// Each harness keeps its own history, so a thread can only change harness
+// until its first message.
+function threadStarted() {
+  return !!current && !!(current.title || log.querySelector('.user'));
 }
-function cursorAgentOn() {
-  return harnessDefault()==='cursor';
-}
-function opencodeAgentOn() {
-  return harnessDefault()==='opencode';
-}
-function setCursorAgent(on,{quiet=false}={}) {
-  if(busy) {toast('Wait for the thread to finish before changing the agent.');return;}
-  if(on && opencodeAgentOn()) setOpencodeAgent(false,{quiet:true});
-  store('defaultHarness',on?'cursor':'pi');
-  if(on) rpc('cursor_ensure_sdk');
-  else if(!quiet) toast('Pi is the default agent for new threads.');
-  connectionOptions();
-}
-function setOpencodeAgent(on,{quiet=false}={}) {
-  if(busy) {toast('Wait for the thread to finish before changing the agent.');return;}
-  if(on && cursorAgentOn()) setCursorAgent(false,{quiet:true});
-  store('defaultHarness',on?'opencode':'pi');
-  if(on) rpc('opencode_ensure_sdk');
-  else if(!quiet) toast('Pi is the default agent for new threads.');
-  connectionOptions();
-}
-function opencodeAgentRow() {
-  const on=opencodeAgentOn();
-  const snap=opencodeSnapshot;
-  let hint=on?'New threads use OpenCode. Sonic downloads the SDK and CLI when you turn this on.':'Off — new threads use Pi Durable.';
-  if(on && snap && !snap.ready) hint=snap.sdkReady===false || snap.cliReady===false?'Installing OpenCode…':'Preparing OpenCode…';
-  return row('layers','OpenCode agent',hint,()=>setOpencodeAgent(!on),on);
-}
-function cursorAgentRow() {
-  const on=cursorAgentOn();
-  const hint=on?'New threads use Cursor. Sonic installs the SDK when you turn this on.':
-    'Off — new threads use Pi Durable.';
-  return row('layers','Cursor agent',hint,()=>setCursorAgent(!on),on);
+function harnessMark(id) {
+  const mark=el('div','harness-icon harness-logo');mark.append(icon('harness-'+id));return mark;
 }
 function openCursorSignIn(url) {
   if(!url) return;
@@ -338,31 +308,23 @@ function openCursorSignIn(url) {
     'Sign-in link copied. Finish in your browser, then return to Sonic.':
     'Sign-in link copied. Paste it in a browser to continue.');
 }
+function refreshCursorViews() {
+  if(sheet==='connection') connectionOptions(false);
+  if(sheet==='models' && pickerTab==='cursor') {if(!catalog.cursor) loadHarness('cursor');renderPicker();}
+}
 function deliverCursorEvent(e) {
-  if(e.kind==='cursor_auth') applyCursorSnapshot(e);
-  else handleCursorResponse(e);
-  if(sheet==='connection') connectionOptions();
-  if(e.kind==='cursor_ensure_sdk' && cursorAgentOn()) {
-    toast(e.cursor?.signedIn?'Cursor is ready.':'Cursor enabled. Sign in to continue.');
-  }
+  applyCursorSnapshot(e.kind==='cursor_auth'?e:e.cursor);
+  const done=e.kind==='cursor_auth_start';
+  // The sign-in reply is built while sign-in is still closing. Ask once more.
+  if(done) rpc('cursor_auth_status');
+  if(done && e.cursor?.phase==='idle' || e.kind==='cursor_auth_logout') delete catalog.cursor;
+  refreshCursorViews();
 }
 function isCursorDelivery(e) {
   return e.kind==='cursor_auth' || (typeof e.kind==='string' && e.kind.startsWith('cursor_'));
 }
-function applyOpencodeSnapshot(data) {
-  if(data) opencodeSnapshot=data;
-}
-function handleOpencodeResponse(e) {
-  if(e.opencode) applyOpencodeSnapshot(e.opencode);
-  if(sheet==='connection') connectionOptions();
-}
-function isOpencodeDelivery(e) {
-  return typeof e.kind==='string' && e.kind.startsWith('opencode_');
-}
 function cursorAuthNote() {
-  const fallback=cursorAgentOn()?
-    (cursorAuthSnapshot?.sdkReady===false?'Turning on Cursor installs the SDK automatically.':'Sign in to use Cursor on new threads.'):
-    'Turn on Cursor above to sign in.';
+  const fallback='Sign in to use Cursor in a thread.';
   return el('p','',cursorAuthSnapshot?.message || (cursorAuthUrl?
     'Finish signing in in your browser, then return to Sonic.':fallback));
 }
@@ -383,7 +345,10 @@ function cursorAuthActions() {
 }
 function applyCursorSnapshot(data) {
   if(!data) return;
-  cursorAuthSnapshot=data;
+  // Progress events carry only the phase, so derive the actions from it.
+  const inFlow=['starting','waiting','verifying'].includes(data.phase);
+  cursorAuthSnapshot={...data,inFlow,canCopyLink:data.phase==='waiting' && !!data.authorizationUrl,
+    canSignIn:!!data.sdkReady && !data.signedIn && !data.usesApiKey && !inFlow};
   cursorAuthFlowId=data.flowId || null;
   const url=data.authorizationUrl || '';
   if(data.phase!=='waiting') lastAutoOpenedCursorUrl='';
@@ -396,11 +361,8 @@ function applyCursorSnapshot(data) {
   }
   cursorAuthUrl=url;
 }
-function handleCursorResponse(e) {
-  if(e.cursor) applyCursorSnapshot(e.cursor);
-  if(sheet==='connection') connectionOptions();
-}
-function connectionOptions() {
+function connectionOptions(refresh=true) {
+  const top=panel.scrollTop;
   modal('connection',embedded?'Settings':'Termux connected');
   const permissions=row('shield','Notification permissions','',()=>Device.settings());
   permissions.append(icon('external'));
@@ -412,17 +374,16 @@ function connectionOptions() {
     const key=row('layers',provider || 'Sign in or add API key',provider?'Switch provider, add an account or sign out':'Connect a model provider to send tasks',manageProvider);
     key.append(icon('right'));panel.append(el('div','caption','Model provider'),key);
   }
-  if(termuxRuntime() || standalone()) {
-    panel.append(el('div','caption','Agent'),cursorAgentRow(),opencodeAgentRow(),
-      el('div','caption','Cursor sign-in'),cursorAuthNote(),...cursorAuthActions());
-    rpc('cursor_auth_status');
-    rpc('opencode_status');
-  }
+  panel.append(el('div','caption','Cursor'));
+  if(cursorAuthSnapshot?.sdkReady) panel.append(cursorAuthNote(),...cursorAuthActions());
+  else panel.append(el('p','','To set up Cursor, choose it when you start a thread.'));
+  if(refresh) rpc('cursor_auth_status');
   panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
   if(standalone()) panel.append(el('div','caption','Project access'),el('p','',accessNote),el('p','',storageNote));
   if(termuxRuntime()) panel.append(el('p','','Disconnecting closes the bridge and stops agents in all threads.'),button('Disconnect',disconnect,'secondary danger'));
+  if(!refresh) panel.scrollTop=top;
 }
-$('disconnect').onclick=$('workspaceSettings').onclick=connectionOptions;
+$('disconnect').onclick=$('workspaceSettings').onclick=()=>connectionOptions();
 function saveThread(title) {
   if(!current.title && title) current.title=title.trim().replace(/\s+/g,' ').slice(0,80);
   current.time=Date.now();recent=[current,...recent.filter(t=>t.session!==current.session)];
@@ -569,37 +530,39 @@ function showFolders(data) {
   select.append(icon('folder'),el('span','',(folderMode==='project'?'Add ':'Open ')+base(data.cwd)));
   panel.append(list,select);
 }
-function open(thread,resume=false) {
-  if(!thread.harness) thread.harness=thread.harness || harnessDefault();
+function open(thread,resume=false,model=null) {
+  const choosing=!resume && !thread.harness && !thread.title;
+  const kept=thread===current?[...images]:[]; // Retrying or changing harness.
   persistDraft();current=thread;epoch++;store('active',JSON.stringify(current));
+  for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
   busy=stopping=false;syncThought();updateMenu();
   draft.value=localStorage.getItem('draft:'+current.session) || '';
   pendingText=localStorage.getItem('pending:'+current.session) || '';
-  close();page('chat');phase='starting';selectedModel=null;preview=approval=null;tools.reset();
+  close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
   activity='';outcome='Ready';setTokens(0);
-  importing=false;pendingImages=[];setImages([]);sync();
-  rpc('open',{cwd:current.cwd,session:current.session,resume,harness:current.harness});
-  const agentLabel=current.harness==='cursor'?'Cursor':current.harness==='opencode'?'OpenCode':'Pi';
-  clearTimeout(startupTimer);startupTimer=setTimeout(()=>failed(
+  importing=false;pendingImages=[];setImages(kept);sync();
+  clearTimeout(startupTimer);
+  if(choosing) return showPicker();
+  // Keep the picked model until the thread is ready, so a retry asks for it too.
+  if(model) picked.set(current.session,{provider:model.provider,id:model.id});
+  rpc('open',{cwd:current.cwd,session:current.session,resume,harness:current.harness,model:picked.get(current.session)});
+  startupTimer=setTimeout(()=>failed(
     standalone()?'The workspace took too long to open. Try again.':
-    `${agentLabel} did not start. Check Termux setup and reconnect.`
-  ),30000);
+    `${HARNESSES[ownHarness()]} did not start. Check Termux setup and reconnect.`
+  ),ownHarness()==='opencode'?75000:30000); // OpenCode's local server may take a minute.
 }
 function failed(error) {
   clearTimeout(startupTimer);phase='failed';busy=false;approval=null;close();tools.reset();sync();
-  log.append(el('div','error',error),button(standalone()?'Try again':'Restart Pi',()=>open(current)),button('Choose a folder',()=>browse()));
+  log.append(el('div','error',error),button(standalone() || ownHarness()!=='pi'?'Try again':'Restart Pi',()=>open(current)));
+  if(!threadStarted()) log.append(button('Choose another harness',()=>showPicker()));
+  log.append(button('Choose a folder',()=>browse()));
   if(termuxRuntime()) log.append(button('Disconnect',disconnect));
   $('welcome').hidden=true;
 }
 $('more').onclick=()=>{
   modal('options',base(current.cwd));
-  panel.append(el('div','caption','Harness'),harnessRow('pi'),harnessRow('cursor'),harnessRow('opencode'),
-    el('p','',current.harness==='cursor'?
-      'Cursor runs through @cursor/sdk with project rules and command approval for shell tools.':
-      current.harness==='opencode'?
-      'OpenCode runs a local server via @opencode-ai/sdk. Configure model providers with the OpenCode CLI.':
-      'Pi Durable is Sonic’s default local agent runtime.'));
+  panel.append(el('p','',ownHarness()?'This thread runs on '+HARNESSES[ownHarness()]+'.':'Choose a harness to start this thread.'));
 };
 $('chooseModel').onclick=()=>$('model').click();
 $('new').onclick=()=>open({cwd:current.cwd,session:uuid()});
@@ -624,35 +587,34 @@ $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
   item.append(icon('insert'));return item;
 }));
 const FAVORITES_KEY='favoriteModels';
-let modelProvider='', modelPickerScope='';
+// Models per harness: {loading}, {models} or {error}. `live` marks a request
+// answered by the open thread rather than by the picker's own listing.
+let catalog={}, pickerTab='', pickerProvider='';
+const picked=new Map(); // Session -> model to set once its harness opens.
+function favoriteHarness(f) {
+  // Favorites saved before harnesses were recorded: infer from the id format.
+  return HARNESSES[f.harness]?f.harness:f.provider==='cursor'?'cursor':f.id.startsWith(f.provider+':')?'opencode':'pi';
+}
 function readFavoriteModels() {
   try {
     const list=JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]');
-    return Array.isArray(list)?list.filter(x=>x?.provider && x?.id):[];
+    return Array.isArray(list)?list.filter(x=>typeof x?.provider==='string' && typeof x.id==='string').map(f=>({...f,harness:favoriteHarness(f)})):[];
   } catch {return [];}
 }
+const sameModel=(a,b)=>a.harness===b.harness && a.provider===b.provider && a.id===b.id;
 function isFavoriteModel(m) {
-  return readFavoriteModels().some(f=>f.provider===m.provider && f.id===m.id);
+  return readFavoriteModels().some(f=>sameModel(f,m));
 }
 function toggleFavoriteModel(m) {
-  let list=readFavoriteModels(),on=false;
-  if(list.some(f=>f.provider===m.provider && f.id===m.id)) {
-    list=list.filter(f=>f.provider!==m.provider || f.id!==m.id);
-  } else {list.push({provider:m.provider,id:m.id});on=true;}
-  store(FAVORITES_KEY,JSON.stringify(list));
-  if(!on && modelPickerScope==='favorites' && sheet==='models') {
-    const left=models.some(x=>list.some(f=>f.provider===x.provider && f.id===x.id));
-    if(!left) modelPickerScope='';
-  }
-  if(sheet==='models') showModels();
+  const list=readFavoriteModels(),on=!list.some(f=>sameModel(f,m));
+  const {harness,provider,id,name,vision}=m;
+  store(FAVORITES_KEY,JSON.stringify(on?[...list,{harness,provider,id,name,vision}]:list.filter(f=>!sameModel(f,m))));
+  return on;
 }
-function favoriteModelRows() {
-  const keys=new Set(readFavoriteModels().map(f=>`${f.provider}\0${f.id}`));
-  return models.filter(m=>keys.has(`${m.provider}\0${m.id}`));
-}
-function harnessSideTab(rail,{id,label,iconNode,selected,onSelect}) {
-  const tab=button('',onSelect,'harness-side'+(selected?' selected':''));
-  tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(selected));
+function harnessSideTab(rail,{id,label,iconNode}) {
+  const selected=pickerTab===id;
+  const tab=button('',()=>showTab(id),'harness-side'+(selected?' selected':''));
+  tab.dataset.tab=id;tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(selected));
   tab.setAttribute('aria-label',label);tab.append(iconNode);rail.append(tab);
 }
 function providerLabel(id) {
@@ -660,36 +622,121 @@ function providerLabel(id) {
     (id || 'model').replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 }
 function providerIcon(id) {
+  if(HARNESSES[id]) return harnessMark(id); // Cursor and OpenCode also provide models.
   return typeof harnessIcon==='function'?harnessIcon(id):icon('layers');
 }
-$('model').onclick=()=>{
-  if(needsProvider()) return manageProvider();
-  modelProvider='';modelPickerScope='';
-  modal('models','Model');
-  models=null;levels=null;panel.append(el('p','','Loading models…'));
-  rpc('get_available_models');rpc('get_available_thinking_levels');
-};
+function loadHarness(id) {
+  if(catalog[id] && !catalog[id].error) return;
+  if(id==='pi' && standalone() && !provider || id==='cursor' && cursorAuthSnapshot?.inFlow) return;
+  catalog[id]={loading:true};rpc('harness_models',{harness:id});
+}
+function showPicker() {
+  pickerTab=ownHarness();pickerProvider='';levels=null;
+  modal('models','Harness and model');
+  if(phase==='ready') {
+    // The open thread already has its engine running. Ask it directly.
+    catalog[pickerTab]={loading:true,live:true};
+    rpc('get_available_models');rpc('get_available_thinking_levels');
+  } else if(pickerTab) loadHarness(pickerTab);
+  renderPicker();
+}
+function showTab(id) {
+  pickerTab=id;pickerProvider='';
+  if(HARNESSES[id]) loadHarness(id);
+  renderPicker();
+  panel.querySelector('.harness-side.selected')?.focus({preventScroll:true});
+}
+$('model').onclick=()=>showPicker();
+function catalogResult(e) {
+  if(!HARNESSES[e.harness]) return;
+  if(!catalog[e.harness]?.live) catalog[e.harness]=e.error?{error:e.error}:{models:e.models};
+  // Installing Cursor can change whether sign-in is the missing step.
+  if(e.error && e.harness==='cursor') rpc('cursor_auth_status');
+  if(sheet==='models' && pickerTab===e.harness) renderPicker();
+}
+function liveModels(result) {
+  const id=ownHarness();
+  catalog[id]=result;
+  if(sheet==='models' && pickerTab===id) renderPicker();
+}
+function pickModel(m) {
+  const own=ownHarness(),model={provider:m.provider,id:m.id};
+  close();
+  if(own===m.harness && phase==='ready') return rpc('set_model',{provider:m.provider,modelId:m.id});
+  if(own!==m.harness && threadStarted()) {
+    open({cwd:current.cwd,session:uuid(),harness:m.harness},false,model);
+    return toast(`New ${HARNESSES[m.harness]} thread in ${base(current.cwd)}.`);
+  }
+  current.harness=m.harness;open(current,false,model);
+}
 function modelRow(m) {
-  const active=selectedModel?.id===m.id && selectedModel.provider===m.provider;
-  const item=button('',()=>{close();rpc('set_model',{provider:m.provider,modelId:m.id});},'model-row row'+(active?' selected':''));
+  const active=ownHarness()===m.harness && selectedModel?.id===m.id && selectedModel.provider===m.provider;
+  const item=button('',()=>pickModel(m),'model-row row'+(active?' selected':''));
   const body=el('div','model-row-body');
   body.append(el('span','model-title',m.name || m.id));
-  const badge=el('span','model-badge');
-  badge.append(providerIcon(m.provider),el('span','',providerLabel(m.provider)));
+  const badge=el('span','model-badge'),harness=pickerTab==='favorites';
+  badge.append(harness?harnessMark(m.harness):providerIcon(m.provider),el('span','',harness?HARNESSES[m.harness]:providerLabel(m.provider)));
   if(m.vision) badge.append(el('span','model-tag','Images'));
   body.append(badge);
-  const fav=button('',e=>{e.stopPropagation();toggleFavoriteModel(m);},'model-fav icon-btn');
-  fav.setAttribute('aria-label',isFavoriteModel(m)?'Remove favorite':'Add favorite');
-  fav.append(icon(isFavoriteModel(m)?'starOn':'star'));
-  item.append(body,fav);
+  const fav=button('',e=>{
+    e.stopPropagation();
+    const on=toggleFavoriteModel(m);
+    if(pickerTab==='favorites') renderPicker();else paint(on);
+  },'model-fav icon-btn');
+  function paint(on) {
+    fav.setAttribute('aria-label',on?'Remove favorite':'Add favorite');
+    fav.replaceChildren(icon(on?'starOn':'star'));
+  }
+  paint(isFavoriteModel(m));
   if(active) {item.append(icon('check'));item.setAttribute('aria-current','true');}
+  item.prepend(body);item.append(fav);
   return item;
 }
-function showModels() {
-  if(sheet!=='models' || !models || !levels) return;
+function harnessList() {
+  const list=el('div','harness-list');
+  list.append(el('p','picker-note','Choose a harness for this thread.'));
+  for(const id of Object.keys(HARNESSES)) {
+    const item=row(harnessMark(id),HARNESSES[id],harnessNotes[id],()=>showTab(id));
+    item.append(icon('right'));list.append(item);
+  }
+  return list;
+}
+// Whatever stands between the user and this harness's models, or null.
+function harnessSetup(id) {
+  const box=el('div','picker-setup'),entry=catalog[id];
+  if(id==='pi' && standalone() && !provider) {
+    box.append(el('p','','Connect a model provider to use Pi Durable.'),button('Sign in or add API key',manageProvider,'primary'));
+    return box;
+  }
+  if(entry?.error) {
+    const cursor=id==='cursor' && cursorAuthSnapshot?.sdkReady && !cursorAuthSnapshot.signedIn;
+    if(cursor) {
+      const [start,...rest]=cursorAuthActions();
+      start.hidden=cursorAuthSnapshot.inFlow;
+      box.append(cursorAuthNote(),start,...rest);
+    } else box.append(el('p','error',entry.error),button('Try again',()=>showTab(id)));
+    return box;
+  }
+  if(!entry?.models || id===ownHarness() && phase==='ready' && !levels) {
+    box.append(el('p','','Loading models…'));
+    if(id!=='pi' && id!==ownHarness()) box.append(el('p','picker-note',`The first time, Sonic may need to download ${HARNESSES[id]}. This can take a few minutes.`));
+    return box;
+  }
+  if(!entry.models.length) {
+    box.append(el('p','',id==='pi'?(standalone()?'No models available. Try reconnecting your provider.':
+      'No models from Pi yet. In Termux run `pi`, use /login, then reconnect Sonic.'):
+      id==='cursor'?'Cursor returned no models for this account.':'No models yet. Set up a model provider with the OpenCode CLI.'));
+    box.append(id==='pi' && standalone()?button('Manage providers',manageProvider):button('Try again',()=>{delete catalog[id];showTab(id);}));
+    return box;
+  }
+  return null;
+}
+function renderPicker() {
+  if(sheet!=='models') return;
+  const own=ownHarness(),tab=pickerTab,favorites=tab==='favorites';
   panel.replaceChildren();
   if(threadTokens) panel.append(el('p','path',`${threadTokens.toLocaleString()} tokens in this thread`));
-  if(levels.length>1) {
+  if(tab===own && phase==='ready' && levels?.length>1) {
     panel.append(el('div','caption','Reasoning'));
     const wrap=el('div','line levels');
     for(const l of levels) {
@@ -698,50 +745,40 @@ function showModels() {
     }
     panel.append(wrap);
   }
-  if(!models.length) {
-    if(standalone()) panel.append(el('p','','No models available. Try reconnecting your provider.'),button('Manage providers',manageProvider));
-    else if(current?.harness==='cursor') panel.append(el('p','','Turn on Cursor in Settings and sign in, or set CURSOR_API_KEY.'));
-    else if(current?.harness==='opencode') panel.append(el('p','','Turn on OpenCode in Settings and wait for install to finish. Configure model providers in OpenCode after the first thread opens.'));
-    else panel.append(el('p','','No models from Pi yet. In Termux run `pi`, use /login, pick a default with /model if needed, then tap Settings and reconnect Sonic.'));
-    return;
-  }
-  if(standalone()) panel.append(row('layers',provider,'Switch or manage providers',manageProvider));
-  const byProvider=new Map();
-  for(const m of models) {
-    if(!byProvider.has(m.provider)) byProvider.set(m.provider,[]);
-    byProvider.get(m.provider).push(m);
-  }
-  const providers=[...byProvider.keys()].sort((a,b)=>providerLabel(a).localeCompare(providerLabel(b)));
-  const active=selectedModel && models.find(m=>m.id===selectedModel.id && m.provider===selectedModel.provider);
-  if(modelPickerScope==='favorites' && !favoriteModelRows().length) modelPickerScope='';
-  if(modelPickerScope!=='favorites' && (!modelProvider || !byProvider.has(modelProvider)))
-    modelProvider=active?.provider || providers[0] || '';
-  const favorites=favoriteModelRows();
   const picker=el('div','model-picker'),body=el('div','model-picker-body'),main=el('div','model-picker-main');
-  picker.append(body);panel.append(picker);
-  const showSidebar=providers.length>1 || favorites.length;
-  if(showSidebar) {
-    const rail=el('div','harness-sidebar');
-    rail.setAttribute('role','tablist');rail.setAttribute('aria-label','Providers');
-    harnessSideTab(rail,{id:'favorites',label:'Favorites',iconNode:icon('star'),
-      selected:modelPickerScope==='favorites',onSelect:()=>{modelPickerScope='favorites';showModels();}});
-    for(const id of providers) {
-      harnessSideTab(rail,{id,label:providerLabel(id),iconNode:providerIcon(id),
-        selected:modelPickerScope!=='favorites' && id===modelProvider,onSelect:()=>{modelPickerScope='';modelProvider=id;showModels();}});
+  const rail=el('div','harness-sidebar');
+  rail.setAttribute('role','tablist');rail.setAttribute('aria-label','Harnesses');
+  rail.setAttribute('aria-orientation','vertical');
+  harnessSideTab(rail,{id:'favorites',label:'Favorites',iconNode:icon(favorites?'starOn':'star')});
+  for(const id of Object.keys(HARNESSES)) harnessSideTab(rail,{id,label:HARNESSES[id],iconNode:harnessMark(id)});
+  body.append(rail,main);picker.append(body);panel.append(picker);
+  if(!tab) {main.append(harnessList());return;}
+  const setup=favorites?null:harnessSetup(tab);
+  const models=favorites?readFavoriteModels():(catalog[tab]?.models || []).map(m=>({...m,harness:tab}));
+  if(threadStarted() && models.some(m=>m.harness!==own)) main.append(el('p','picker-note',
+    `This thread stays on ${HARNESSES[own]}. ${favorites?'A model from another harness':'A model here'} starts a new thread in this folder.`));
+  if(setup) {main.append(setup);return;}
+  const providers=favorites?[]:[...new Set(models.map(m=>m.provider))].sort((a,b)=>providerLabel(a).localeCompare(providerLabel(b)));
+  if(providers.length>1) {
+    const chips=el('div','provider-chips');
+    chips.setAttribute('role','group');chips.setAttribute('aria-label','Providers');
+    for(const id of ['',...providers]) {
+      const chip=button(id?providerLabel(id):'All',()=>{
+        pickerProvider=id;
+        for(const b of chips.children) b.setAttribute('aria-pressed',String(b===chip));
+        update();
+      },'');
+      chip.setAttribute('aria-pressed',String(id===pickerProvider));chips.append(chip);
     }
-    body.append(rail);
+    main.append(chips);
   }
-  body.append(main);
   let query='';
-  const items=()=>{
-    const pool=query?models:modelPickerScope==='favorites'?favorites:byProvider.get(modelProvider) || [];
-    return pool.map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider} ${providerLabel(m.provider)}`.toLowerCase()}));
-  };
-  filterList(main,items,'Search models…',modelRow,{
-    search:true,
-    onQuery:value=>{query=value;},
-    empty:modelPickerScope==='favorites'?'No favorite models yet. Star a model to pin it here.':'No models for this provider.'
+  const update=filterList(main,()=>models.filter(m=>query || !pickerProvider || m.provider===pickerProvider)
+    .map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider} ${providerLabel(m.provider)} ${HARNESSES[m.harness]}`.toLowerCase()})),
+  favorites?'Search favorites…':`Search ${HARNESSES[tab]} models…`,modelRow,{
+    search:true,onQuery:value=>{query=value;},empty:'No favorite models yet. Star a model to keep it here.'
   });
+  if(tab==='pi' && standalone()) main.querySelector('.search-field').before(button('Provider: '+provider,manageProvider,'picker-provider'));
 }
 $('sheetExtra').onclick=()=>{
   if(sheet!=='models') return;
@@ -780,7 +817,7 @@ function updateActivity(next,thinking=false) {
   // never infer thinking from a busy task, model choice or replayed history.
   if(next===undefined) thinking=thoughtStart!==null;
   else activity=next;
-  const state=phase==='failed'?'Unavailable':phase==='starting'?'Starting':stopping?'Stopping':approval?'Review':busy?'Running':outcome;
+  const state=phase==='failed'?'Unavailable':phase==='choose'?'Choose a harness':phase==='starting'?'Starting':stopping?'Stopping':approval?'Review':busy?'Running':outcome;
   if($('status').textContent!==state) {
     $('status').textContent=state;
     $('workspace').dataset.state=state==='Failed'||state==='Unavailable'?'error':'normal';
@@ -808,17 +845,19 @@ function showApproval() {
 }
 $('review').onclick=showApproval;
 function sync() {
-  const ready=phase==='ready';
-  const modelName=selectedModel?.name || selectedModel?.id || 'Model';
+  const ready=phase==='ready',choosing=phase==='choose',harness=ownHarness();
+  const modelName=choosing?'Choose harness':selectedModel?.name || selectedModel?.id || 'Model';
   try {
-    $('model').replaceChildren(selectedModel?.provider?providerIcon(selectedModel.provider):icon('layers'),el('span','',modelName),icon('down'));
-    $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
-    $('chooseModel').disabled=$('model').disabled=!ready || busy;$('changes').disabled=$('artifacts').disabled=!ready;
+    $('model').replaceChildren(harness?harnessMark(harness):icon('layers'),el('span','',modelName),icon('down'));
+    $('model').setAttribute('aria-label',choosing?'Choose a harness and model':
+      `${HARNESSES[harness] || 'Harness'}, model and reasoning: ${modelName}${level?', '+level:''}`);
+    $('chooseModel').disabled=$('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('artifacts').disabled=!ready;
     $('newSubagent').disabled=!ready || stopping || needsProvider() || current?.harness==='cursor' || current?.harness==='opencode';
     $('newSubagent').hidden=current?.depth>=2;
-    $('welcome').hidden=!ready || !!log.childElementCount || busy;
+    $('chatProvider').hidden=!needsProvider();
+    $('welcome').hidden=!(ready || choosing) || !!log.childElementCount || busy;
     $('activity').hidden=!busy && phase!=='starting';
-    draft.placeholder=busy || log.childElementCount || current?.title?'Follow up…':'What should Pi do?';
+    draft.placeholder=busy || log.childElementCount || current?.title?'Follow up…':harness?`What should ${harness==='pi'?'Pi':HARNESSES[harness]} do?`:'What should we build?';
     $('send').replaceChildren(icon(busy?'stop':'up'));
     $('send').setAttribute('aria-label',busy?'Stop':'Send');
   } finally {
@@ -830,7 +869,9 @@ function sync() {
 let editing=false;
 function resize() {
   const filled=!!(draft.value || images.length || importing);
-  const mode=editing?'editing':filled?'filled':'compact';
+  const choosing=phase==='choose';
+  // Keep the harness button in view until one is chosen.
+  const mode=editing?'editing':filled || choosing?'filled':'compact';
   const composer=$('composer');
   if(composer.dataset.mode!==mode) {composer.dataset.mode=mode;scroll();}
   $('collapse').hidden=!editing;
@@ -840,7 +881,7 @@ function resize() {
   $('attachMenu').disabled=$('dictate').disabled=$('paste').disabled=phase!=='ready' || importing;
   $('attach').disabled=$('paste').disabled || images.length>=imageLimit;
   $('send').hidden=!busy && !canSend;
-  $('send').disabled=phase!=='ready' || stopping || (!busy && (!canSend || needsProvider()));
+  $('send').disabled=!choosing && phase!=='ready' || stopping || (!busy && (!canSend || needsProvider()));
   $('steer').hidden=!busy || !canSend || stopping || needsProvider();
   $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
 }
@@ -933,6 +974,7 @@ function takeDraft() {
   draft.value='';editing=false;draft.blur();persistDraft();setImages([]);return payload;
 }
 $('send').onclick=()=>{
+  if(phase==='choose') return showPicker(); // The draft stays in the editor.
   if(busy){stopping=true;approval=null;setRun(current.session,'Stopping');rpc('abort');sync();return;}
   const payload=takeDraft();if(!payload) return;
   if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
@@ -951,18 +993,12 @@ function problem(e) {
   if(['changes','artifacts','artifact'].includes(e.command)) return reviewResult(e);
   if(e.command==='diff') return diffResult(e);
   if(e.command?.startsWith('cursor_')) {
-    handleCursorResponse(e);
+    refreshCursorViews();
     if(e.error) toast(e.error);
     return;
   }
-  if(e.command?.startsWith('opencode_')) {
-    handleOpencodeResponse(e);
-    if(e.error) toast(e.error);
-    return;
-  }
-  if(['get_available_thinking_levels','get_available_models'].includes(e.command)) {
-    if(sheet==='models') panel.replaceChildren(el('p','error',e.error));return;
-  }
+  if(e.command==='get_available_models') return liveModels({error:e.error});
+  if(e.command==='get_available_thinking_levels') {levels=[];if(sheet==='models') renderPicker();return;}
   if(e.command==='steer') {
     const payload=steering.get(e.id);steering.delete(e.id);
     if(payload) recover(payload.message,payload.images);
@@ -1006,13 +1042,9 @@ window.receive=e=>{
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
-  if(isOpencodeDelivery(e)) {
-    handleOpencodeResponse(e);
-    if(e.kind==='opencode_ensure_sdk' && opencodeAgentOn()) toast(e.opencode?.ready?'OpenCode is ready.':'OpenCode enabled. Finishing install…');
-    return;
-  }
   if(e.kind==='error' && e.command?.startsWith('cursor_')) {problem(e);return;}
-  if(e.kind==='error' && e.command?.startsWith('opencode_')) {problem(e);return;}
+  // Model lists belong to the harness, not to the thread that asked.
+  if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e);
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
   switch(e.kind) {
@@ -1038,25 +1070,28 @@ window.receive=e=>{
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');
       if(e.cursor) applyCursorSnapshot(e.cursor);
-      if(e.opencode) applyOpencodeSnapshot(e.opencode);
+      catalog={}; // Providers may have changed with the runtime.
       if(standalone()) {
         provider=Device.provider();
         if(loginComplete) {
           loginComplete=false;
           toast(provider?'Active provider: '+provider:'Signed out');
         }
-        $('providerIntro').hidden=$('chatProvider').hidden=!!provider;
+        $('providerIntro').hidden=!!provider;
       }
       runs.clear();
       rememberAgents(e.subagents || []);
       for(const [session,result] of Object.entries(e.results || {})) setRun(session,null,result);
       for(const [session,waiting] of Object.entries(e.runs || {})) setRun(session,waiting?'Review':'Running');
       const saved=JSON.parse(localStorage.getItem('active') || 'null');
-      const last=e.live || saved;
-      const target=last && (recent.find(t=>t.session===last.session) || {cwd:last.cwd,session:last.session});
+      // A thread still waiting for its harness never reached the bridge, so the
+      // live thread is an earlier one. Return to the choice.
+      const waiting=saved && !saved.harness && !saved.title && saved.session!==e.live?.session;
+      const last=waiting?saved:e.live || saved;
+      const target=last && (recent.find(t=>t.session===last.session) || {cwd:last.cwd,session:last.session,harness:last.harness});
       if(e.live?.epoch) epoch=e.live.epoch;
       if(target && !localStorage.getItem('inboxOpen')) {
-        open(target,!!e.live);
+        open(target,!!e.live && !waiting);
         if(reconnectImages && reconnectImages.session===target.session) setImages(reconnectImages.images);
       } else projects();
       reconnectImages=null;break;
@@ -1071,13 +1106,13 @@ window.receive=e=>{
       if(e.harness) current.harness=e.harness;
       selectedModel=e.model;level=e.level;sync();break;
     case 'changed':rpc('get_state');break;
-    case 'models':models=e.models;showModels();break;
-    case 'levels':levels=e.levels;showModels();break;
+    case 'models':liveModels({models:e.models});break;
+    case 'levels':levels=e.levels;renderPicker();break;
     case 'history':
       syncThought();activity='';setTokens(e.tokens || 0);
       if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
     case 'ready':
-      clearTimeout(startupTimer);phase='ready';busy=!!e.busy;stopping=busy && !!e.stopping;
+      clearTimeout(startupTimer);phase='ready';picked.delete(current.session);busy=!!e.busy;stopping=busy && !!e.stopping;
       setRun(current.session,stopping?'Stopping':busy?'Running':null);
       if(!busy) {
         tools.reset();

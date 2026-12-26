@@ -33,8 +33,11 @@ function resolveHarness(dir, session, requested) {
   return harness;
 }
 
+// New threads always name the harness the user picked. Pi is only the fallback
+// for subagents and for threads stored before harnesses were recorded.
 async function openHarness(dir, thread, emit, launch, seed, requestedHarness, deps) {
   const harness = resolveHarness(dir, thread.session, requestedHarness);
+  thread.harness = harness;
   if (harness === 'cursor') {
     await ensureCursorSdkInstalled();
     return deps.openCursor(dir, thread, emit, launch, seed, deps);
@@ -44,6 +47,18 @@ async function openHarness(dir, thread, emit, launch, seed, requestedHarness, de
     return deps.openOpencode(dir, thread, emit, launch, seed, deps);
   }
   return deps.openDurable(dir, thread, emit, launch, seed, deps.login);
+}
+
+// The picker lists a harness's models before any thread is opened with it.
+// Share one request per harness so repeated taps can't install or start it twice.
+const listings = new Map();
+function listHarnessModels(harness, deps) {
+  if (!HARNESSES.has(harness)) return Promise.reject(Error('Unknown harness'));
+  if (!listings.has(harness)) {
+    const list = {pi: deps.listPiModels, cursor: deps.listCursorModels, opencode: deps.listOpencodeModels}[harness];
+    listings.set(harness, Promise.resolve().then(list).finally(() => listings.delete(harness)));
+  }
+  return listings.get(harness);
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

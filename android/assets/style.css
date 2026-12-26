@@ -7,6 +7,7 @@
   --accent:#80b4fa; --tint:#1e2d48; --primary:#89b4ff; --on-primary:#0c1424;
   --compact:#414141; --compact-button:#505050; --compact-ink:#ddd;
   --red:#f0a39e; --error:#3a2426; --shade:#040508c0;
+  --cursor-logo:#edecec; --opencode-bg:#131010; --opencode-fill:#5a5858; --opencode-logo:#fff;
   --hl-keyword:#c6a8ff; --hl-string:#9ad4c4; --hl-number:#e7c58a; --hl-symbol:#f0a39e;
   --hl-title:#80b4fa; --hl-attr:#c6a8ff; --hl-built_in:#9ad4c4; --hl-meta:#bcbcbc;
   --hl-comment:#7a7a7a; --hl-dim:#999; --hl-section:#80b4fa;
@@ -23,6 +24,7 @@
   --accent:#2f5fad; --tint:#dfe9fb; --primary:#3a6fc4; --on-primary:#fff;
   --compact:#fff; --compact-button:#eef0f4; --compact-ink:#525863;
   --red:#b3403d; --error:#fdecea; --shade:#13171f40;
+  --cursor-logo:#26251e; --opencode-bg:#fdfcfc; --opencode-fill:#e6e5e6; --opencode-logo:#17181c;
   --hl-keyword:#6b3fc7; --hl-string:#1f6f55; --hl-number:#9a6700; --hl-symbol:#b3403d;
   --hl-title:#2f5fad; --hl-attr:#6b3fc7; --hl-built_in:#1f6f55; --hl-meta:#525863;
   --hl-comment:#6a707c; --hl-dim:#525863; --hl-section:#2f5fad;
@@ -314,7 +316,7 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #attachMenu svg,#dictate svg {width:17px;height:17px;stroke-width:1.9}
 #model {grid-area:4/2;justify-self:start;max-width:100%;padding:6px 8px 6px 12px;gap:6px;font-size:.9375rem;font-weight:450;color:var(--dim)}
 #model>svg,#model>.harness-icon~svg {width:16px;height:16px;flex:none}
-#model .harness-icon {width:22px;height:22px;background:transparent}
+#model .harness-icon {width:20px;height:20px;background:transparent}
 #model:disabled {opacity:1}
 #paste {grid-column:3}
 #steer {grid-area:4/4}
@@ -360,13 +362,25 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 [data-view=models] #content {display:flex;flex-direction:column}
 .model-picker {display:flex;flex-direction:column;min-height:0;flex:1;margin-top:4px}
 .model-picker-body {flex:1;min-height:min(52vh,420px);display:flex;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--panel)}
-.harness-sidebar {flex:none;width:52px;display:flex;flex-direction:column;gap:6px;padding:10px 6px;border-right:1px solid var(--line);overflow-y:auto;scrollbar-width:none}
+.harness-sidebar {flex:none;width:56px;display:flex;flex-direction:column;gap:6px;padding:10px 6px;border-right:1px solid var(--line);overflow-y:auto;scrollbar-width:none}
 .harness-sidebar::-webkit-scrollbar {display:none}
-.harness-side {width:40px;height:40px;padding:0;display:grid;place-items:center;border-radius:12px;color:var(--dim);background:transparent;position:relative;flex:none}
+.harness-side {width:44px;height:44px;padding:0;display:grid;place-items:center;border-radius:12px;color:var(--dim);background:transparent;position:relative;flex:none}
 .harness-side svg {width:20px;height:20px}
 .harness-side.selected {color:var(--accent);background:var(--tint)}
-.harness-side.selected::after {content:'';position:absolute;right:-7px;top:9px;bottom:9px;width:3px;border-radius:2px;background:var(--accent)}
-.harness-side .harness-icon {width:26px;height:26px;background:transparent}
+.harness-side.selected::after {content:'';position:absolute;right:-6px;top:9px;bottom:9px;width:3px;border-radius:2px;background:var(--accent)}
+.harness-side .harness-icon {width:24px;height:24px;background:transparent}
+.picker-note {margin:0;padding:10px 12px;font-size:.8125rem;color:var(--dim)}
+.model-picker-main>.picker-setup:last-child {padding:12px}
+.picker-setup .picker-note {padding:8px 0}
+.harness-list .row {padding:10px 8px 10px 12px;border-radius:0}
+.harness-list .row small {font-family:inherit;font-size:.8125rem}
+.harness-list .harness-logo {background:var(--sheet)}
+.model-picker-main .search-field>svg {margin-left:8px}
+.provider-chips {flex:none;display:flex;gap:4px;padding:8px 10px 0;overflow-x:auto;scrollbar-width:none}
+.provider-chips::-webkit-scrollbar {display:none}
+.provider-chips button {flex:none;min-height:36px;padding:4px 12px;border-radius:var(--pill);font-size:.8125rem;color:var(--dim);background:transparent}
+.provider-chips button[aria-pressed=true] {background:var(--tint);color:var(--accent)}
+.picker-provider {flex:none;margin:4px 10px 0;justify-content:flex-start;font-size:.8125rem;color:var(--dim)}
 .model-picker-main {flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
 [data-view=models] .model-picker-main .search-field {flex:none;position:sticky;top:0;z-index:1;background:var(--panel);padding:8px 10px;border-bottom:1px solid var(--line);border-radius:0;margin:0}
 [data-view=models] .model-picker-main .search-field input {background:var(--sheet)}
@@ -379,6 +393,8 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 .model-title {font-weight:500;font-size:.9375rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model-badge {display:flex;align-items:center;gap:5px;font-size:.75rem;color:var(--soft)}
 .model-badge .harness-icon {width:14px;height:14px;background:transparent}
+.harness-logo>svg {width:68%;height:68%;border-radius:18%}
+:is(#model,.harness-side,.model-badge) .harness-logo>svg {width:100%;height:100%}
 .model-tag {font:.7rem var(--mono);color:var(--soft)}
 .model-fav {flex:none;width:40px;height:40px;color:var(--soft);background:transparent}
 .model-row.selected {background:var(--tint)}
