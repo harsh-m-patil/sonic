@@ -100,12 +100,13 @@ Use a trusted **ARM64** build host with a consistent tool chain. Override `ANDRO
 From the repository root:
 
 ```sh
-pkg install nodejs npm git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates
-npm ci --prefix tools/runtime --ignore-scripts
-bash build.sh                 # Sonic.apk (dev.pipocket.app)
-bash tools/runtime/smoke.sh   # offline checks using files from the signed APK
-node tools/runtime/serve.cjs  # optional: serve Sonic.apk on localhost; Ctrl+C stops it
+pkg install nodejs npm git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates make
+make build                    # Sonic.apk (dev.pipocket.app)
+make smoke                    # offline checks using files from the signed APK
+make serve                    # build if needed, then serve Sonic.apk on localhost; Ctrl+C stops it
 ```
+
+`make help` lists other targets (`test`, `all`, …). The same steps work without Make: `bash build.sh`, `bash tools/runtime/smoke.sh`, `node tools/runtime/serve.cjs`.
 
 `tools/runtime/package.cjs` stages the build host's installed native tools and transitive shared libraries, CA certificates, npm and pinned Pi modules. Android installs ARM64 binaries in `nativeLibraryDir`. First launch unpacks JS and data into a versioned code cache and links the native tools and library names there. `EmbeddedRuntime` supplies isolated paths, Git helpers and certificate settings, and starts the authenticated bridge. No native downloads or lowered target SDK. The smoke test runs this installer under the host JDK, not the Android package manager or Activity.
 
