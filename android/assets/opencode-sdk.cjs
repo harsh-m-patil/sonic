@@ -3,6 +3,10 @@
 const OPENCODE_SDK_VERSION = '1.19.6';
 const OPENCODE_CLI_VERSION = '1.19.6';
 
+function sonicEmbedded() {
+  return process.env.SONIC_EMBEDDED === '1';
+}
+
 function opencodeInstallRoot() {
   return process.env.SONIC_OPENCODE_RUNTIME || path.join(sonicHome(), 'opencode');
 }
@@ -113,22 +117,26 @@ async function npmInstallPrefix(prefix, packages, ignoreScripts = true) {
   const run = require('node:util').promisify(execFile);
   const args = ['install', '--prefix', prefix];
   if (ignoreScripts) args.push('--ignore-scripts');
+  // Node on Android reports os=android; platform CLI packages only publish linux/cpu tuples.
+  if (process.platform === 'android') args.push('--os=linux', '--cpu=arm64', '--force');
   args.push('--save-exact', ...packages);
   await run(process.execPath, [npmCli, ...args], {env: process.env, cwd: prefix, maxBuffer: 64 * 1024 * 1024});
 }
 
 async function ensureOpencodeCliInstalled() {
+  for (const file of opencodeBundledCliCandidates()) {
+    if (!file || !fs.existsSync(file) || !await verifyOpencodeCli(file)) continue;
+    const runtime = process.env.SONIC_RUNTIME;
+    if (runtime && file.startsWith(runtime+path.sep)) return file;
+    installOpencodeCliBinary(file);
+    return opencodeManagedCli();
+  }
   if (opencodeCliReady()) {
     const file = opencodeCliPath();
     if (await verifyOpencodeCli(file)) return file;
   }
-  for (const file of opencodeBundledCliCandidates()) {
-    if (file && fs.existsSync(file) && await verifyOpencodeCli(file)) {
-      if (!opencodeCliReady() || opencodeCliPath() !== opencodeManagedCli()) {
-        installOpencodeCliBinary(file);
-      }
-      return opencodeManagedCli();
-    }
+  if (sonicEmbedded()) {
+    throw Error('OpenCode CLI is missing from this Sonic build. Reinstall the latest APK with the bundled runtime, then try again.');
   }
   const base = opencodeInstallRoot();
   fs.mkdirSync(base, {recursive: true, mode: 0o700});
