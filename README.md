@@ -106,9 +106,9 @@ Use a trusted **ARM64** build host with a consistent tool chain. Override `ANDRO
 From the repository root:
 
 ```sh
-pkg install nodejs npm git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates make binutils clang bun
-# Optional: bundled OpenCode agent (Termux package or native ELF)
-# pkg install opencode
+pkg install nodejs npm git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates make binutils bun
+# Optional bundled OpenCode via Termux package (also needs clang for the launcher stub):
+# pkg install opencode clang
 make build                    # Sonic.apk (dev.pipocket.app)
 make smoke                    # offline checks using files from the signed APK
 make serve                    # build if needed, then serve Sonic.apk on localhost; Ctrl+C stops it
