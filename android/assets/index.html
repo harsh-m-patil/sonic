@@ -24,6 +24,9 @@
 <symbol id="mark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1.1 10.5A11 11 0 0 1 14 1.18C9.4 1.8 6 3.55 6 6.1C6 8.6 8.6 9.7 12 9.7C17.4 9.7 20.6 9.7 22.9 13.5A11 11 0 0 1 10 22.82C14.6 22.2 18 20.45 18 17.9C18 15.4 15.4 14.3 12 14.3C6.6 14.3 3.4 14.3 1.1 10.5ZM18 2.78A11 11 0 0 1 22.73 9.6C18.8 6.5 11 8.6 8.35 6.2Q10 3.4 18 2.78ZM6 21.22A11 11 0 0 1 1.27 14.4C5.2 17.5 13 15.4 15.65 17.8Q14 20.6 6 21.22Z"/></symbol>
 <symbol id="appearance" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path fill="currentColor" stroke="none" d="M12 3a9 9 0 0 1 0 18Z"/></symbol>
 <symbol id="file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8m-8 4h5"/></symbol>
+<symbol id="archive" viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9M9.5 13h5"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
 <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3.5v.1"/></symbol>
 <symbol id="folder" viewBox="0 0 24 24"><path d="M3 9V6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM3 10h18"/></symbol>
 <symbol id="addFolder" viewBox="0 0 24 24"><path d="M11 19H4a2 2 0 0 1-2-2V6q0-2 2-2h5l3 3h8q2 0 2 2v2M18 13v8m-4-4h8"/></symbol>
@@ -124,6 +127,7 @@
   <div class="line group-title"><h2>Workspaces</h2></div>
   <div id="workspaceList"></div>
   <div class="line group-title"><h2>Recent threads</h2></div><div id="recent"></div>
+  <button id="archived" class="row" hidden><svg><use href="#archive"/></svg><span>Archived <b id="archivedCount" class="folder-total"></b></span></button>
  </div></main>
  <footer><div id="quickComposer" class="line">
   <button class="icon-btn" id="quickAdd" aria-label="Choose a workspace for a new thread"><svg><use href="#plus"/></svg></button>
@@ -181,6 +185,7 @@
   <button class="row" id="newSubagent"><svg><use href="#branch"/></svg>New subagent</button>
   <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Preview artifacts</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
+  <button class="row" id="threadState"><svg><use href="#pin"/></svg>Pin, snooze, settle or archive</button>
   <button class="row" id="chooseModel"><svg><use href="#down"/></svg>Harness and model</button>
  </div>
  <div id="content" class="scroll"></div>
