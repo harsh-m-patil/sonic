@@ -1,6 +1,6 @@
 'use strict';
 
-const HARNESSES = new Set(['pi', 'cursor', 'opencode']);
+const HARNESSES = new Set(['pi', 'cursor', 'opencode', 'claude']);
 
 function metaFile(dir, session) {
   return path.join(dir, `${session}.meta.json`);
@@ -27,6 +27,7 @@ function resolveHarness(dir, session, requested) {
     if (harness === 'pi') {
       delete next.agentId;
       delete next.opencodeSessionId;
+      delete next.claude;
     }
     writeMeta(dir, session, next);
   }
@@ -46,6 +47,10 @@ async function openHarness(dir, thread, emit, launch, seed, requestedHarness, de
     await ensureOpencodeInstalled();
     return deps.openOpencode(dir, thread, emit, launch, seed, deps);
   }
+  if (harness === 'claude') {
+    await ensureClaudeInstalled();
+    return deps.openClaude(dir, thread, emit, launch, seed, deps);
+  }
   return deps.openDurable(dir, thread, emit, launch, seed, deps.login);
 }
 
@@ -55,7 +60,8 @@ const listings = new Map();
 function listHarnessModels(harness, deps) {
   if (!HARNESSES.has(harness)) return Promise.reject(Error('Unknown harness'));
   if (!listings.has(harness)) {
-    const list = {pi: deps.listPiModels, cursor: deps.listCursorModels, opencode: deps.listOpencodeModels}[harness];
+    const list = {pi: deps.listPiModels, cursor: deps.listCursorModels, opencode: deps.listOpencodeModels,
+      claude: deps.listClaudeModels}[harness];
     listings.set(harness, Promise.resolve().then(list).finally(() => listings.delete(harness)));
   }
   return listings.get(harness);

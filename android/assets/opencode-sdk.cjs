@@ -113,7 +113,9 @@ function installOpencodeCliBinary(source, target = opencodeManagedCli()) {
 async function npmInstallPrefix(prefix, packages, ignoreScripts = true) {
   const npmRoot = process.env.PREFIX || process.env.SONIC_RUNTIME;
   if (!npmRoot) throw Error('No npm runtime is available to install OpenCode.');
-  const npmCli = path.join(npmRoot, 'npm', 'bin', 'npm-cli.js');
+  const npmCli = [path.join(npmRoot, 'npm'), path.join(npmRoot, 'lib', 'node_modules', 'npm')]
+    .map(dir => path.join(dir, 'bin', 'npm-cli.js')).find(file => fs.existsSync(file));
+  if (!npmCli) throw Error('npm was not found. In Termux run `pkg install nodejs`, then try again.');
   const run = require('node:util').promisify(execFile);
   const args = ['install', '--prefix', prefix];
   if (ignoreScripts) args.push('--ignore-scripts');

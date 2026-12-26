@@ -275,7 +275,8 @@ async function main() {
       const {client}=await acquireOpencodeRuntime();
       try {return await listOpencodeModels(client,projects);}
       finally {releaseOpencodeRuntime();}
-    }
+    },
+    listClaudeModels:()=>listClaudeModels(projects)
   };
   // A parent holds a reference while collecting the exact submission's answer.
   // Changing the selected view never changes who receives that answer.
@@ -308,7 +309,7 @@ async function main() {
         if(event.kind==='closed') release(thread);
         else if(event.kind==='idle') retire(thread);
       };
-      const runtimeDeps={home,openDurable,openCursor,openOpencode,cursorAuth,login,format:{message,text,tool,result,tokens,model}};
+      const runtimeDeps={home,openDurable,openCursor,openOpencode,openClaude,cursorAuth,login,format:{message,text,tool,result,tokens,model}};
       thread.opening=openHarness(dir,thread,emit,launch,seed,harness,runtimeDeps).then(runtime=>Object.assign(thread,runtime));
     }
     thread.holds++;

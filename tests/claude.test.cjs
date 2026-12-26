@@ -1,0 +1,198 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const assets = path.join(__dirname, '../android/assets');
+const read = name => fs.readFileSync(path.join(assets, name), 'utf8');
+const bridge = read('bridge.cjs').replace(/\nmain\(\)[\s\S]*$/, '');
+const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'opencode-sdk.cjs', 'claude-sdk.cjs', 'harness.cjs', 'claude.cjs'].map(read), bridge].join('\n');
+
+const session = '00000000-0000-4000-8000-000000000001';
+const models = [{value: 'default', displayName: 'Default', supportsEffort: true, supportedEffortLevels: ['low', 'high']},
+  {value: 'haiku', displayName: 'Haiku'}];
+const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+
+// Stands in for ~/sonic/claude: each query() is recorded and driven by the test.
+const fakeSdk = `
+export const queries=[];export const history=[];
+export function query({prompt,options}) {
+  const q={options,sent:[],closed:false,out:[],wake:()=>{},interrupts:0,receipt:undefined,
+    push(m){q.out.push(m);q.wake();},close(){q.closed=true;q.wake();},
+    initializationResult:async()=>({models:${JSON.stringify(models)}}),
+    interrupt:async()=>{q.interrupts++;return q.receipt;},
+    setModel:async m=>{q.model=m;},applyFlagSettings:async s=>{q.flags=s;},
+    async *[Symbol.asyncIterator]() {
+      while(!q.closed) {while(q.out.length) yield q.out.shift();if(!q.closed) await new Promise(r=>{q.wake=r;});}
+    }};
+  (async()=>{for await(const m of prompt) q.sent.push(m);})();
+  queries.push(q);return q;
+}
+export async function getSessionMessages(id,{limit}={}) {return limit?history.slice(0,limit):history;}
+`;
+
+async function setup(t, {env = {}, install = true} = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sonic-claude-'));
+  const write = (name, body) => {
+    const file = path.join(home, name);
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.writeFileSync(file, body, {mode: 0o755});
+    return file;
+  };
+  const sdkDir = 'sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/';
+  write(sdkDir+'package.json', JSON.stringify({version: read('claude-sdk.cjs').match(/VERSION = '([^']+)/)[1], type: 'module'}));
+  const entry = write(sdkDir+'sdk.mjs', fakeSdk);
+  if (install) write('usr/bin/claude', 'ELF');
+  write('pocket/x', '');
+  const process_ = {...process, env: {HOME: home, PREFIX: path.join(home, 'usr'), PATH: '', ...env}, platform: 'linux', argv: process.argv};
+  const api = new Function('require', 'process', source+
+    ';return {openHarness,openClaude,listClaudeModels,claudeLaunch,claudeHistory,format:{message,text,tool,result,tokens,model}};')(require, process_);
+  const sdk = await import(require('node:url').pathToFileURL(entry).href);
+  const events = [];
+  const dir = path.join(home, 'pocket'), opened = [];
+  const open = async () => {
+    const runtime = await api.openHarness(dir, {cwd: home, session}, e => events.push(e), null, undefined, 'claude', api);
+    opened.push(runtime);
+    return runtime;
+  };
+  t.after(async () => {
+    await Promise.all(opened.map(runtime => runtime.close().catch(() => {})));
+    fs.rmSync(home, {recursive: true, force: true});
+  });
+  return {home, write, api, sdk, events, open, kinds: () => events.map(e => e.kind)};
+}
+const init = id => ({type: 'system', subtype: 'init', session_id: id});
+const done = (extra = {}) => ({type: 'result', subtype: 'success', is_error: false, usage: {input_tokens: 3, output_tokens: 2}, ...extra});
+
+test('the bridge still fits in one Linux command argument', () => {
+  // Termux starts it as `node -e <bundle>`; MAX_ARG_STRLEN is 128 KiB with the terminator.
+  const names = fs.readFileSync(path.join(__dirname, '../android/src/Pocket.java'), 'utf8')
+    .match(/new String\[\]\{("runtime-prelude[^}]+)\}/)[1].match(/[\w-]+\.cjs/g);
+  assert(names.includes('claude.cjs') && names.includes('claude-sdk.cjs'));
+  const size = names.reduce((sum, name) => sum+Buffer.byteLength(read(name).replace(/\r\n/g, '\n'))+1, 0);
+  assert(size < 128 * 1024, `${size} bytes`);
+});
+
+test('Claude is refused in the bundled runtime and explained when missing from Termux', async t => {
+  const bundled = await setup(t, {env: {SONIC_EMBEDDED: '1', SONIC_RUNTIME: '/runtime'}});
+  await assert.rejects(bundled.open(), /needs the Termux runtime/);
+  const missing = await setup(t, {install: false});
+  await assert.rejects(missing.open(), /not installed in Termux/);
+});
+
+test('wrapper scripts run through the Termux interpreter; binaries run directly', async t => {
+  const {home, write, api} = await setup(t);
+  const bash = write('usr/bin/bash', '');
+  const script = write('wrap', '#!/usr/bin/env bash\nexec true');
+  assert.deepEqual(api.claudeLaunch(script), {pathToClaudeCodeExecutable: bash, executableArgs: [script]});
+  const elf = path.join(home, 'usr/bin/claude');
+  assert.deepEqual(api.claudeLaunch(elf), {pathToClaudeCodeExecutable: elf});
+});
+
+test('a turn streams, resumes its session later and reports tokens once', async t => {
+  const ctx = await setup(t), {sdk, events} = ctx;
+  const first = await ctx.open();
+  await first.command({type: 'set_model', modelId: 'default'});
+  await first.command({type: 'set_thinking_level', level: 'high'});
+  await assert.rejects(first.command({type: 'set_thinking_level', level: 'max'}), /Unsupported/);
+  assert.equal(sdk.queries.at(-1).options.persistSession, false, 'only the model probe has started');
+  await first.command({type: 'prompt', message: 'Hi', images: [{mimeType: 'image/png', data: 'AA=='}]});
+  await tick();
+  const q = sdk.queries.at(-1);
+  assert.equal(q.options.model, undefined);assert.equal(q.options.effort, 'high');assert.equal(q.options.resume, undefined);
+  assert.deepEqual(q.sent[0].message.content.map(b => b.type), ['image', 'text']);
+  q.push(init('claude-1'));
+  q.push({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text: 'Hey'}}});
+  q.push({type: 'assistant', parent_tool_use_id: 'sub', message: {content: [{type: 'text', text: 'hidden'}]}});
+  q.push({type: 'assistant', message: {content: [{type: 'text', text: 'Hey'}]}});
+  q.push(done());await tick();
+  assert(!first.isBusy());
+  assert(!events.some(e => e.body === 'hidden'));
+  assert.deepEqual(events.filter(e => e.kind === 'answer').map(e => [e.body, e.tokens]), [['Hey', undefined], ['', 5]]);
+  assert.deepEqual(events.at(-1), {kind: 'idle', aborted: false, failed: false});
+  await first.close();assert(q.closed);
+
+  sdk.history.push({type: 'user', message: {role: 'user', content: 'Hi'}});
+  const second = await ctx.open();events.length = 0;
+  await second.replay();
+  assert.deepEqual(ctx.kinds(), ['state', 'history', 'user', 'ready']);
+  assert.equal(events[0].model.id, 'default');assert.equal(events[0].level, 'high');
+  await second.command({type: 'prompt', message: 'More'});await tick();
+  assert.equal(sdk.queries.at(-1).options.resume, 'claude-1');
+});
+
+test('every shell command is reviewed, parallel approvals queue, and a task grant ends with the turn', async t => {
+  const ctx = await setup(t), {sdk, events} = ctx, thread = await ctx.open();
+  await thread.command({type: 'prompt', message: 'Go'});await tick();
+  const q = sdk.queries.at(-1), {canUseTool, hooks} = q.options;
+  const review = async () => (await hooks.PreToolUse[0].hooks[0]({tool_name: 'Bash'})).hookSpecificOutput.permissionDecision;
+  const ask = (command, id) => canUseTool('Bash', {command}, {toolUseID: id});
+  const shown = () => events.filter(e => e.kind === 'approval').map(e => e.body);
+  assert.equal(await review(), 'ask');
+  const one = ask('one', '1'), two = ask('two', '2');
+  assert.deepEqual(shown(), ['one']);
+  await assert.rejects(thread.command({type: 'decision', request: session+':2', value: 'Allow once'}), /no longer pending/);
+  await thread.command({type: 'decision', request: session+':1', value: 'Deny'});
+  assert.equal((await one).behavior, 'deny');assert.deepEqual(shown(), ['one', 'two']);
+  events.length = 0;await thread.replay();
+  assert.deepEqual(ctx.kinds().slice(-2), ['ready', 'approval'], 'a reattached view sees the question again');
+  await thread.command({type: 'decision', request: session+':2', value: 'Allow for task'});
+  assert.equal((await two).behavior, 'allow');
+  assert.equal((await ask('three', '3')).behavior, 'allow');assert.equal(await review(), 'allow');
+  q.push(done());await tick();
+  assert.equal(await review(), 'ask');
+});
+
+test('stopping denies the open question and drops messages that would still run', async t => {
+  const ctx = await setup(t), {sdk, events} = ctx, thread = await ctx.open();
+  await thread.command({type: 'prompt', message: 'Go'});await tick();
+  const q = sdk.queries.at(-1), question = q.options.canUseTool('Bash', {command: 'x'}, {toolUseID: '1'});
+  await thread.command({type: 'steer', id: 's', message: 'Also'});
+  assert.equal(events.at(-1).kind, 'steered');
+  q.receipt = {still_queued: ['u']};
+  await thread.command({type: 'abort'});
+  assert.equal((await question).behavior, 'deny');assert(q.closed);
+  assert.deepEqual(events.at(-1), {kind: 'idle', aborted: true, failed: false});
+  await thread.command({type: 'prompt', message: 'Again'});await tick();
+  assert.notEqual(sdk.queries.at(-1), q);assert(thread.isBusy());
+});
+
+test('a queued message keeps the turn open, and a turn Claude starts itself is shown as running', async t => {
+  const ctx = await setup(t), {sdk, events} = ctx, thread = await ctx.open();
+  await thread.command({type: 'prompt', message: 'Go'});await tick();
+  const q = sdk.queries.at(-1);
+  q.push(done({queued_turn_count: 1}));await tick();assert(thread.isBusy());
+  q.push(done());await tick();assert(!thread.isBusy());
+  events.length = 0;
+  q.push({type: 'assistant', message: {content: [{type: 'text', text: 'Build finished'}]}});await tick();
+  assert.deepEqual(ctx.kinds(), ['ready', 'answer']);assert(events[0].busy);
+});
+
+test('failures are reported once and the next message starts Claude again', async t => {
+  const ctx = await setup(t), {sdk, events} = ctx, thread = await ctx.open();
+  await thread.command({type: 'prompt', message: 'Go'});await tick();
+  sdk.queries.at(-1).push({type: 'assistant', error: 'authentication_failed', message: {content: [{type: 'text', text: 'Please run /login'}]}});
+  sdk.queries.at(-1).push(done({is_error: true, result: 'Please run /login'}));await tick();
+  assert.match(events.filter(e => e.error).map(e => e.error).join('|'), /^Claude is not signed in[^|]+$/);
+  assert(events.at(-1).failed);
+  await thread.command({type: 'prompt', message: 'Go'});await tick();
+  const q = sdk.queries.at(-1);q.close();await tick();
+  assert(events.at(-1).failed && !thread.isBusy());
+  await thread.command({type: 'prompt', message: 'Go'});await tick();
+  assert.notEqual(sdk.queries.at(-1), q);
+});
+
+test('saved transcripts keep tools and count each reply once', async t => {
+  const {api} = await setup(t);
+  const usage = {input_tokens: 10, output_tokens: 1};
+  const {rows, tokens} = api.claudeHistory([
+    {type: 'user', message: {content: 'Look'}},
+    {type: 'assistant', message: {id: 'm', usage, content: [{type: 'text', text: 'Sure'}]}},
+    {type: 'assistant', message: {id: 'm', usage, content: [{type: 'tool_use', id: 't', name: 'Glob', input: {pattern: '*.js'}}]}},
+    {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 't', content: 'a.js'}]}},
+    {type: 'user', message: {content: [{type: 'text', text: '[Request interrupted by user]'}]}},
+  ], api.format);
+  assert.deepEqual(rows.map(r => [r.kind, r.name || r.body]), [['user', 'Look'], ['answer', 'Sure'], ['tool', 'find'], ['result', 'a.js']]);
+  assert.equal(tokens, 11);
+});

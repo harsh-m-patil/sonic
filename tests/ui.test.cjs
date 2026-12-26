@@ -980,9 +980,20 @@ test('every harness shows its embedded logo without a network request',()=>{
   let fetched=0;
   const ui=app([],false,null,{fetch:async()=>{fetched++;return {ok:false};}}),{$,document}=ui;newThread(ui);
   const logos=[...$('content').querySelectorAll('.harness-side .harness-logo use')].map(u=>u.getAttribute('href'));
-  assert.deepEqual(logos,['#harness-pi','#harness-cursor','#harness-opencode']);
+  assert.deepEqual(logos,['#harness-pi','#harness-cursor','#harness-opencode','#harness-claude']);
   for(const href of logos) assert(document.querySelector(href),href);
   assert.equal(fetched,0);
   ui.choose('cursor',[auto]);assert.equal($('model').querySelector('use').getAttribute('href'),'#harness-cursor');
   assert.equal(fetched,0);
+});
+
+test('Claude is offered with the Termux runtime only',()=>{
+  const favorite=new Map([['favoriteModels',JSON.stringify([{harness:'claude',provider:'claude',id:'opus',name:'Opus'}])]]);
+  const termux=app([],false,new Map(favorite));newThread(termux);
+  assert(tab(termux,'claude'));tab(termux,'favorites').click();assert.match(termux.$('content').textContent,/Opus/);
+  const bundled=app([],false,new Map(favorite),{},{embedded:()=>true,runtime:()=>'bundled',provider:()=>'openai'});
+  bundled.emit('connected',{home,live:{cwd:home,session:'s',epoch:1}});bundled.emit('ready');
+  bundled.$('model').click();
+  assert(tab(bundled,'opencode'));assert.equal(tab(bundled,'claude'),null);
+  tab(bundled,'favorites').click();assert.doesNotMatch(bundled.$('content').textContent,/Opus/);
 });

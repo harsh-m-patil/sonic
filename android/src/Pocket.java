@@ -43,9 +43,10 @@ public final class Pocket extends Application {
     }
     boolean embedded() {return true;}
     // Bundled tools are the default runtime; Termux is opt-in under Settings.
+    // MainActivity.getPreferences() stores under its local class name, not the package-qualified one.
     boolean bundledRuntime() {
         if(!embedded()) return false;
-        return !"termux".equals(getSharedPreferences(MainActivity.class.getName(),MODE_PRIVATE).getString("runtime","bundled"));
+        return !"termux".equals(getSharedPreferences("MainActivity",MODE_PRIVATE).getString("runtime","bundled"));
     }
 
     @Override public void onCreate() {
@@ -259,7 +260,7 @@ public final class Pocket extends Application {
         String program() throws IOException {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] bytes=new byte[4096];
-            for(String asset:new String[]{"runtime-prelude.cjs","sonic-path.cjs","cursor-sdk.cjs","cursor-auth.cjs","opencode-sdk.cjs","opencode-runtime.cjs","harness.cjs","cursor.cjs","opencode.cjs","durable.cjs","providers.cjs","bridge.cjs"}) {
+            for(String asset:new String[]{"runtime-prelude.cjs","sonic-path.cjs","cursor-sdk.cjs","cursor-auth.cjs","opencode-sdk.cjs","opencode-runtime.cjs","claude-sdk.cjs","harness.cjs","cursor.cjs","opencode.cjs","claude.cjs","durable.cjs","providers.cjs","bridge.cjs"}) {
                 try(InputStream in=getAssets().open(asset)) {
                     int size;
                     while((size=in.read(bytes))!=-1) out.write(bytes,0,size);

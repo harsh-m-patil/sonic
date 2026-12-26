@@ -5,7 +5,7 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','harness.cjs','cursor.cjs','opencode.cjs','durable.cjs','providers.cjs','bridge.cjs']
+const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','harness.cjs','cursor.cjs','opencode.cjs','claude.cjs','durable.cjs','providers.cjs','bridge.cjs']
   .map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n');
 
 async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}) {
@@ -554,8 +554,8 @@ const fake=harness=>async(dir,{session},emit)=>{
       if(req.type==='prompt') {busy=true;emit({kind:'user',body:req.message});}
     }};
 };
-ensureCursorSdkInstalled=ensureOpencodeInstalled=async()=>{};
-openDurable=fake('pi');openCursor=fake('cursor');openOpencode=fake('opencode');
+ensureCursorSdkInstalled=ensureOpencodeInstalled=ensureClaudeInstalled=async()=>{};
+openDurable=fake('pi');openCursor=fake('cursor');openOpencode=fake('opencode');openClaude=fake('claude');
 let listed=0;
 listPiModels=async()=>{listed++;await new Promise(r=>setTimeout(r,50));return [{id:'listed'+listed}];};
 `;
