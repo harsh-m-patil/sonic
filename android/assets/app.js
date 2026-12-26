@@ -309,8 +309,22 @@ function cursorAgentRow() {
 }
 function openCursorSignIn(url) {
   if(!url) return;
+  Device.copy(url);
   if(Device.openUrl) Device.openUrl(url);
-  else {Device.copy(url);toast('Paste the link in a browser to finish Cursor sign-in.');}
+  toast(Device.openUrl?
+    'Sign-in link copied. Finish in your browser, then return to Sonic.':
+    'Sign-in link copied. Paste it in a browser to continue.');
+}
+function deliverCursorEvent(e) {
+  if(e.kind==='cursor_auth') applyCursorSnapshot(e);
+  else handleCursorResponse(e);
+  if(sheet==='connection') connectionOptions();
+  if(e.kind==='cursor_ensure_sdk' && cursorAgentOn()) {
+    toast(e.cursor?.signedIn?'Cursor is ready.':'Cursor enabled. Sign in to continue.');
+  }
+}
+function isCursorDelivery(e) {
+  return e.kind==='cursor_auth' || (typeof e.kind==='string' && e.kind.startsWith('cursor_'));
 }
 function cursorAuthNote() {
   const fallback=cursorAgentOn()?
@@ -324,11 +338,15 @@ function cursorAuthActions() {
   start.hidden=!cursorAuthSnapshot?.canSignIn;
   const cancel=button('Cancel sign-in',()=>rpc('cursor_auth_cancel',{flowId:cursorAuthFlowId}),'secondary');
   cancel.hidden=!cursorAuthSnapshot?.canCopyLink;
-  const openLink=button('Open browser again',()=>openCursorSignIn(cursorAuthUrl),'secondary');
+  const openLink=button('Open browser',()=>openCursorSignIn(cursorAuthUrl),'primary');
   openLink.hidden=!cursorAuthSnapshot?.canCopyLink;
+  const copyLink=button('Copy sign-in link',()=>{
+    if(cursorAuthUrl) {Device.copy(cursorAuthUrl);toast('Sign-in link copied.');}
+  },'secondary');
+  copyLink.hidden=!cursorAuthSnapshot?.canCopyLink;
   const logout=button('Sign out of Cursor',()=>rpc('cursor_auth_logout'),'secondary danger');
   logout.hidden=!cursorAuthSnapshot?.canSignOut;
-  return [start,cancel,openLink,logout];
+  return [start,cancel,openLink,copyLink,logout];
 }
 function applyCursorSnapshot(data) {
   if(!data) return;
@@ -862,6 +880,8 @@ window.receive=e=>{
   }
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
+  if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
+  if(e.kind==='error' && e.command?.startsWith('cursor_')) {problem(e);return;}
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
   switch(e.kind) {
@@ -883,14 +903,6 @@ window.receive=e=>{
       $('connect').querySelector('span').textContent=standalone()?'Try again':(embedded?'Connect to Termux':'Connect to Termux');
       $('problem').textContent=e.error;$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
-      break;
-    case 'cursor_auth':
-      applyCursorSnapshot(e);
-      if(sheet==='connection') connectionOptions();
-      break;
-    case 'cursor_auth_status':case 'cursor_auth_start':case 'cursor_auth_cancel':case 'cursor_auth_logout':case 'cursor_ensure_sdk':
-      handleCursorResponse(e);
-      if(e.kind==='cursor_ensure_sdk' && cursorAgentOn()) toast(cursorAuthSnapshot?.signedIn?'Cursor is ready.':'Cursor enabled. Sign in to continue.');
       break;
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');

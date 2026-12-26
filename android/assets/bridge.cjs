@@ -331,7 +331,7 @@ async function main() {
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
         else if(type==='cursor_auth_start') {
-          const cursor=await cursorAuth.startLogin(event=>send({...event,epoch,id}));
+          const cursor=await cursorAuth.startLogin(event=>send({...event}));
           respond({cursor});
         }
         else if(type==='cursor_auth_cancel') {
