@@ -1,0 +1,58 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
+const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
+const html = asset('index.html');
+const home = '/data/data/com.termux/files/home';
+const baseAssets = ['vendor/marked.js', 'vendor/highlight.js', 'syntax.js', 'markdown.js', 'operations.js',
+  'review.js', 'attachments.js', 'inbox.js', 'login.js'];
+
+function boot(files) {
+  const source = files.map(asset).join('\n');
+  const {window, document} = parseHTML(html);
+  const sent = [];
+  const $ = id => document.getElementById(id);
+  $('problem').scrollIntoView = () => {};
+  vm.runInNewContext(source, {
+    window, document, crypto: {randomUUID: () => '11111111-1111-4111-8111-111111111111'},
+    Device: {
+      send: line => sent.push(JSON.parse(line)),
+      embedded: () => true, runtime: () => 'bundled', provider: () => 'openai', manageProvider: () => {},
+      connect: () => sent.push({type: 'connect'}),
+    },
+    localStorage: {getItem: () => null, setItem: () => {}},
+    setTimeout: () => 1, clearTimeout: () => {},
+    matchMedia: () => ({matches: false}), requestAnimationFrame: () => {},
+    fetch: async () => ({ok: false}),
+  }, {filename: 'app.js'});
+  const emit = (kind, props = {}) => window.receive({kind, ...props});
+  return {emit, $, sent, document};
+}
+
+function openLiveThread(ctx) {
+  ctx.emit('connected', {
+    home,
+    live: {cwd: home, session: '11111111-1111-4111-8111-111111111111', epoch: 1},
+  });
+}
+
+test('provider icons without harness.js still finish opening a thread', () => {
+  const ctx = boot([...baseAssets, 'app.js']);
+  openLiveThread(ctx);
+  try { ctx.emit('state', {model: {id: 'x', name: 'X', provider: 'openai'}, level: 'low'}); } catch {}
+  ctx.emit('ready');
+  assert.equal(ctx.$('status').textContent, 'Ready', 'status label should update after ready');
+  assert.notEqual(ctx.$('activityLabel').textContent, 'Opening workspace…');
+  assert.notEqual(ctx.$('activityLabel').textContent, 'Opening workspace…');
+});
+
+test('provider icons with harness.js clear starting state', () => {
+  const ctx = boot([...baseAssets, 'harness.js', 'app.js']);
+  openLiveThread(ctx);
+  ctx.emit('state', {model: {id: 'x', name: 'X', provider: 'openai'}, level: 'low'});
+  ctx.emit('ready');
+  assert.equal(ctx.$('status').textContent, 'Ready');
+});
