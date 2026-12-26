@@ -247,7 +247,10 @@ function chooseRuntime(next) {
   if(next===runtimeMode()) return;
   if(busy || runs.size) return toast('Wait for all tasks to finish before changing runtime.');
   if(creating) return toast('Wait for project creation to finish first.');
-  Device.setRuntime(next);provider='';disconnect();applyRuntimeUI();
+  Device.setRuntime(next);provider='';
+  // Saved threads point into the other runtime's folders, which this one can't open.
+  recent=[];store('threads','[]');store('inboxOpen','');current=null;
+  disconnect();applyRuntimeUI();
   toast(next==='termux'?'Switched to Termux. Finish setup, then connect.':'Switched to bundled tools.');
   if(next==='bundled') $('connect').click();
 }
