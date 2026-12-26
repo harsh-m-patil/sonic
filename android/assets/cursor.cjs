@@ -24,6 +24,32 @@ function sdkUserContent(message, images) {
   ];
 }
 
+const ACTIVE_RUN_RE = /run-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function parseActiveRunId(message) {
+  return String(message).match(ACTIVE_RUN_RE)?.[0];
+}
+
+async function cancelRunningRuns(Agent, agentId, apiKey) {
+  let page;
+  try {
+    page = await Agent.listRuns(agentId, {apiKey});
+  } catch {
+    return;
+  }
+  const items = page?.items ?? [];
+  for (const run of items) {
+    const id = run.id ?? run.runId;
+    const status = run.status;
+    if (!id) continue;
+    if (status === 'running' || status === 'RUNNING') {
+      try {
+        await Agent.cancelRun(id, {apiKey});
+      } catch {}
+    }
+  }
+}
+
 function rowsFromSdkMessage(msg, format, history = false) {
   if (msg.type === 'user' || msg.type === 'assistant') {
     const body = msg.message;
@@ -110,18 +136,31 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
     return opts;
   }
 
+  function sendOptions(overrides = {}) {
+    const {local, ...rest} = overrides;
+    return {
+      onDelta: async ({update}) => applyUpdate(update),
+      ...rest,
+      local: {onToolApproval: toolApproval(), ...local},
+    };
+  }
+
   async function openAgent() {
     const options = modelOptions();
+    let instance;
     if (meta.agentId) {
       try {
-        return await Agent.resume(meta.agentId, options);
+        instance = await Agent.resume(meta.agentId, options);
       } catch (err) {
         if (err?.name !== 'AgentNotFoundError') throw err;
       }
     }
-    const created = await Agent.create(options);
-    writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', agentId: created.agentId, modelId});
-    return created;
+    if (!instance) {
+      instance = await Agent.create(options);
+      writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', agentId: instance.agentId, modelId});
+    }
+    await cancelRunningRuns(Agent, instance.agentId, apiKey);
+    return instance;
   }
 
   function applyUpdate(update) {
@@ -180,9 +219,26 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
     }
   }
 
+  async function startSend(payload, opts) {
+    try {
+      return await agent.send(payload, opts);
+    } catch (err) {
+      const stale = parseActiveRunId(err?.message);
+      if (stale) {
+        try {
+          await Agent.cancelRun(stale, {apiKey});
+        } catch {}
+        return await agent.send(payload, {
+          ...opts,
+          local: {...opts.local, force: true},
+        });
+      }
+      throw err;
+    }
+  }
+
   async function sendTurn(message, images, steer) {
     const payload = sdkUserContent(message, images);
-    const sendOpts = {onDelta: async ({update}) => applyUpdate(update), local: {onToolApproval: toolApproval()}};
     if (steer && activeRun) {
       const text = typeof payload === 'string' ? payload : message;
       const outcome = await activeRun.steer(text);
@@ -191,7 +247,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
       return;
     }
     if (busy) throw Error('Wait for the current turn to finish or steer.');
-    const run = await agent.send(payload, sendOpts);
+    const run = await startSend(payload, sendOptions());
     await runToIdle(run);
   }
 
@@ -224,6 +280,16 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
           for (const row of rowsFromSdkMessage(msg, format, true)) emit(row);
         }
       } catch {}
+      if (!busy && typeof agent.resumeTurn === 'function') {
+        try {
+          const run = await agent.resumeTurn(sendOptions());
+          emit({kind: 'ready', busy: true, stopping});
+          await runToIdle(run);
+          return;
+        } catch {
+          await cancelRunningRuns(Agent, agent.agentId, apiKey);
+        }
+      }
       emit({kind: 'ready', busy, stopping});
     }
 
@@ -261,6 +327,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
           stopping = true;
           granted = false;
           if (activeRun) await activeRun.cancel();
+          else await cancelRunningRuns(Agent, agent.agentId, apiKey);
           return;
         case 'prompt':
         case 'steer': {
@@ -286,6 +353,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
         closing = true;
         try {
           if (activeRun) await activeRun.cancel().catch(() => {});
+          if (agent) await cancelRunningRuns(Agent, agent.agentId, apiKey);
           agent?.close();
           await store.dispose();
         } finally {
