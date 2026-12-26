@@ -540,3 +540,49 @@ test('embedded: ChatGPT browser callback, login restore and Pi token rotation', 
   assert.equal(refreshed.credentials.openai.access,'next-access');
   await second.kill();
 });
+
+// Stand-ins for the three runtimes: only the bridge's own routing is under test.
+const fakeHarnesses=`
+const fake=harness=>async(dir,{session},emit)=>{
+  let busy=false,model='default';
+  const log=event=>fs.appendFileSync(path.join(home,'log'),harness+' '+event+'\\n');
+  log('open');
+  return {close:async()=>log('close'),isBusy:()=>busy,
+    replay:async()=>{emit({kind:'state',harness,model:{id:model}});emit({kind:'ready',busy});},
+    command:async req=>{
+      if(req.type==='set_model') {if(req.modelId==='missing') throw Error('Unknown model');model=req.modelId;}
+      if(req.type==='prompt') {busy=true;emit({kind:'user',body:req.message});}
+    }};
+};
+ensureCursorSdkInstalled=ensureOpencodeInstalled=async()=>{};
+openDurable=fake('pi');openCursor=fake('cursor');openOpencode=fake('opencode');
+let listed=0;
+listPiModels=async()=>{listed++;await new Promise(r=>setTimeout(r,50));return [{id:'listed'+listed}];};
+`;
+
+test('switching harness replaces the open runtime, applies the picked model and waits for a busy thread', {timeout:10000},async t=>{
+  const {home,next,until,send}=await connect(t,true,undefined,{prelude:fakeHarnesses});await next('connected');
+  const open={type:'open',session:randomUUID(),cwd:home};
+  send({...open,harness:'pi',model:{provider:'p',id:'one'}});
+  let state=await until('state');assert.equal(state.harness,'pi');assert.equal(state.model.id,'one');await until('ready');
+  send({...open,epoch:2,harness:'cursor',model:{provider:'cursor',id:'two'}});
+  state=await until('state');assert.equal(state.harness,'cursor');assert.equal(state.model.id,'two');await until('ready');
+  assert.equal(fs.readFileSync(path.join(home,'log'),'utf8'),'pi open\npi close\ncursor open\n');
+  // Reopening without naming one, as older stored threads do, keeps it.
+  send({...open,epoch:3});assert.equal((await until('state')).harness,'cursor');await until('ready');
+  send({type:'prompt',epoch:3,message:'Go'});await until('user');
+  send({...open,epoch:4,harness:'opencode'});
+  const error=await next('error');assert.equal(error.command,'open');assert.match(error.error,/finish/);
+});
+
+test('harness models list without opening a thread and share one request', {timeout:10000},async t=>{
+  const {home,next,send}=await connect(t,true,undefined,{prelude:fakeHarnesses});await next('connected');
+  send({type:'harness_models',id:'1',harness:'pi'});send({type:'harness_models',id:'2',harness:'pi'});
+  for(const id of ['1','2']) {
+    const list=await next('harness_models');
+    assert.equal(list.id,id);assert.equal(list.harness,'pi');assert.deepEqual(list.models,[{id:'listed1'}]);
+  }
+  send({type:'harness_models',id:'3',harness:'other'});
+  const error=await next('error');assert.equal(error.harness,'other');assert.match(error.error,/Unknown harness/);
+  assert(!fs.existsSync(path.join(home,'log')));
+});

@@ -58,6 +58,10 @@
 <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
 <symbol id="stop" viewBox="0 0 24 24"><rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2"/></symbol>
 <symbol id="edit" viewBox="0 0 24 24"><path d="M19 13v7H4V5h8m-3 9 1-4 8-8 4 4-8 8-5 1z"/></symbol>
+<!-- Harness logos from svgl.app (pi.svg, cursor_light/dark.svg, opencode/opencode-dark.svg), embedded so they work offline. Theme colors are in style.css. -->
+<symbol id="harness-pi" viewBox="165.29 165.29 469.43 469.43"><g stroke="none"><path fill="#f09082" d="M165.29 165.29h352.07V400H400V282.65H165.29Z"/><path fill="#4d9abf" d="M165.29 282.65h117.36V400H400v117.36H282.65v117.36H165.29Z"/><path fill="#f1be58" d="M517.36 400h117.36v234.72H517.36Z"/></g></symbol>
+<symbol id="harness-cursor" viewBox="0 0 466.73 532.09"><path stroke="none" style="fill:var(--cursor-logo)" d="M457.43,125.94L244.42,2.96c-6.84-3.95-15.28-3.95-22.12,0L9.3,125.94c-5.75,3.32-9.3,9.46-9.3,16.11v247.99c0,6.65,3.55,12.79,9.3,16.11l213.01,122.98c6.84,3.95,15.28,3.95,22.12,0l213.01-122.98c5.75-3.32,9.3-9.46,9.3-16.11v-247.99c0-6.65-3.55-12.79-9.3-16.11h-.01ZM444.05,151.99l-205.63,356.16c-1.39,2.4-5.06,1.42-5.06-1.36v-233.21c0-4.66-2.49-8.97-6.53-11.31L24.87,145.67c-2.4-1.39-1.42-5.06,1.36-5.06h411.26c5.84,0,9.49,6.33,6.57,11.39h-.01Z"/></symbol>
+<symbol id="harness-opencode" viewBox="0 0 512 512"><g stroke="none"><rect width="512" height="512" style="fill:var(--opencode-bg)"/><path style="fill:var(--opencode-fill)" d="M320 224V352H192V224H320Z"/><path fill-rule="evenodd" clip-rule="evenodd" style="fill:var(--opencode-logo)" d="M384 416H128V96H384V416ZM320 160H192V352H320V160Z"/></g></symbol>
 <symbol id="star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 2.5 14.6 9h6.9l-5.6 4.1 2.1 6.9L12 17.8l-5.9 4.2 2.1-6.9L2.5 9h6.9z"/></symbol>
 <symbol id="starOn" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2.5 14.6 9h6.9l-5.6 4.1 2.1 6.9L12 17.8l-5.9 4.2 2.1-6.9L2.5 9h6.9z"/></symbol>
 </defs></svg>
@@ -130,14 +134,14 @@
 <section id="chat" hidden>
  <header>
   <button id="menu" aria-label="Workspaces and threads"><svg><use href="#right"/></svg></button>
-  <div id="workspace"><b id="projectTitle"></b><div class="metadata"><i></i><span id="status">Starting Pi…</span><span id="usage" hidden></span></div></div>
+  <div id="workspace"><b id="projectTitle"></b><div class="metadata"><i></i><span id="status">Starting…</span><span id="usage" hidden></span></div></div>
   <button id="more" aria-label="Thread options" aria-haspopup="dialog"><svg><use href="#moreIcon"/></svg></button>
  </header>
  <button id="lineage" hidden aria-haspopup="dialog"><svg><use href="#branch"/></svg><span></span><svg><use href="#right"/></svg></button>
  <main id="transcript" class="scroll">
   <div id="welcome">
    <svg class="logo" aria-hidden="true"><use href="#mark"/></svg>
-   <h1>What should we build?</h1><p id="welcomeNote">Pi can edit files directly. You’ll review commands before they run in Termux.</p>
+   <h1>What should we build?</h1><p id="welcomeNote">Agents can edit files directly. You’ll review commands before they run in Termux.</p>
    <div id="ideas"></div>
   </div>
   <div id="messages" aria-live="polite"></div>
@@ -176,7 +180,7 @@
   <button class="row" id="newSubagent"><svg><use href="#branch"/></svg>New subagent</button>
   <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Preview artifacts</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
-  <button class="row" id="chooseModel"><svg><use href="#down"/></svg>Model and reasoning</button>
+  <button class="row" id="chooseModel"><svg><use href="#down"/></svg>Harness and model</button>
  </div>
  <div id="content" class="scroll"></div>
 </section></div>

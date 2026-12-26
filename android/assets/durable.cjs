@@ -102,6 +102,12 @@ async function listedModels(models,login) {
   return out;
 }
 
+async function listPiModels(login) {
+  const {models}=await prepareModels(await loadEngine(),login);
+  try {return await listedModels(models,login);}
+  finally {await models.dispose();}
+}
+
 async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
   const engine=await loadEngine();
   const {durable,ctx,schema,storage,environment,coding,ai,search}=engine;
@@ -208,7 +214,7 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
       await harness.commit(async tx=>{(await tx.doc(Lineage)).self=seed.info;},ctx);
       lineage=await harness.snapshot(Lineage,ctx);
     }
-    const state=()=>emit({kind:'state',model:model(current),level,lineage});
+    const state=()=>emit({kind:'state',model:model(current),level,lineage,harness:'pi'});
     const levels=()=>current?ai.getSupportedThinkingLevels(current):[];
     if(! (await root.entries({},1,undefined,ctx)).items.length) await importLegacy(dir,session,root,engine);
     watch=await root.watch(ctx,{min:150,max:300});

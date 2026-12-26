@@ -104,7 +104,7 @@ function createCursorAuth() {
     await ensureCursorSdkInstalled();
     const apiKey = await readApiKey();
     if (!apiKey) {
-      throw Error('Turn on Cursor in Settings and sign in, or set CURSOR_API_KEY.');
+      throw Error('Sign in to Cursor to use it, or set CURSOR_API_KEY.');
     }
     return apiKey;
   }

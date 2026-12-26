@@ -13,6 +13,7 @@ function findPort() {
 }
 
 let shared;
+let starting;
 let refs = 0;
 const listeners = new Map();
 
@@ -38,18 +39,30 @@ async function startEventPump(client, signal) {
   for await (const event of stream) dispatchOpencodeEvent(event);
 }
 
+// Listing models can overlap opening a thread: share one server start.
 async function acquireOpencodeRuntime() {
   await ensureOpencodeInstalled();
   refs++;
-  if (shared) return shared;
+  try {
+    if (!shared) {
+      starting ??= startOpencodeRuntime().finally(() => { starting = null; });
+      shared = await starting;
+    }
+    return shared;
+  } catch (err) {
+    releaseOpencodeRuntime();
+    throw err;
+  }
+}
+
+async function startOpencodeRuntime() {
   const savedPath = process.env.PATH;
   process.env.PATH = opencodePathEnv();
   const {createOpencode, createOpencodeClient} = await loadOpencodeSdk();
   const external = process.env.OPENCODE_SERVER_URL?.trim();
   if (external) {
-    shared = {client: createOpencodeClient({baseUrl: external}), server: null, external: true};
     process.env.PATH = savedPath;
-    return shared;
+    return {client: createOpencodeClient({baseUrl: external}), server: null, external: true};
   }
   const port = await findPort();
   const controller = new AbortController();
@@ -66,8 +79,7 @@ async function acquireOpencodeRuntime() {
     process.env.PATH = savedPath;
   }
   const pump = startEventPump(client, controller.signal).catch(() => {});
-  shared = {client, server, controller, pump, external: false};
-  return shared;
+  return {client, server, controller, pump, external: false};
 }
 
 function releaseOpencodeRuntime() {
