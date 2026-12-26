@@ -427,14 +427,19 @@ function filterList(container,items,placeholder,render,{search=false,match,empty
 function setRun(session,status,result=null) {
   if(status) runs.set(session,status);else runs.delete(session);
   const thread=recent.find(t=>t.session===session);
+  // Activity reopens a settled thread. Approvals and failures wake a snoozed one.
+  let moved=false;
+  if(thread && status && thread.settledAt) {delete thread.settledAt;thread.unsettledAt=Date.now();moved=true;}
+  if(thread?.snoozedUntil && (status==='Review' || result==='Failed')) {wake(thread);moved=true;}
   if(thread && (thread.result || null)!==result) {
     if(result) thread.result=result;else delete thread.result;
     store('threads',JSON.stringify(recent));
-  }
+  } else if(moved) store('threads',JSON.stringify(recent));
+  if(moved) for(const list of document.querySelectorAll('.threads')) list.refreshThreads?.();
   // Update in place so a background approval doesn't reset search or scroll.
   for(const label of document.querySelectorAll('.thread-state')) {
     if(label.dataset.session===session) {
-      label.textContent=status || thread?.result || '';
+      label.textContent=thread?threadStatus(thread):status || '';
       label.classList.toggle('minus',thread?.result==='Failed');
     }
   }
@@ -447,7 +452,7 @@ function updateMenu() {
   $('menu').classList.toggle('waiting',waiting);
   $('menu').setAttribute('aria-label','Workspaces and threads'+(waiting?', approval needed':''));
 }
-function historyRows(container,threads=()=>recent,options={}) {
+function historyRows(container,threads=activeThreads,options={}) {
   container.replaceChildren();container.classList.add('threads');
   if(!threads().length && !options.search) {
     const empty=el('div','empty');
@@ -456,18 +461,23 @@ function historyRows(container,threads=()=>recent,options={}) {
   }
   const dates=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
   const today=new Date().toDateString();
-  const items=()=>threads().map(t=>({value:t,text:`${t.title || ''} ${pathLabel(t.cwd)}`.toLowerCase()}));
+  let query='';
+  const items=()=>(options.tree || options.flat?threads():sectioned(threads(),query)).map(t=>
+    ({value:t,text:t.section?'':`${t.title || ''} ${pathLabel(t.cwd)}`.toLowerCase()}));
   return container.refreshThreads=filterList(container,items,'Search threads or folders',t=>{
+    if(t.section) return sectionRow(t);
     if(!t.session) return folderRow(t.cwd);
     const active=current?.session===t.session;
     const note=t.parent?'Subagent of '+parentTitle(t):options.tree?'Root thread':pathLabel(t.cwd);
     const details=el('small','thread-details');
-    const status=el('b',t.result==='Failed'?'thread-state minus':'thread-state',runs.get(t.session) || t.result || '');
+    const status=el('b',t.result==='Failed'?'thread-state minus':'thread-state',threadStatus(t));
     status.dataset.session=t.session;
     details.append(el('span','',note),status);
     const date=new Date(t.time);
     if(!active && !Number.isNaN(date.getTime())) details.append(el('time','',date.toDateString()===today?'Today':dates.format(date)));
     const item=row(t.parent?'branch':'bubble',t.title || 'New thread',details,()=>{
+      // Opening a thread that woke up acknowledges it.
+      if(woke(t)) {wake(t);saveRecent();}
       if(active && phase==='ready'){
         if(!busy) setRun(t.session);
         close();page('chat');showApproval();return;
@@ -475,8 +485,9 @@ function historyRows(container,threads=()=>recent,options={}) {
       open(t);
     },active);
     if(options.tree) item.style.setProperty('--depth',String(t.depth || 0));
+    item.oncontextmenu=e=>{e.preventDefault();showThreadMenu(t);};
     return item;
-  },options);
+  },{...options,onQuery:value=>query=value});
 }
 function uuid(){
   const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
@@ -568,6 +579,8 @@ function failed(error) {
 }
 $('more').onclick=()=>{
   modal('options',base(current.cwd));
+  const saved=recent.find(t=>t.session===current.session);
+  $('threadState').hidden=!saved;
   panel.append(el('p','',ownHarness()?'This thread runs on '+HARNESSES[ownHarness()]+'.':'Choose a harness to start this thread.'));
 };
 $('chooseModel').onclick=()=>$('model').click();
@@ -986,12 +999,13 @@ $('send').onclick=()=>{
   const payload=takeDraft();if(!payload) return;
   if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
   pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
-  busy=true;outcome='Ready';activity='Sending task…';setRun(current.session,'Running');saveThread(pendingText || 'Image');
+  busy=true;outcome='Ready';activity='Sending task…';reactivate(current.session);setRun(current.session,'Running');saveThread(pendingText || 'Image');
   $('projectTitle').textContent=current.title;sync();rpc('prompt',payload);
 };
 $('steer').onclick=()=>{
   if(!busy || stopping) return;
-  const payload=takeDraft();if(payload) steering.set(rpc('steer',payload),payload);
+  const payload=takeDraft();if(!payload) return;
+  reactivate(current.session);saveRecent();steering.set(rpc('steer',payload),payload);
 };
 function problem(e) {
   if(e.command==='subagent') {toast(e.error);return;}

@@ -350,6 +350,10 @@ async function main() {
         if(type==='browse') send({kind:'folders',id,...browse(req.path)});
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
+        else if(type==='release') {
+          // An archived thread gives up its idle session.
+          if(child && child.session===session) {selected=null;retire(child);}
+        }
         else if(type==='harness_models') {
           const {harness}=req;
           listHarnessModels(harness,pickerDeps).then(models=>respond({harness,models}),

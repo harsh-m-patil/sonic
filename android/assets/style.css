@@ -173,6 +173,9 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 .thread-details time {flex:none;font-variant-numeric:tabular-nums}
 .thread-state {flex:none;color:var(--accent);font-weight:500}
 .thread-state.minus {color:var(--red)}
+.section-head {display:flex;align-items:center;gap:6px;width:100%;min-height:36px;padding:8px 0 2px;justify-content:flex-start;font-size:.75rem;font-weight:500;color:var(--soft)}
+.section-head svg {width:14px;height:14px}
+[data-view=threads] .section-head {padding-inline:8px}
 .thread-state:empty,.thread-state:not(:empty)+time {display:none}
 .search-field {display:flex;align-items:center;position:relative;margin-bottom:8px}
 .search-field svg {position:absolute;left:12px;width:18px;color:var(--dim);pointer-events:none}

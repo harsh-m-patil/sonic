@@ -783,6 +783,88 @@ test('subagents appear live in inbox filters and retain nested lineage on reatta
   assert.match(b.$('content').textContent,/Task.*Worker.*Leaf/);assert.equal(sent.length,0);
 });
 
+test('archived threads leave every list, keep their state and come back with their subagents',()=>{
+  const threads=[{session:'parent',cwd:home,title:'Task',time:Date.now(),result:'Failed'},
+    {session:'child',parent:'parent',depth:1,cwd:home,title:'Worker',time:Date.now()}];
+  const {$,emit,sent,local}=app(threads);emit('connected',{home});
+  const stored=()=>JSON.parse(local.get('threads'));
+  const press=()=>$('recent').querySelector('.row').oncontextmenu({preventDefault(){}});
+  assert($('archived').hidden);
+  emit('subagent',{thread:threads[1],busy:true});
+  press();assert(action($,'Archive').disabled);
+  emit('idle',{session:'child'});press();action($,'Archive').click();
+  assert(stored().every(t=>t.archivedAt && !t.result));
+  assert.equal($('allCount').textContent,'0');assert.equal($('attentionCount').textContent,'0');
+  assert.doesNotMatch($('recent').textContent,/Task|Worker/);assert.doesNotMatch($('workspaceList').textContent,/2/);
+  assert.equal($('archivedCount').textContent,'2');
+  $('allAgents').click();assert.doesNotMatch($('content').textContent,/Task|Worker/);
+  $('archived').click();
+  [...$('content').querySelectorAll('.row')].find(row=>/Worker/.test(row.textContent)).click();
+  assert(stored().every(t=>!t.archivedAt));assert($('archived').hidden);
+  assert.match($('recent').textContent,/Task/);assert.equal(sent.length,0);
+});
+
+test('archiving the open thread releases its session and returns to the inbox',()=>{
+  const {$,start,emit,sent,local}=app();start();
+  const session=sent.at(-1).session;
+  $('draft').value='Build feature';$('draft').oninput();$('send').click();
+  $('more').click();$('threadState').click();assert(action($,'Archive').disabled);
+  emit('idle');$('more').click();$('threadState').click();action($,'Archive').click();
+  assert.deepEqual([sent.at(-1).type,sent.at(-1).session],['release',session]);
+  assert(!$('projects').hidden);assert.equal(local.get('active'),'');
+  assert.equal($('archivedCount').textContent,'1');
+  $('archived').click();$('content').querySelector('.row').click();$('recent').querySelector('.row').click();
+  assert.deepEqual([sent.at(-1).type,sent.at(-1).session],['open',session]);
+});
+
+const action=($,name)=>[...$('content').querySelectorAll('.row')].find(row=>row.textContent.includes(name));
+const openMenu=($,title)=>[...$('recent').querySelectorAll('.row')].find(row=>row.textContent.includes(title))
+  .oncontextmenu({preventDefault(){}});
+const heads=$=>[...$('recent').querySelectorAll('.section-head')].map(head=>head.textContent);
+
+test('threads move between pinned, active, snoozed and settled',()=>{
+  const {$,emit,local}=app([{session:'a',cwd:home,title:'Alpha',time:Date.now()},
+    {session:'b',cwd:home,title:'Beta',time:Date.now(),result:'Finished'},
+    {session:'old',cwd:home,title:'Stale',time:Date.now()-8*86400000}]);
+  emit('connected',{home});
+  const stored=id=>JSON.parse(local.get('threads')).find(t=>t.session===id);
+  const shown=()=>$('recent').textContent;
+  // A week of inactivity settles a thread, without storing anything.
+  assert.deepEqual(heads($),['Settled 1']);assert.doesNotMatch(shown(),/Stale/);assert(!stored('old').settledAt);
+  $('recent').querySelector('.section-head').click();assert.match(shown(),/Stale/);
+  openMenu($,'Stale');action($,'Un-settle').click();assert.deepEqual(heads($),[]);
+
+  openMenu($,'Beta');action($,'Pin').click();assert.deepEqual(heads($),['Pinned 1','Active 2']);
+  openMenu($,'Beta');action($,'Settle').click();
+  assert(stored('b').settledAt && !stored('b').pinnedAt && !stored('b').result);
+  openMenu($,'Alpha');action($,'Snooze').click();action($,'In 1 hour').click();
+  assert(stored('a').snoozedUntil>Date.now());assert.match(heads($).join(),/Snoozed 1/);
+  assert.doesNotMatch(shown(),/Alpha/);
+  // Approvals wake a snoozed thread; new activity reopens a settled one.
+  emit('approval',{session:'a',id:'q',body:'ls'});
+  assert(!stored('a').snoozedUntil);assert.match(shown(),/Alpha.*Review/);
+  emit('subagent',{thread:{session:'b',cwd:home,title:'Beta'},busy:true});
+  assert(!stored('b').settledAt);assert.match(shown(),/Beta.*Running/);
+});
+
+test('an expired snooze shows as woken and sending reactivates a thread',()=>{
+  const {$,start,emit,sent,local}=app();start();
+  const session=sent.at(-1).session;
+  const stored=()=>JSON.parse(local.get('threads'))[0];
+  $('draft').value='Build';$('draft').oninput();$('send').click();emit('idle');
+  $('more').click();$('threadState').click();action($,'Settle').click();assert(stored().settledAt);
+  $('draft').value='More';$('draft').oninput();$('send').click();
+  assert(!stored().settledAt);emit('idle');
+  $('more').click();$('threadState').click();action($,'Snooze').click();action($,'Indefinitely').click();
+  assert(stored().snoozedUntil);
+  const b=app([{...stored(),session,snoozedUntil:Date.now()-1000}]);b.emit('connected',{home});
+  assert.match(b.$('recent').textContent,/Build.*Woke/);
+  // Waking an old thread by hand leaves it active.
+  const c=app([{session:'old',cwd:home,title:'Old',time:1,snoozedUntil:Date.now()+1e9}]);c.emit('connected',{home});
+  c.$('recent').querySelector('.section-head').click();openMenu(c.$,'Old');action(c.$,'Wake').click();
+  assert.deepEqual(heads(c.$),[]);assert.match(c.$('recent').textContent,/Old/);
+});
+
 test('switch running threads without mixing drafts, approvals, steering, or stop',()=>{
   const {$,start,emit,sent,window,local,choose}=app();start();
   const type=text=>{$('draft').value=text;$('draft').oninput();};

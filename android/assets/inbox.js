@@ -12,27 +12,93 @@ const inboxFilters={
   inReview:{title:'In Review',match:t=>runs.get(t.session)==='Review',empty:'No commands need approval.'}
 };
 let refreshAgents;
+// Thread states follow T3 Code: Pinned, Active, Snoozed, Settled and Archived.
+// They are timestamps on the thread, apart from its run status.
+const activeThreads=()=>recent.filter(t=>!t.archivedAt);
+const AUTO_SETTLE_MS=7*24*60*60*1000;
+const FOREVER=Date.parse('9999-12-31T23:59:59Z');
+const snoozed=t=>t.snoozedUntil>Date.now() && runs.get(t.session)!=='Review';
+const woke=t=>!!t.snoozedUntil && !snoozed(t);
+// Idle threads settle by themselves. This is derived, so nothing has to run
+// while the app is closed.
+function settled(t) {
+  if(runs.has(t.session) || snoozed(t)) return false;
+  if(t.settledAt) return true;
+  if(t.pinnedAt || t.autoSettle===false || !t.time) return false;
+  return Date.now()-Math.max(t.time,t.unsettledAt || 0,t.snoozedUntil || 0)>=AUTO_SETTLE_MS;
+}
+const threadState=t=>t.archivedAt?'archived':snoozed(t)?'snoozed':settled(t)?'settled':t.pinnedAt?'pinned':'active';
+function wakeLabel(until) {
+  if(until>=FOREVER) return '∞';
+  const minutes=Math.max(1,Math.ceil((until-Date.now())/60000));
+  return minutes<60?minutes+'m':minutes<1440?Math.ceil(minutes/60)+'h':Math.ceil(minutes/1440)+'d';
+}
+function threadStatus(t) {
+  return runs.get(t.session) || t.result ||
+    (snoozed(t)?'Snoozed · '+wakeLabel(t.snoozedUntil):woke(t) && !t.settledAt?'Woke':'');
+}
+// Waking counts as activity, so an old thread doesn't settle as soon as it returns.
+function wake(t) {
+  if(t.snoozedUntil) t.unsettledAt=Math.max(t.unsettledAt || 0,Math.min(Date.now(),t.snoozedUntil));
+  delete t.snoozedUntil;delete t.snoozedAt;
+}
+// A new message brings a snoozed or settled thread back.
+function reactivate(session) {
+  const t=recent.find(row=>row.session===session);
+  if(!t) return;
+  wake(t);delete t.settledAt;t.unsettledAt=Date.now();
+}
+const SECTIONS={pinned:'Pinned',active:'Active',snoozed:'Snoozed',settled:'Settled'};
+const openSections=new Set(JSON.parse(localStorage.getItem('sections') || '["pinned","active"]'));
+// Splits a thread list into its state sections. Searching looks through the
+// collapsed ones too.
+function sectioned(threads,query) {
+  const groups={pinned:[],active:[],snoozed:[],settled:[]},folders=[];
+  for(const t of threads) if(t.session) groups[threadState(t)].push(t);else folders.push(t);
+  groups.pinned.sort((a,b)=>a.pinnedAt-b.pinnedAt);
+  groups.snoozed.sort((a,b)=>a.snoozedUntil-b.snoozedUntil);
+  return [...folders,...Object.entries(groups).flatMap(([section,rows])=>{
+    if(!rows.length) return [];
+    if(query) return rows;
+    const open=openSections.has(section),head={section,count:rows.length,open};
+    // The open thread stays visible in a collapsed section.
+    const shown=open?rows:rows.filter(t=>t.session===current?.session);
+    return section==='active' && !groups.pinned.length?shown:[head,...shown];
+  })];
+}
+function sectionRow({section,count,open}) {
+  const head=button('',()=>{
+    if(open) openSections.delete(section);else openSections.add(section);
+    store('sections',JSON.stringify([...openSections]));
+    for(const list of document.querySelectorAll('.threads')) list.refreshThreads?.();
+  },'section-head');
+  head.append(el('span','',SECTIONS[section]+' '+count),icon(open?'down':'right'));
+  head.setAttribute('aria-expanded',String(open));return head;
+}
 function updateInbox() {
-  const attention=recent.filter(inboxFilters.attention.match);
+  const threads=activeThreads();
+  const attention=threads.filter(t=>inboxFilters.attention.match(t) && !snoozed(t));
   const failed=attention.filter(t=>t.result==='Failed').length,finished=attention.length-failed;
-  $('allCount').textContent=String(recent.length);
+  $('allCount').textContent=String(threads.length);
   $('attentionCount').textContent=String(attention.length);
-  $('workingCount').textContent=String(recent.filter(inboxFilters.working.match).length);
-  $('reviewCount').textContent=String(recent.filter(inboxFilters.inReview.match).length);
+  $('workingCount').textContent=String(threads.filter(inboxFilters.working.match).length);
+  $('reviewCount').textContent=String(threads.filter(inboxFilters.inReview.match).length);
   const note=$('attentionNote');note.replaceChildren();note.hidden=!attention.length;
   if(failed) note.append(el('strong','',failed+' failed'));
   if(finished) note.append((failed?' · +':'')+finished+' finished');
+  const archived=recent.length-threads.length;
+  $('archived').hidden=!archived;$('archivedCount').textContent=String(archived);
   if(sheet==='agents') refreshAgents?.();
 }
 function showAgents(filter,search=false) {
   modal('agents',search?'Search':filter.title);
   const rows=el('div');panel.append(rows);
-  const threads=()=>search?[...workspacePaths().map(cwd=>({cwd})),...recent]:recent;
-  refreshAgents=historyRows(rows,threads,{...filter,search});
+  const threads=()=>search?[...workspacePaths().map(cwd=>({cwd})),...activeThreads()]:activeThreads();
+  refreshAgents=historyRows(rows,threads,{...filter,search,flat:filter!==inboxFilters.allAgents});
   if(search) rows.querySelector('input').focus();
 }
 function workspacePaths() {
-  return [...new Set([...pinned,...recent.map(t=>t.cwd)])];
+  return [...new Set([...pinned,...activeThreads().map(t=>t.cwd)])];
 }
 function setPinned(cwd,add) {
   if(add) pinned.add(cwd);else pinned.delete(cwd);
@@ -107,7 +173,7 @@ function projectResult(e) {
   if(request.quick) startQuick(e.cwd);else open({cwd:e.cwd,session:uuid()});
 }
 function folderRow(cwd,choose=showWorkspace) {
-  const name=base(cwd),count=recent.filter(t=>t.cwd===cwd).length;
+  const name=base(cwd),count=activeThreads().filter(t=>t.cwd===cwd).length;
   const label=workspacePaths().some(p=>p!==cwd && base(p)===name)?pathLabel(cwd):name;
   const item=row(pinned.has(cwd)?'projectIcon':'folder',label,'',()=>choose(cwd));
   item.classList.add('folder-row');
@@ -116,7 +182,7 @@ function folderRow(cwd,choose=showWorkspace) {
 }
 function showWorkspace(cwd) {
   modal('workspace',base(cwd));
-  const threads=()=>recent.filter(t=>t.cwd===cwd),rows=el('div');
+  const threads=()=>activeThreads().filter(t=>t.cwd===cwd),rows=el('div');
   panel.append(el('p','path',pathLabel(cwd)),button('New thread',()=>open({cwd,session:uuid()}),'primary'),
     row('projectIcon',pinned.has(cwd)?'Unpin project':'Pin as project','',()=>pinProject(cwd,!pinned.has(cwd))),rows);
   if(threads().length) historyRows(rows,threads);
@@ -125,7 +191,7 @@ function projects() {
   // A new thread with an unsent draft doesn't have a history row yet.
   if(current && draft.value.trim() && !recent.some(t=>t.session===current.session)) saveThread();
   close();page('projects');updateInbox();
-  refreshFolders();historyRows($('recent'));
+  refreshFolders();historyRows($('recent'));scheduleWake();
 }
 function refreshFolders() {
   $('projectList').replaceChildren(...[...pinned].map(cwd=>folderRow(cwd)));
@@ -137,8 +203,9 @@ function refreshFolders() {
 // Keep the ancestors of retained threads reachable even at the recents cap.
 function saveRecent() {
   const byId=new Map(recent.map(t=>[t.session,t])),keep=new Set();
-  for(const [i,t] of recent.entries()) {
-    if(i>=80 && !runs.has(t.session) && current?.session!==t.session) continue;
+  let count=0;
+  for(const t of recent) {
+    if(!t.archivedAt && !t.pinnedAt && !t.snoozedUntil && count++>=80 && !runs.has(t.session) && current?.session!==t.session) continue;
     for(let p=t;p && !keep.has(p.session);p=byId.get(p.parent)) keep.add(p.session);
   }
   recent=recent.filter(t=>keep.has(t.session));
@@ -163,7 +230,7 @@ function rememberAgents(threads) {
 function parentTitle(t) {
   return recent.find(row=>row.session===t.parent)?.title || 'Parent thread';
 }
-function childrenOf(t) {return recent.filter(row=>row.parent===t.session);}
+function childrenOf(t) {return activeThreads().filter(row=>row.parent===t.session);}
 function updateLineage() {
   if(!current) return;
   const children=childrenOf(current),count=children.length;
@@ -217,6 +284,122 @@ function newSubagent() {
   task.focus();
 }
 
+function subtree(t,seen=new Set()) {
+  if(seen.has(t.session)) return [];
+  seen.add(t.session);
+  return [t,...recent.filter(row=>row.parent===t.session).flatMap(child=>subtree(child,seen))];
+}
+const threadWorking=t=>subtree(t).some(row=>runs.has(row.session));
+function refreshThreadViews() {
+  saveRecent();updateMenu();
+  if(!$('projects').hidden) {refreshFolders();historyRows($('recent'));updateInbox();}
+  scheduleWake();
+}
+// Moves a thread out of Snoozed when its time comes while the app is open.
+let wakeTimer;
+function scheduleWake() {
+  clearTimeout(wakeTimer);
+  const next=Math.min(...activeThreads().filter(snoozed).map(t=>t.snoozedUntil));
+  if(next<FOREVER) wakeTimer=setTimeout(refreshThreadViews,Math.min(next-Date.now()+500,2**31-1));
+}
+function changeThread(message,change) {
+  change();close();refreshThreadViews();
+  for(const list of document.querySelectorAll('.threads')) list.refreshThreads?.();
+  toast(message);
+}
+function pinThread(t) {
+  changeThread('Thread pinned.',()=>{
+    if(settled(t)) t.unsettledAt=Date.now();
+    delete t.settledAt;wake(t);t.pinnedAt=Date.now();
+  });
+}
+function settleThread(t) {
+  if(runs.has(t.session)) return toast('Wait for the thread to finish before settling.');
+  changeThread('Thread settled.',()=>{
+    delete t.pinnedAt;delete t.result;wake(t);t.settledAt=Date.now();
+  });
+}
+function snoozeThread(t,until) {
+  if(runs.get(t.session)==='Review') return toast('Answer the approval before snoozing.');
+  if(!(until>Date.now())) return toast('Choose a time in the future.');
+  changeThread('Thread snoozed.',()=>{t.snoozedAt=Date.now();t.snoozedUntil=until;delete t.settledAt;});
+}
+function snoozePresets(now=new Date()) {
+  const at=(days,hour)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()+days,hour).getTime();
+  return [['In 1 hour',now.getTime()+3600000],['In 3 hours',now.getTime()+3*3600000],
+    ['This evening',at(0,18)],['Tomorrow',at(1,9)],['Next week',at((8-now.getDay())%7 || 7,9)]]
+    .filter(([,until])=>until>now.getTime()).sort((a,b)=>a[1]-b[1])
+    .filter(([,until],i,all)=>!i || until!==all[i-1][1]);
+}
+function showSnooze(t) {
+  modal('snooze','Snooze until');
+  const format=new Intl.DateTimeFormat(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'});
+  for(const [label,until] of snoozePresets()) panel.append(row('clock',label,format.format(until),()=>snoozeThread(t,until)));
+  panel.append(row('clock','Indefinitely','Until you wake it',()=>snoozeThread(t,FOREVER)));
+  const amount=el('input');amount.type='number';amount.min='1';amount.inputMode='numeric';
+  amount.placeholder='Custom amount';amount.setAttribute('aria-label','Custom snooze amount');
+  const line=el('div','line path-input');line.append(amount);
+  for(const [unit,ms] of [['Hours',3600000],['Days',86400000]])
+    line.append(button(unit,()=>snoozeThread(t,Date.now()+Number(amount.value)*ms),''));
+  panel.append(line);
+}
+// Subagents are archived with their parent.
+function archiveThread(t) {
+  if(threadWorking(t)) return toast('Wait for this thread and its subagents to finish before archiving.');
+  const family=subtree(t).filter(row=>!row.archivedAt),time=Date.now();
+  for(const row of family) {row.archivedAt=time;delete row.result;}
+  close();
+  if(family.some(row=>row.session===current?.session)) {
+    // Stop its idle agent session. Opening it again starts a new one.
+    persistDraft();rpc('release');current=null;epoch++;store('active','');
+    projects();
+  }
+  refreshThreadViews();toast('Thread archived.');
+}
+// Restores the subagents archived along with it, and any archived parents so a
+// visible thread never hangs off a hidden one.
+function unarchiveThread(t) {
+  const time=t.archivedAt;
+  for(const row of subtree(t)) if(row.archivedAt===time) delete row.archivedAt;
+  const seen=new Set();
+  for(let p=t;p && !seen.has(p.session);p=recent.find(row=>row.session===p.parent)) {
+    seen.add(p.session);delete p.archivedAt;
+  }
+  refreshThreadViews();
+}
+function showThreadMenu(t) {
+  modal('threadMenu',t.title || 'New thread');
+  const add=(image,title,note,action,disabled=false)=>{
+    const item=row(image,title,note,action);item.disabled=disabled;panel.append(item);
+  };
+  const running=runs.has(t.session);
+  if(t.pinnedAt) add('pin','Unpin','',()=>changeThread('Thread unpinned.',()=>delete t.pinnedAt));
+  else add('pin','Pin','Keep at the top',()=>pinThread(t));
+  if(snoozed(t)) add('clock','Wake thread','',()=>changeThread('Thread awake.',()=>wake(t)));
+  else add('clock','Snooze…','Hide until later',()=>showSnooze(t),runs.get(t.session)==='Review');
+  if(settled(t)) add('check','Un-settle','Move back to Active',()=>changeThread('Thread is active.',()=>{
+    delete t.settledAt;t.unsettledAt=Date.now();
+  }));
+  else add('check','Settle',running?'Available when the thread finishes':'Done for now',()=>settleThread(t),running);
+  const auto=t.autoSettle!==false;
+  add('layers','Auto-settle: '+(auto?'after 7 days':'never'),'Tap to change',()=>
+    changeThread(auto?'This thread will not settle by itself.':'Auto-settle is on.',()=>{
+      if(auto) t.autoSettle=false;else delete t.autoSettle;
+    }));
+  add('archive','Archive thread',threadWorking(t)?'Available when the thread finishes':'Hide until unarchived',
+    ()=>archiveThread(t),threadWorking(t));
+}
+function showArchived() {
+  modal('archived','Archived');
+  const list=el('div');
+  panel.append(el('p','notice','Tap a thread to unarchive it.'),list);
+  filterList(list,()=>recent.filter(t=>t.archivedAt).sort((a,b)=>b.archivedAt-a.archivedAt)
+    .map(t=>({value:t,text:`${t.title || ''} ${pathLabel(t.cwd)}`.toLowerCase()})),
+    'Search archived threads',t=>row('archive',t.title || 'New thread',pathLabel(t.cwd),()=>{
+      unarchiveThread(t);toast('Thread unarchived.');showArchived();
+    }),{empty:'No archived threads.'});
+}
+
 // The inbox draft is separate from the selected thread's editor. Always let
 // the user choose the working directory and review the text before sending.
 function updateQuickDraft() {
@@ -257,6 +440,11 @@ function inboxDictation(e) {
 function setupInbox() {
   $('lineage').onclick=showLineage;
   $('newSubagent').onclick=newSubagent;
+  $('archived').onclick=showArchived;
+  $('threadState').onclick=()=>{
+    const t=recent.find(row=>row.session===current?.session);
+    if(t) showThreadMenu(t);
+  };
   for(const [id,filter] of Object.entries(inboxFilters)) $(id).onclick=()=>showAgents(filter);
   $('inboxSearch').onclick=()=>showAgents(inboxFilters.allAgents,true);
   $('addProject').onclick=()=>browse('~','project');
