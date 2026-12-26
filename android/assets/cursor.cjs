@@ -129,17 +129,28 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
     }));
   }
 
+  function pickLocalModelId(models, preferred) {
+    if (!models.length) {
+      throw Error('No Cursor models are available. Check sign-in and network access from Termux.');
+    }
+    if (preferred && preferred !== 'auto' && models.some(m => m.id === preferred)) return preferred;
+    const named = models.find(m => m.id === 'composer-2') || models.find(m => /composer/i.test(m.id));
+    return named?.id || models[0].id;
+  }
+
   function modelOptions() {
+    if (!modelId || modelId === 'auto') {
+      throw Error('Cursor model not selected. Open Model settings or reopen the thread.');
+    }
     const local = {cwd, store, settingSources: ['project'], onToolApproval: toolApproval()};
-    const opts = {apiKey, local, instructions};
-    if (modelId && modelId !== 'auto') opts.model = {id: modelId};
-    return opts;
+    return {apiKey, local, instructions, model: {id: modelId}};
   }
 
   function sendOptions(overrides = {}) {
-    const {local, ...rest} = overrides;
+    const {local, model, ...rest} = overrides;
     return {
       onDelta: async ({update}) => applyUpdate(update),
+      model: model ?? {id: modelId},
       ...rest,
       local: {onToolApproval: toolApproval(), ...local},
     };
@@ -255,13 +266,14 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
   const lock = new (require('node:sqlite').DatabaseSync)(lockFile);
   try {
     lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
-    agent = await openAgent();
     const models = await listModels();
-    modelRecord = models.find(m => m.id === modelId) || models[0];
-    if ((!modelId || modelId === 'auto') && modelRecord) {
-      modelId = modelRecord.id;
-      writeMeta(dir, session, {...readMeta(dir, session), modelId});
+    const picked = pickLocalModelId(models, modelId);
+    if (picked !== modelId) {
+      modelId = picked;
+      writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', modelId});
     }
+    modelRecord = models.find(m => m.id === modelId);
+    agent = await openAgent();
 
     const state = () => emit({
       kind: 'state',
