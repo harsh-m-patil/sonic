@@ -54,7 +54,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
   const {cwd, session} = thread;
   const {format, cursorAuth, home} = deps;
   const apiKey = await cursorAuth.requireApiKey();
-  const sdk = await loadSdk();
+  const sdk = await loadCursorSdk();
   const {Agent, Cursor} = sdk;
   const {SqliteLocalAgentStore} = await loadSqliteStore(home);
   const meta = readMeta(dir, session);
