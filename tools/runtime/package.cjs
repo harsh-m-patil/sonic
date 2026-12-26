@@ -35,12 +35,71 @@ function include(file,alias) {
   if(!file.startsWith(prefix+'/')) throw Error('Unexpected native source '+file);
   shipNative(file,alias);
 }
+function isElf(file) {
+  const fd=fs.openSync(file,'r');
+  const buf=Buffer.alloc(4);
+  fs.readSync(fd,buf,0,4,0);
+  fs.closeSync(fd);
+  return buf[0]===0x7f && buf[1]===0x45 && buf[2]===0x4c && buf[3]===0x46;
+}
+function isShellScript(file) {
+  const fd=fs.openSync(file,'r');
+  const buf=Buffer.alloc(2);
+  fs.readSync(fd,buf,0,2,0);
+  fs.closeSync(fd);
+  return buf[0]===0x23 && buf[1]===0x21;
+}
 function bundleNativeDeps(file) {
+  if(!isElf(file)) return;
   const listing=exec('/system/bin/linker64',['--list',file],{encoding:'utf8',env:{}});
   for(const [,dependency] of listing.matchAll(/=> (\/\S+) /g)) {
     if(dependency.startsWith(prefix+'/lib/')) include(dependency,'lib/'+path.basename(dependency));
     else if(!/^\/(apex|system)\//.test(dependency)) throw Error('Unknown native dependency '+dependency);
   }
+}
+function copyTree(src,dest) {
+  fs.mkdirSync(dest,{recursive:true});
+  for(const entry of fs.readdirSync(src,{withFileTypes:true})) {
+    const from=path.join(src,entry.name),to=path.join(dest,entry.name);
+    if(entry.isDirectory()) copyTree(from,to);
+    else {fs.copyFileSync(from,to); if(/opencode-pty/.test(entry.name) || entry.name.endsWith('.so')) fs.chmodSync(to,0o755);}
+  }
+}
+function shipOpencodeStub() {
+  const stubSrc=path.join(__dirname,'opencode-stub.c');
+  const stubOut=path.join(root,'build','opencode-stub');
+  mkdir(path.dirname(stubOut));
+  exec('cc',['-O2','-o',stubOut,stubSrc]);
+  shipNative(stubOut,'bin/opencode');
+  bundleNativeDeps(stubOut);
+}
+function tryBundleOpencode() {
+  for(const command of ['opencode','opencode2']) {
+    const launcher=path.join(prefix,'bin',command);
+    if(!fs.existsSync(launcher) || isShellScript(launcher)) continue;
+    if(!isElf(launcher)) {
+      console.warn('Skipping '+command+': not an ELF binary.');
+      continue;
+    }
+    include(launcher,'bin/opencode');
+    bundleNativeDeps(fs.realpathSync(launcher));
+    return 'native';
+  }
+  const launcher=path.join(prefix,'bin/opencode');
+  const termuxApp=path.join(prefix,'lib/opencode');
+  const bun=path.join(prefix,'bin/bun');
+  if(fs.existsSync(launcher) && isShellScript(launcher) && fs.existsSync(termuxApp) && fs.existsSync(bun)) {
+    copyTree(termuxApp,path.join(data,'opencode-termux'));
+    if(!fs.existsSync(path.join(data,'opencode-termux/bunfig.toml')))
+      fs.writeFileSync(path.join(data,'opencode-termux/bunfig.toml'),'');
+    include(bun,'bin/bun');
+    bundleNativeDeps(fs.realpathSync(bun));
+    shipOpencodeStub();
+    return 'termux';
+  }
+  if(fs.existsSync(launcher) && isShellScript(launcher))
+    console.warn('Termux opencode is a launcher script; need pkg install opencode bun (lib/opencode + bun) to bundle.');
+  return '';
 }
 function gnuLinuxInterpreter(file) {
   const out=exec('readelf',['-l',file],{encoding:'utf8'});
@@ -97,18 +156,10 @@ function scripts(from,to,relative='') {
   }
 }
 scripts(modules,data+'/node_modules');
-// npm's opencode-linux-* targets GNU/Linux, not Android Bionic. Bundle a Termux-native
-// `opencode` from $PREFIX when present (e.g. opencode-android); skip unusable npm ELFs.
-let opencodeBundled=false;
-for(const command of ['opencode','opencode2']) {
-  const file=path.join(prefix,'bin',command);
-  if(!fs.existsSync(file)) continue;
-  include(file,'bin/opencode');
-  bundleNativeDeps(file);
-  opencodeBundled=true;
-  break;
-}
-if(!opencodeBundled) {
+// npm's opencode-linux-* targets GNU/Linux, not Android Bionic. Bundle Termux pkg opencode
+// (bun + $PREFIX/lib/opencode + stub) or a single native ELF (e.g. opencode-android).
+let opencodeMode=tryBundleOpencode();
+if(!opencodeMode) {
   for(const name of ['opencode-linux-arm64','opencode-linux-arm64-musl']) {
     const oc=path.join(modules,name,'bin','opencode');
     if(!fs.existsSync(oc)) continue;
@@ -117,11 +168,11 @@ if(!opencodeBundled) {
       continue;
     }
     shipNative(oc,'bin/opencode');
-    opencodeBundled=true;
+    opencodeMode='native';
     break;
   }
 }
-if(opencodeBundled) console.log('Bundled OpenCode CLI at bin/opencode.');
+if(opencodeMode) console.log('Bundled OpenCode CLI at bin/opencode ('+opencodeMode+').');
 // Pi's loopback page is sent before token exchange and the Keystore write.
 // Change only the bundled page copy, not the provider or its callback checks.
 const page=data+'/node_modules/@earendil-works/pi-ai/dist/utils/oauth-page.js';
