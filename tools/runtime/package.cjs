@@ -35,16 +35,23 @@ function include(file,alias) {
   if(!file.startsWith(prefix+'/')) throw Error('Unexpected native source '+file);
   shipNative(file,alias);
 }
-const commands=['node','git','bash','rg','fd','grep','sed','find','diff','coreutils','curl','gawk'];
-for(const command of [...commands,'git-remote-http']) {
-  const file=path.join(prefix,command==='git-remote-http'?'libexec/git-core':'bin',command);
-  include(file,'bin/'+command);
-  // Bionic reports the transitive closure; keep platform libraries on Android.
+function bundleNativeDeps(file) {
   const listing=exec('/system/bin/linker64',['--list',file],{encoding:'utf8',env:{}});
   for(const [,dependency] of listing.matchAll(/=> (\/\S+) /g)) {
     if(dependency.startsWith(prefix+'/lib/')) include(dependency,'lib/'+path.basename(dependency));
     else if(!/^\/(apex|system)\//.test(dependency)) throw Error('Unknown native dependency '+dependency);
   }
+}
+function gnuLinuxInterpreter(file) {
+  const out=exec('readelf',['-l',file],{encoding:'utf8'});
+  const match=out.match(/Requesting program interpreter:\s*\[([^\]]+)\]/);
+  return !!(match && /\/ld-linux-|\/ld-musl-/.test(match[1]));
+}
+const commands=['node','git','bash','rg','fd','grep','sed','find','diff','coreutils','curl','gawk'];
+for(const command of [...commands,'git-remote-http']) {
+  const file=path.join(prefix,command==='git-remote-http'?'libexec/git-core':'bin',command);
+  include(file,'bin/'+command);
+  bundleNativeDeps(file);
 }
 // Include the unversioned and SONAME links too (e.g. libsqlite3.so has no SONAME).
 for(const name of fs.readdirSync(prefix+'/lib')) {
@@ -90,10 +97,31 @@ function scripts(from,to,relative='') {
   }
 }
 scripts(modules,data+'/node_modules');
-for (const name of ['opencode-linux-arm64','opencode-linux-arm64-musl']) {
-  const oc = path.join(modules,name,'bin','opencode');
-  if (fs.existsSync(oc)) {shipNative(oc,'bin/opencode');break;}
+// npm's opencode-linux-* targets GNU/Linux, not Android Bionic. Bundle a Termux-native
+// `opencode` from $PREFIX when present (e.g. opencode-android); skip unusable npm ELFs.
+let opencodeBundled=false;
+for(const command of ['opencode','opencode2']) {
+  const file=path.join(prefix,'bin',command);
+  if(!fs.existsSync(file)) continue;
+  include(file,'bin/opencode');
+  bundleNativeDeps(file);
+  opencodeBundled=true;
+  break;
 }
+if(!opencodeBundled) {
+  for(const name of ['opencode-linux-arm64','opencode-linux-arm64-musl']) {
+    const oc=path.join(modules,name,'bin','opencode');
+    if(!fs.existsSync(oc)) continue;
+    if(gnuLinuxInterpreter(oc)) {
+      console.warn('Skipping '+name+': GNU/Linux ELF is not runnable on Android. Install native opencode into $PREFIX/bin before packaging (see README).');
+      continue;
+    }
+    shipNative(oc,'bin/opencode');
+    opencodeBundled=true;
+    break;
+  }
+}
+if(opencodeBundled) console.log('Bundled OpenCode CLI at bin/opencode.');
 // Pi's loopback page is sent before token exchange and the Keystore write.
 // Change only the bundled page copy, not the provider or its callback checks.
 const page=data+'/node_modules/@earendil-works/pi-ai/dist/utils/oauth-page.js';
