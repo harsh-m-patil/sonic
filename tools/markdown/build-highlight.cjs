@@ -5,9 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = __dirname;
-const out = path.resolve(root, '../../android/assets/vendor/highlight.js');
+const out = path.resolve(root, '../../build/web-assets/vendor/highlight.js');
 
 esbuild.buildSync({
+  absWorkingDir: root,
   entryPoints: [path.join(root, 'highlight-entry.cjs')],
   outfile: out,
   bundle: true,

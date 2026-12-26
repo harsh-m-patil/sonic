@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
-const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
+const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
 const home = '/data/data/com.termux/files/home';
 const baseAssets = ['vendor/marked.js', 'vendor/highlight.js', 'syntax.js', 'markdown.js', 'operations.js',

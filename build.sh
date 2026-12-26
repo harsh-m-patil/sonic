@@ -17,10 +17,13 @@ mkdir classes
 # Pinned JS for the embedded runtime (Pi + Cursor SDK). Keep in sync with package-lock.json.
 bash "$ROOT/tools/runtime/npm-ci.sh"
 node "$ROOT/tools/runtime/package.cjs"
+# Pinned WebView libraries (Marked, Highlight.js, Mermaid), generated into build/web-assets.
+npm ci --prefix "$ROOT/tools/markdown" --ignore-scripts
+node "$ROOT/tools/markdown/vendor.cjs"
 cp runtime/packages.txt "$ROOT/build/bundled-packages.txt"
-for script in "$APP"/assets/*.js "$APP"/assets/vendor/*.js; do node --check "$script"; done
+for script in "$APP"/assets/*.js "$ROOT"/build/web-assets/vendor/*.js; do node --check "$script"; done
 for script in "$APP"/assets/*.cjs; do node --check "$script"; done
-"$TOOLS/bin/aapt" package -f -M "$MANIFEST" --custom-package dev.pipocket.app -S "$APP/res" -A "$APP/assets" -A bundle -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code "$CODE" --version-name "$VERSION" -J classes -m -F unsigned.apk
+"$TOOLS/bin/aapt" package -f -M "$MANIFEST" --custom-package dev.pipocket.app -S "$APP/res" -A "$APP/assets" -A "$ROOT/build/web-assets" -A bundle -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code "$CODE" --version-name "$VERSION" -J classes -m -F unsigned.apk
 javac --release 17 -cp "$ANDROID_JAR" -d classes classes/dev/pipocket/app/R.java "$APP"/src/*.java
 D8_JAR="${TOOLS}/share/java/d8.jar"
 if [ ! -f "$D8_JAR" ] && [ -f "${PREFIX:-}/share/java/d8.jar" ]; then

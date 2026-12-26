@@ -132,13 +132,15 @@ make serve                    # build if needed, then serve Sonic.apk on localho
 
 `tools/runtime/package.cjs` stages the build host's installed native tools and transitive shared libraries, CA certificates, npm and pinned Pi modules. Android installs ARM64 binaries in `nativeLibraryDir`. First launch unpacks JS and data into a versioned code cache and links the native tools and library names there. `EmbeddedRuntime` supplies isolated paths, Git helpers and certificate settings, and starts the authenticated bridge. No native downloads or lowered target SDK. The smoke test runs this installer under the host JDK, not the Android package manager or Activity.
 
-Keep `build/pocket.jks` for compatible local updates. **These are local test builds.** Before publishing, replace debug signing, audit the packages and notices, and provide corresponding source and build recipes for redistributed copyleft binaries as required. See `build/bundled-packages.txt` and the APK's `assets/runtime.zip` (`notices/`, `packages.txt` and `pi-lock.json`). Normal builds use bundled Markdown and Mermaid assets; see [vendor maintenance](android/assets/vendor/README.md) to refresh them.
+Keep `build/pocket.jks` for compatible local updates. **These are local test builds.** Before publishing, replace debug signing, audit the packages and notices, and provide corresponding source and build recipes for redistributed copyleft binaries as required. See `build/bundled-packages.txt` and the APK's `assets/runtime.zip` (`notices/`, `packages.txt` and `pi-lock.json`). The build installs the pinned Markdown, highlighting and Mermaid libraries from npm; see [web libraries](tools/markdown/README.md).
 
 ## Tests
 
 From the repository root on a machine with Node 22.19+ and SQLite support:
 
 ```sh
+npm ci --prefix tools/markdown --ignore-scripts
+node tools/markdown/vendor.cjs
 npm install --prefix build/test-deps --ignore-scripts linkedom@0.18.15
 npm install --prefix build/durable --ignore-scripts --save-exact \
   @earendil-works/pi-coding-agent@1.11.0 \

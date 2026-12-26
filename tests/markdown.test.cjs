@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
-const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
+const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 
 function renderer(mermaid) {
   const {window, document} = parseHTML(asset('diagram.html'));
