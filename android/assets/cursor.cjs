@@ -17,11 +17,12 @@ function toolResultBody(toolCall) {
 }
 
 function sdkUserContent(message, images) {
-  if (!images?.length) return message;
-  return [
-    ...(message ? [{type: 'text', text: message}] : []),
-    ...images.map(image => ({type: 'image', source: {type: 'base64', media_type: image.mimeType, data: image.data}})),
-  ];
+  const text = message ?? '';
+  if (!images?.length) return text;
+  return {
+    text,
+    images: images.map(image => ({data: image.data, mimeType: image.mimeType})),
+  };
 }
 
 const ACTIVE_RUN_RE = /run-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -43,24 +44,68 @@ function parseActiveRunId(message) {
   return String(message).match(ACTIVE_RUN_RE)?.[0];
 }
 
-async function cancelRunningRuns(Agent, agentId, apiKey) {
-  let page;
+function isActiveRunConflict(err) {
+  return /already has active run/i.test(String(err?.message));
+}
+
+function isAbortError(err) {
+  let current = err;
+  const seen = new Set();
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    if (current.name === 'AbortError') return true;
+    seen.add(current);
+    current = current.cause;
+  }
+  return false;
+}
+
+async function cancelRunHandle(run) {
   try {
-    page = await Agent.listRuns(agentId, {apiKey});
-  } catch {
-    return;
+    await run.cancel();
+  } catch (err) {
+    if (!isAbortError(err)) throw err;
   }
-  const items = page?.items ?? [];
-  for (const run of items) {
-    const id = run.id ?? run.runId;
-    const status = run.status;
-    if (!id) continue;
-    if (status === 'running' || status === 'RUNNING') {
-      try {
-        await Agent.cancelRun(id, {apiKey});
-      } catch {}
-    }
+}
+
+function isRunningRunStatus(status) {
+  return status === 'running' || status === 'RUNNING';
+}
+
+// Local stores list runs oldest-first; walk every page (t3 CursorAgentSdk pattern).
+async function cancelRunningRuns(Agent, agentId, apiKey) {
+  let cursor;
+  try {
+    do {
+      const page = await Agent.listRuns(agentId, {
+        apiKey,
+        ...(cursor === undefined ? {} : {cursor}),
+      });
+      for (const run of page?.items ?? []) {
+        const id = run.id ?? run.runId;
+        if (!id || !isRunningRunStatus(run.status)) continue;
+        try {
+          await Agent.cancelRun(id, {apiKey});
+        } catch {}
+      }
+      cursor = page?.nextCursor ?? page?.next;
+    } while (cursor !== undefined);
+  } catch {}
+}
+
+function mergeInterruptedPrompt(interrupted, message, images) {
+  if (!interrupted) return {message: message ?? '', images};
+  const priorText = interrupted.message ?? '';
+  const newText = message ?? '';
+  if (!priorText) return {message: newText, images: images?.length ? images : interrupted.images};
+  if (!newText) {
+    return {message: priorText, images: images?.length ? images : interrupted.images};
   }
+  const body =
+    'Your previous turn was interrupted and is missing from your history. Some of its work may already be done. Its request was:\n\n'+
+    priorText+
+    '\n\nThe new message, which may continue or change that request:\n\n'+
+    newText;
+  return {message: body, images: images?.length ? images : interrupted.images};
 }
 
 function rowsFromSdkMessage(msg, format, history = false) {
@@ -113,6 +158,10 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
   let shown = null;
   let threadTokens = 0;
   let closing = false;
+  /** @type {{ message: string, images?: object[] } | null} */
+  let interruptedPrompt = readMeta(dir, session).interruptedPrompt ?? null;
+  /** @type {{ message: string, images?: object[] } | null} */
+  let lastOutboundPrompt = null;
 
   const instructions =
     'You are Sonic, a coding assistant in Termux on Android. Work in '+cwd+
@@ -219,16 +268,40 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
     }
   }
 
+  function clearInterruptedPrompt() {
+    if (!interruptedPrompt) return;
+    interruptedPrompt = null;
+    const meta = readMeta(dir, session);
+    if (!meta.interruptedPrompt) return;
+    const {interruptedPrompt: dropped, ...rest} = meta;
+    writeMeta(dir, session, rest);
+  }
+
+  function persistInterruptedPrompt(record) {
+    interruptedPrompt = record;
+    writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', interruptedPrompt: record});
+  }
+
+  function rejectPendingApproval() {
+    if (!pending) return;
+    const question = pending;
+    pending = null;
+    shown = null;
+    question.resolve({kind: 'rejected', reason: 'Command not approved. Do not retry it.'});
+  }
+
   async function runToIdle(run) {
     activeRun = run;
     busy = true;
     let turnFailed = false;
+    let aborted = stopping;
     try {
       const result = await run.wait();
-      if (result?.status === 'error' && result.error) {
+      aborted = stopping || result?.status === 'cancelled';
+      if (result?.status === 'error' && result.error && !aborted) {
         turnFailed = true;
         emit({kind: 'answer', body: '', error: result.error.message || String(result.error)});
-      } else {
+      } else if (!aborted) {
         const text = cursorFinalAnswerText(partial, result);
         if (text) emit({kind: 'answer', body: text, tokens: threadTokens});
       }
@@ -238,7 +311,12 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
       granted = false;
       pending = null;
       shown = null;
-      emit({kind: 'idle', aborted: stopping, failed: turnFailed});
+      if (aborted && lastOutboundPrompt) persistInterruptedPrompt(lastOutboundPrompt);
+      else if (!turnFailed && !aborted) {
+        lastOutboundPrompt = null;
+        clearInterruptedPrompt();
+      }
+      emit({kind: 'idle', aborted, failed: turnFailed && !aborted});
       stopping = false;
     }
   }
@@ -247,24 +325,30 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
     try {
       return await agent.send(payload, opts);
     } catch (err) {
+      if (!isActiveRunConflict(err)) throw err;
       const stale = parseActiveRunId(err?.message);
       if (stale) {
         try {
           await Agent.cancelRun(stale, {apiKey});
         } catch {}
-        return await agent.send(payload, {
-          ...opts,
-          local: {...opts.local, force: true},
-        });
+      } else {
+        await cancelRunningRuns(Agent, agent.agentId, apiKey);
       }
-      throw err;
+      return await agent.send(payload, {
+        ...opts,
+        local: {...opts.local, force: true},
+      });
     }
   }
 
   async function sendTurn(message, images, steer) {
+    if (steer && images?.length) {
+      throw Error('Steer cannot attach images. Wait for the turn to finish, then send them.');
+    }
     const payload = sdkUserContent(message, images);
     if (steer && activeRun) {
-      const text = typeof payload === 'string' ? payload : message;
+      const text = typeof payload === 'string' ? payload : payload.text;
+      if (!text.trim()) throw Error('Steer requires non-empty text.');
       const outcome = await activeRun.steer(text);
       if (outcome === 'complete_delivered') return;
       if (outcome && typeof outcome === 'object' && outcome.run) return runToIdle(outcome.run);
@@ -272,8 +356,41 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
     }
     if (busy) throw Error('Wait for the current turn to finish or steer.');
     partial = '';
+    busy = true;
     const run = await startSend(payload, sendOptions());
     await runToIdle(run);
+  }
+
+  function emitUserTurn(message, images) {
+    const row = {kind: 'user', body: message ?? ''};
+    if (images?.length) row.images = images;
+    emit(row);
+  }
+
+  function failTurn(err) {
+    busy = false;
+    emit({kind: 'answer', body: '', error: err.message});
+    emit({kind: 'idle', aborted: false, failed: true});
+  }
+
+  function queueTurn(message, images, steer, id) {
+    const steering = steer;
+    const outbound = mergeInterruptedPrompt(interruptedPrompt, message, images);
+    lastOutboundPrompt = outbound;
+    emitUserTurn(outbound.message, outbound.images);
+    emit({
+      kind: 'activity',
+      body: steering ? 'Steering…' : 'Waiting for the model…',
+      thinking: false,
+    });
+    void sendTurn(outbound.message, outbound.images, steering).then(
+      () => {
+        if (steering) emit({kind: 'steered', id, queued: true});
+      },
+      err => {
+        if (!stopping) failTurn(err);
+      },
+    );
   }
 
   const lockFile = path.join(dir, `${session}.lock`);
@@ -310,7 +427,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
         try {
           const run = await agent.resumeTurn(sendOptions());
           emit({kind: 'ready', busy: true, stopping});
-          await runToIdle(run);
+          void runToIdle(run);
           return;
         } catch {
           await cancelRunningRuns(Agent, agent.agentId, apiKey);
@@ -352,23 +469,16 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
         case 'abort':
           stopping = true;
           granted = false;
-          if (activeRun) await activeRun.cancel();
+          rejectPendingApproval();
+          if (activeRun) await cancelRunHandle(activeRun);
           else await cancelRunningRuns(Agent, agent.agentId, apiKey);
           return;
         case 'prompt':
         case 'steer': {
           const steering = req.type === 'steer';
           if (!modelRecord) throw Error('No Cursor model available. Sign in and reopen the thread.');
-          emit({kind: 'activity', body: steering ? 'Steering…' : 'Waiting for the model…', thinking: false});
-          try {
-            await sendTurn(req.message, req.images, steering);
-          } catch (err) {
-            busy = false;
-            emit({kind: 'answer', body: '', error: err.message});
-            emit({kind: 'idle', aborted: false, failed: true});
-            return;
-          }
-          if (steering) emit({kind: 'steered', id: req.id, queued: true});
+          if (!steering && busy) throw Error('Wait for the current turn to finish or steer.');
+          queueTurn(req.message, req.images, steering, req.id);
           return;
         }
       }
@@ -378,7 +488,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
       close: async () => {
         closing = true;
         try {
-          if (activeRun) await activeRun.cancel().catch(() => {});
+          if (activeRun) await cancelRunHandle(activeRun).catch(() => {});
           if (agent) await cancelRunningRuns(Agent, agent.agentId, apiKey);
           agent?.close();
           await store.dispose();
