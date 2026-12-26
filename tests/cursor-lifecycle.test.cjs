@@ -10,7 +10,7 @@ const source = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cj
   .replace(/^'use strict';\n/, '')
   .replace(/async function loadSqliteStore[\s\S]*?^}\n/m, '');
 
-const sandbox = {exports: {}, console, path: path, fs: fs, pathToFileURL: require('node:url').pathToFileURL};
+const sandbox = {exports: {}, console, require, path, fs, pathToFileURL: require('node:url').pathToFileURL};
 vm.runInNewContext(`${prelude}\n${source}\nexports.parseActiveRunId=parseActiveRunId;`, sandbox);
 const {parseActiveRunId} = sandbox.exports;
 
