@@ -35,6 +35,10 @@ function cursorTextDelta(partial, chunk) {
   return {partial: partial + chunk, delta: chunk};
 }
 
+function cursorFinalAnswerText(partial, result) {
+  return partial || result?.result || '';
+}
+
 function parseActiveRunId(message) {
   return String(message).match(ACTIVE_RUN_RE)?.[0];
 }
@@ -208,7 +212,6 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
           const count = (u.inputTokens || 0)+(u.outputTokens || 0)+(u.cacheReadTokens || 0)+(u.cacheWriteTokens || 0);
           if (count > 0) threadTokens += count;
         }
-        partial = '';
         break;
       }
       default:
@@ -219,7 +222,6 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
   async function runToIdle(run) {
     activeRun = run;
     busy = true;
-    partial = '';
     let turnFailed = false;
     try {
       const result = await run.wait();
@@ -227,7 +229,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
         turnFailed = true;
         emit({kind: 'answer', body: '', error: result.error.message || String(result.error)});
       } else {
-        const text = partial || format.text(result?.response);
+        const text = cursorFinalAnswerText(partial, result);
         if (text) emit({kind: 'answer', body: text, tokens: threadTokens});
       }
     } finally {
@@ -269,6 +271,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
       return;
     }
     if (busy) throw Error('Wait for the current turn to finish or steer.');
+    partial = '';
     const run = await startSend(payload, sendOptions());
     await runToIdle(run);
   }
