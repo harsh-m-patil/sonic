@@ -26,6 +26,15 @@ function sdkUserContent(message, images) {
 
 const ACTIVE_RUN_RE = /run-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
+// @cursor/sdk text-delta slices are append-only; some transports resend cumulative snapshots.
+function cursorTextDelta(partial, chunk) {
+  if (!chunk) return {partial, delta: ''};
+  if (partial && chunk.startsWith(partial)) {
+    return {partial: chunk, delta: chunk.slice(partial.length)};
+  }
+  return {partial: partial + chunk, delta: chunk};
+}
+
 function parseActiveRunId(message) {
   return String(message).match(ACTIVE_RUN_RE)?.[0];
 }
@@ -177,17 +186,8 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
   function applyUpdate(update) {
     switch (update.type) {
       case 'text-delta': {
-        const chunk = update.text;
-        if (!chunk) break;
-        // Local agents emit incremental chunks; some paths send cumulative snapshots.
-        let delta;
-        if (partial && chunk.startsWith(partial)) {
-          delta = chunk.slice(partial.length);
-          partial = chunk;
-        } else {
-          delta = chunk;
-          partial += chunk;
-        }
+        const {partial: next, delta} = cursorTextDelta(partial, update.text);
+        partial = next;
         if (delta) emit({kind: 'delta', body: delta});
         break;
       }
