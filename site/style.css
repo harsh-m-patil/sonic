@@ -80,12 +80,14 @@ nav a:hover { color: var(--ink) }
 .phones .tile:nth-of-type(1) { --size: 112px; --tilt: -11deg; --pull: 30px; left: -100px; top: -24px }
 .phones .tile:nth-of-type(2) { --size: 92px; --tilt: 12deg; --pull: -26px; --delay: -3s; left: 520px; top: -14px }
 .phones .tile:nth-of-type(3) { --size: 74px; --tilt: 9deg; --pull: 20px; --delay: -5s; left: -58px; bottom: 84px }
+.phones .tile:nth-of-type(4) { --size: 86px; --tilt: -8deg; --pull: -22px; --delay: -2s; left: 556px; bottom: 36px }
 
-.agents { display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px; margin-top: 72px }
+.agents { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; margin-top: 72px }
 .agents .tile { margin-bottom: 34px }
 .agents article:nth-child(1) { --size: 132px; --tilt: -7deg }
 .agents article:nth-child(2) { --size: 132px; --tilt: 6deg; --delay: -3s }
 .agents article:nth-child(3) { --size: 132px; --tilt: -4deg; --delay: -5s }
+.agents article:nth-child(4) { --size: 132px; --tilt: 5deg; --delay: -2s }
 .agents p { max-width: 22em; margin-top: 6px; color: var(--dim) }
 
 /* Bento */
@@ -146,6 +148,8 @@ footer { padding-block: 20px; border-top: 1px solid var(--line) }
   .behind { display: none }
   .phones { width: min(360px, 100%); margin-inline: auto }
   .phones .tile:nth-of-type(2) { left: auto; right: -46px }
+  .phones .tile:nth-of-type(4) { left: auto; right: -40px }
+  .agents { grid-template-columns: repeat(2, 1fr) }
   .bento article, .bento article:first-child { grid-column: span 3 }
   .bento article:first-child { grid-column: 1 / -1 }
 }
@@ -155,6 +159,7 @@ footer { padding-block: 20px; border-top: 1px solid var(--line) }
   .phones .tile:nth-of-type(1) { --size: 78px; left: -8px; top: -46px }
   .phones .tile:nth-of-type(2) { --size: 66px; right: 2px; top: -40px }
   .phones .tile:nth-of-type(3) { --size: 58px; left: auto; right: -8px; bottom: 26px }
+  .phones .tile:nth-of-type(4) { --size: 62px; left: -8px; right: auto; bottom: 110px }
   .agents { grid-template-columns: minmax(0, 1fr); gap: 44px; margin-top: 48px }
   .agents article:nth-child(n) { --size: 96px }
   .agents .tile { margin-bottom: 24px }
