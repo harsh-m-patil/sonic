@@ -621,6 +621,13 @@ function harnessSideTab(rail,{id,label,iconNode,selected,onSelect}) {
   tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(selected));
   tab.setAttribute('aria-label',label);tab.append(iconNode);rail.append(tab);
 }
+function providerLabel(id) {
+  return typeof harnessLabel==='function'?harnessLabel(id):
+    (id || 'model').replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+}
+function providerIcon(id) {
+  return typeof harnessIcon==='function'?harnessIcon(id):icon('layers');
+}
 $('model').onclick=()=>{
   if(needsProvider()) return manageProvider();
   modelProvider='';modelPickerScope='';
@@ -634,7 +641,7 @@ function modelRow(m) {
   const body=el('div','model-row-body');
   body.append(el('span','model-title',m.name || m.id));
   const badge=el('span','model-badge');
-  badge.append(harnessIcon(m.provider),el('span','',harnessLabel(m.provider)));
+  badge.append(providerIcon(m.provider),el('span','',providerLabel(m.provider)));
   if(m.vision) badge.append(el('span','model-tag','Images'));
   body.append(badge);
   const fav=button('',e=>{e.stopPropagation();toggleFavoriteModel(m);},'model-fav icon-btn');
@@ -670,7 +677,7 @@ function showModels() {
     if(!byProvider.has(m.provider)) byProvider.set(m.provider,[]);
     byProvider.get(m.provider).push(m);
   }
-  const providers=[...byProvider.keys()].sort((a,b)=>harnessLabel(a).localeCompare(harnessLabel(b)));
+  const providers=[...byProvider.keys()].sort((a,b)=>providerLabel(a).localeCompare(providerLabel(b)));
   const active=selectedModel && models.find(m=>m.id===selectedModel.id && m.provider===selectedModel.provider);
   if(modelPickerScope==='favorites' && !favoriteModelRows().length) modelPickerScope='';
   if(modelPickerScope!=='favorites' && (!modelProvider || !byProvider.has(modelProvider)))
@@ -685,7 +692,7 @@ function showModels() {
     harnessSideTab(rail,{id:'favorites',label:'Favorites',iconNode:icon('star'),
       selected:modelPickerScope==='favorites',onSelect:()=>{modelPickerScope='favorites';showModels();}});
     for(const id of providers) {
-      harnessSideTab(rail,{id,label:harnessLabel(id),iconNode:harnessIcon(id),
+      harnessSideTab(rail,{id,label:providerLabel(id),iconNode:providerIcon(id),
         selected:modelPickerScope!=='favorites' && id===modelProvider,onSelect:()=>{modelPickerScope='';modelProvider=id;showModels();}});
     }
     body.append(rail);
@@ -694,7 +701,7 @@ function showModels() {
   let query='';
   const items=()=>{
     const pool=query?models:modelPickerScope==='favorites'?favorites:byProvider.get(modelProvider) || [];
-    return pool.map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider} ${harnessLabel(m.provider)}`.toLowerCase()}));
+    return pool.map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider} ${providerLabel(m.provider)}`.toLowerCase()}));
   };
   filterList(main,items,'Search models…',modelRow,{
     search:true,
@@ -769,16 +776,20 @@ $('review').onclick=showApproval;
 function sync() {
   const ready=phase==='ready';
   const modelName=selectedModel?.name || selectedModel?.id || 'Model';
-  $('model').replaceChildren(selectedModel?.provider?harnessIcon(selectedModel.provider):icon('layers'),el('span','',modelName),icon('down'));
-  $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
-  $('chooseModel').disabled=$('model').disabled=!ready || busy;$('changes').disabled=$('artifacts').disabled=!ready;
-  $('newSubagent').disabled=!ready || stopping || needsProvider() || current?.harness==='cursor';
-  $('newSubagent').hidden=current?.depth>=2;
-  $('welcome').hidden=!ready || !!log.childElementCount || busy;
-  $('activity').hidden=!busy && phase!=='starting';
-  draft.placeholder=busy || log.childElementCount || current?.title?'Follow up…':'What should Pi do?';
-  $('send').replaceChildren(icon(busy?'stop':'up'));
-  $('send').setAttribute('aria-label',busy?'Stop':'Send');updateActivity();resize();
+  try {
+    $('model').replaceChildren(selectedModel?.provider?providerIcon(selectedModel.provider):icon('layers'),el('span','',modelName),icon('down'));
+    $('model').setAttribute('aria-label',`Model and reasoning: ${modelName}${level?', '+level:''}`);
+    $('chooseModel').disabled=$('model').disabled=!ready || busy;$('changes').disabled=$('artifacts').disabled=!ready;
+    $('newSubagent').disabled=!ready || stopping || needsProvider() || current?.harness==='cursor';
+    $('newSubagent').hidden=current?.depth>=2;
+    $('welcome').hidden=!ready || !!log.childElementCount || busy;
+    $('activity').hidden=!busy && phase!=='starting';
+    draft.placeholder=busy || log.childElementCount || current?.title?'Follow up…':'What should Pi do?';
+    $('send').replaceChildren(icon(busy?'stop':'up'));
+    $('send').setAttribute('aria-label',busy?'Stop':'Send');
+  } finally {
+    updateActivity();resize();
+  }
 }
 // One editor and one set of actions throughout focus, IME and task changes.
 // Do not reset textarea height on every keystroke: that scrolls long drafts.
