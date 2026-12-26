@@ -621,6 +621,21 @@ test('WebView paste consumes an image file but leaves text paste to the editor',
   $('send').click();assert.deepEqual(sent.at(-1).images,[{type:'image',mimeType:'image/jpeg',data:'YQ=='}]);
 });
 
+test('keyboard images attach only to the focused thread composer',()=>{
+  const {$,start,emit,window,document}=app();start();
+  let focused=$('quickDraft');
+  Object.defineProperty(document,'activeElement',{configurable:true,get:()=>focused});
+  assert.equal(window.keyboardImage(),-1);assert.match($('toast').textContent,/Open a thread/);
+  focused=$('draft');
+  for(let i=0;i<3;i++) {
+    const epoch=window.keyboardImage();assert(epoch>=0);
+    assert.equal(window.keyboardImage(),-1);
+    emit('attachment',{epoch,data:'YQ=='});
+  }
+  assert.equal($('attachments').querySelectorAll('img').length,3);
+  assert.equal(window.keyboardImage(),-1);assert.match($('toast').textContent,/three images/);
+});
+
 test('steering an image preserves stop and a rejected direction restores its attachment',()=>{
   const {$,start,sent,emit}=app();start();
   $('ideas').querySelector('button').click();$('send').click();

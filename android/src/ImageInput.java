@@ -9,7 +9,7 @@ import android.util.Base64;
 import org.json.JSONObject;
 import java.io.*;
 
-// Only read content granted by the system picker or an explicit paste gesture.
+// Only read content granted by the system picker, the keyboard or an explicit paste gesture.
 // The WebView never receives a URI or permission to read local files.
 final class ImageInput {
     static final int PICK=9;
@@ -51,9 +51,11 @@ final class ImageInput {
             reply(epoch,"error","Copy an image or text first.");
         } catch(SecurityException e) {reply(epoch,"error","Could not access the clipboard.");}
     }
-    private void load(int epoch,Uri uri) {
+    private void load(int epoch,Uri uri) {load(epoch,uri,()->{});}
+    // Runs done once the URI is no longer needed.
+    void load(int epoch,Uri uri,Runnable done) {
         if(uri==null || !"content".equals(uri.getScheme())) {
-            reply(epoch,"error","Choose an image from this device.");return;
+            reply(epoch,"error","Choose an image from this device.");done.run();return;
         }
         new Thread(()->{
             try {
@@ -61,7 +63,7 @@ final class ImageInput {
                 activity.runOnUiThread(()->reply(epoch,"data",data));
             } catch(IOException | RuntimeException e) {
                 activity.runOnUiThread(()->reply(epoch,"error","Could not read this image. Try a different file."));
-            }
+            } finally {done.run();}
         },"Image import").start();
     }
     private static Bitmap decode(ContentResolver resolver,Uri uri) throws IOException {

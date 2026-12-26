@@ -38,7 +38,7 @@ public final class MainActivity extends Activity {
         providers=new ProviderLogin(this,pocket);
         preferences=getPreferences(MODE_PRIVATE);
         host=new FrameLayout(this);
-        web=new WebView(this);
+        web=new ComposerView(this);
         host.addView(web,new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
         applyAppearance();
@@ -140,6 +140,16 @@ public final class MainActivity extends Activity {
         if(web==null) return;
         String safe=JSONObject.quote(line).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
         web.evaluateJavascript("window.receive(JSON.parse("+safe+"))",null);
+    }
+    // The page returns the thread epoch, or -1 if its composer cannot take an image.
+    void keyboardImage(Uri uri,Runnable done) {
+        if(web==null) {done.run();return;}
+        web.evaluateJavascript("window.keyboardImage?.() ?? -1",result->{
+            int epoch;
+            try {epoch=Integer.parseInt(result);} catch(NumberFormatException e) {epoch=-1;}
+            if(epoch<0) done.run();
+            else images.load(epoch,uri,done);
+        });
     }
     private void problem(String reason) {emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");}
     private boolean bundledRuntime() {return pocket.embedded() && !"termux".equals(preferences.getString("runtime","bundled"));}

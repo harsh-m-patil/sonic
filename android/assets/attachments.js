@@ -54,6 +54,14 @@ function attachmentResult(e) {
   }
   setImages(images);
 }
+// Called by Android when the keyboard inserts an image. A nonnegative epoch
+// accepts it; the image then arrives through attachmentResult.
+window.keyboardImage=()=>{
+  if(document.activeElement!==draft) {toast('Open a thread to paste an image.');return -1;}
+  if(images.length>=imageLimit) {toast('Attach up to three images per message.');return -1;}
+  if(!beginImport()) {toast('Could not add the image yet. Try again in a moment.');return -1;}
+  return epoch;
+};
 function setupAttachments() {
   $('attach').onclick=()=>{if(images.length<imageLimit && beginImport()) Device.pickImage(epoch)};
   $('paste').onclick=()=>{if(beginImport()) Device.paste(epoch)};
