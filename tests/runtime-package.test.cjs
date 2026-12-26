@@ -16,5 +16,6 @@ test('bundled runtime zip must not ship ELF binaries under data/bin', () => {
   // Any file under bin/ in the archive makes install fail on Android (FileAlreadyExistsException).
   assert.doesNotMatch(packageScript, /copy\([^,]+,\s*data\s*\+\s*['"]\/bin\//);
   assert.match(packageScript, /gnuLinuxInterpreter/);
-  assert.match(packageScript, /prefix,'bin',command\)/);
+  assert.match(packageScript, /tryBundleOpencode/);
+  assert.match(packageScript, /opencode-termux/);
 });

@@ -138,8 +138,8 @@ async function ensureOpencodeCliInstalled() {
   if (sonicEmbedded()) {
     const hasCandidate=opencodeBundledCliCandidates().some(file=>file && fs.existsSync(file));
     throw Error(hasCandidate
-      ? 'OpenCode CLI in this APK is not Android-compatible (npm linux builds cannot run under bundled tools). Rebuild on Termux with native opencode in $PREFIX/bin (see README), or set OPENCODE_SERVER_URL.'
-      : 'OpenCode CLI is not in this Sonic build. Rebuild the APK on Termux with native opencode installed, or set OPENCODE_SERVER_URL.');
+      ? 'OpenCode CLI in this APK failed to start. Rebuild on Termux with pkg install opencode bun (or a native opencode ELF); see README. Or set OPENCODE_SERVER_URL.'
+      : 'OpenCode CLI is not in this Sonic build. Rebuild on Termux with pkg install opencode bun, or set OPENCODE_SERVER_URL.');
   }
   const base = opencodeInstallRoot();
   fs.mkdirSync(base, {recursive: true, mode: 0o700});
