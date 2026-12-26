@@ -79,6 +79,8 @@ npx() { node "$PREFIX/npm/bin/npx-cli.js" "$@"; }
 function scripts(from,to,relative='') {
   for(const entry of fs.readdirSync(from,{withFileTypes:true})) {
     const file=entry.name,src=path.join(from,file),dest=path.join(to,file),id=relative+file;
+    // Optional OS packages (installed with --os=linux on Termux); not part of the JS runtime zip.
+    if(/^@cursor\/sdk-(?:linux|darwin|win32)-/.test(id) || /^opencode-(?:linux|darwin|win32)-/.test(id)) continue;
     if(file==='.bin' || file==='.package-lock.json' || /\.(?:map|[cm]?tsx?)$/.test(file)) continue;
     if(id==='@earendil-works/pi-tui/native' || /^@earendil-works\/[^/]+\/(?:docs|examples|dist\/bundle)$/.test(id)) continue;
     if(entry.isDirectory()) scripts(src,dest,id+'/');
