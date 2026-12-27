@@ -327,7 +327,9 @@ test('inbox cards track live approvals, completed replies and failures without s
   assert.equal($('attention').getAttribute('aria-label'),'Needs Attention: 2 (1 failed, 1 finished). Task d +1 more');
   const used=node=>node.querySelector('use').getAttribute('href');
   assert.equal(used($('attention')),'#warningIcon');assert($('working').hidden);assert(!$('inReview').hidden);assert($('caughtUp').hidden);
-  assert.deepEqual([...$('recent').querySelectorAll('.row')].map(used),['#doneIcon','#bubble','#promptIcon','#warningIcon']);
+  const cards=[...$('recent').querySelectorAll('.row')];
+  assert.deepEqual(cards.map(used),Array(4).fill('#harness-pi'));
+  assert.deepEqual(cards.map(row=>row.querySelector('[data-tone] use')?.getAttribute('href')),['#doneIcon',undefined,'#promptIcon','#warningIcon']);
   $('close').click();$('attention').click();assert.equal($('content').querySelectorAll('.row').length,2);
   $('content').querySelector('.row').click();assert.equal(sent.at(-1).session,'a');emit('ready',{session:'a'});
   const restored=app([],false,local);restored.emit('connected',{home,results:{c:'Finished'}});

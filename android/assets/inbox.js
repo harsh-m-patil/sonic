@@ -44,20 +44,25 @@ function toneIcon(name,tone) {
   if(tone) svg.setAttribute('data-tone',tone);
   return svg;
 }
-// A thread's icon shows its run status first, then where it is filed. A subagent
-// keeps the logo of its harness, with the status as a badge.
+// A thread's icon is the logo of each harness it used: its own, then those of
+// its subagents. The run status is a badge.
 function threadIcon(t) {
-  if(t.parent) return agentMark(t);
-  const status=STATUS_ICONS[runs.get(t.session) || t.result];
-  if(status) return toneIcon(...status);
-  const state=threadState(t);
-  return icon(SHELVES[state] || (state==='pinned'?'pin':'bubble'));
+  const used=t.parent?[]:[...new Set(subtree(t).map(agentHarness))];
+  if(used.length<2) return agentMark(t);
+  const mark=el('div','agent-mark agent-cluster'+(used.length>2?' many':''));
+  mark.append(...used.slice(0,4).map(harnessMark));
+  return statusBadge(mark,t);
 }
 // Subagents recorded before they could choose a harness ran on Pi.
 const agentHarness=t=>HARNESSES[t.harness]?t.harness:'pi';
 function agentMark(t) {
-  const mark=harnessMark(agentHarness(t)),status=STATUS_ICONS[runs.get(t.session) || t.result];
+  const mark=harnessMark(agentHarness(t));
   mark.classList.add('agent-mark');
+  return statusBadge(mark,t);
+  return mark;
+}
+function statusBadge(mark,t) {
+  const status=STATUS_ICONS[runs.get(t.session) || t.result];
   if(status) mark.append(toneIcon(...status));
   return mark;
 }
