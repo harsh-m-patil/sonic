@@ -1,77 +1,92 @@
 'use strict';
-// OpenCode harness: local `opencode serve` + @opencode-ai/sdk (same model as t3code provider-opencode).
-
-const SHELL_PERMISSIONS = new Set(['bash', 'shell', 'execute', 'exec', 'run', 'command']);
+// OpenCode harness: local `opencode serve` + @opencode/client (t3code OpenCode2Adapter pattern:
+// prompts go to the session's inbox, and its execution events drive the turn).
 
 function parseModelRef(raw) {
   if (!raw || typeof raw !== 'string') return null;
   const i = raw.indexOf(':');
   if (i <= 0 || i >= raw.length - 1) return null;
-  return {providerID: raw.slice(0, i), modelID: raw.slice(i + 1)};
+  return {providerID: raw.slice(0, i), id: raw.slice(i + 1)};
 }
 
-function formatModelRef(providerID, modelID) {
-  return providerID+':'+modelID;
+function formatModelRef(providerID, id) {
+  return providerID+':'+id;
 }
 
-function promptParts(message, images) {
-  const parts = [];
-  if (message?.trim()) parts.push({type: 'text', text: message});
-  for (const image of images || []) {
-    parts.push({
-      type: 'file',
-      mime: image.mimeType,
-      url: `data:${image.mimeType};base64,${image.data}`,
-    });
+const opencodeTokens = t => t ? t.input+t.output+t.reasoning+t.cache.read+t.cache.write : 0;
+
+function opencodeTool(format, id, name, input = {}) {
+  return format.tool(id, {shell: 'bash', glob: 'find', patch: 'edit'}[name] || name, {
+    ...input, path: input.path || input.filePath || input.description || input.url || input.query,
+  });
+}
+
+// Saved messages -> the bridge's rows.
+function opencodeHistory(messages, format) {
+  const rows = [];
+  for (const m of messages) {
+    if (m.type === 'user') {
+      rows.push({kind: 'user', body: m.text, timestamp: m.time.created, history: true, ...(m.files?.length ? {imageCount: m.files.length} : {})});
+    }
+    if (m.type !== 'assistant') continue;
+    for (const part of m.content) {
+      if (part.type === 'text' && part.text) rows.push({kind: 'answer', body: part.text, timestamp: m.time.created, history: true, tokens: 0});
+      if (part.type !== 'tool' || typeof part.state.input !== 'object') continue;
+      const {status, input, content, error} = part.state;
+      rows.push(opencodeTool(format, part.id, part.name, input));
+      if (status === 'completed' || status === 'error') {
+        rows.push(format.result(part.id, {content: error ? [{type: 'text', text: error.message}] : content}, !!error));
+      }
+    }
+    if (m.error) rows.push({kind: 'answer', body: '', history: true, tokens: 0, error: m.error.message});
   }
-  return parts.length ? parts : [{type: 'text', text: message ?? ''}];
+  return rows;
 }
 
-function permissionBody(permission, metadata) {
-  const command = metadata?.command || metadata?.cmd || metadata?.script;
-  if (typeof command === 'string' && command.trim()) return command.trim();
-  const desc = metadata?.description;
-  if (typeof desc === 'string' && desc.trim()) return desc.trim();
-  const patterns = Array.isArray(metadata?.patterns) ? metadata.patterns.join(', ') : '';
-  return [permission, patterns].filter(Boolean).join(': ') || 'OpenCode permission request';
-}
+const opencodeModels = data => data.filter(m => m.enabled && (m.type || 'chat') === 'chat').map(m => ({
+    id: formatModelRef(m.providerID, m.id),
+    name: m.name || m.id,
+    provider: m.providerID,
+    vision: m.capabilities.input.includes('image'),
+    context: m.limit.context,
+  }));
 
-function wantsShellApproval(permission, metadata) {
-  const key = String(permission || '').toLowerCase();
-  if (SHELL_PERMISSIONS.has(key)) return true;
-  if (key.includes('bash') || key.includes('shell') || key.includes('command')) return true;
-  const command = metadata?.command || metadata?.cmd;
-  return typeof command === 'string' && !!command.trim();
-}
-
-function toolResultText(properties) {
-  const content = properties?.content;
-  if (Array.isArray(content)) {
-    return content.map(block => {
-      if (typeof block === 'string') return block;
-      if (block?.type === 'text' && typeof block.text === 'string') return block.text;
-      return JSON.stringify(block);
-    }).join('\n').slice(0, 32000);
+// For a few seconds after a folder is first used, OpenCode lists no models or only some.
+// Wait until it holds the wanted one, or until it is loaded and stops changing.
+async function listOpencodeModels({client, loaded, server}, directory, wanted) {
+  const deadline = Date.now()+10_000;
+  for (let previous;;) {
+    const models = opencodeModels((await client.model.list({location: {directory}})).data);
+    const ids = models.map(m => m.id).sort().join('\n');
+    const settled = models.length && ids === previous && (loaded.has(directory) || !server);
+    if (settled || Date.now() > deadline || models.some(m => m.id === wanted)) return models;
+    previous = ids;
+    await new Promise(resolve => setTimeout(resolve, 400));
   }
-  if (properties?.structured) return JSON.stringify(properties.structured).slice(0, 32000);
-  return '';
 }
 
-async function listOpencodeModels(client, directory) {
-  const res = await client.provider.list({directory});
-  const body = res.data;
-  const models = [];
-  for (const provider of body?.all || []) {
-    for (const model of Object.values(provider.models || {})) {
-      models.push({
-        id: formatModelRef(model.providerID, model.id),
-        name: model.name || model.id,
-        provider: model.providerID,
-        vision: !!model.capabilities?.input?.image,
-      });
+// OpenCode reports only each request's total. Estimate the visible parts of what it
+// still sends; the rest is its system prompt and tools.
+function opencodeContext(messages, max) {
+  const sizes = {};
+  let used = 0;
+  const add = (id, text) => { sizes[id] = (sizes[id] || 0)+Math.ceil(text.length/4); };
+  for (const m of messages) {
+    if (m.type === 'compaction') {
+      used = 0; // Earlier totals describe the context it replaced.
+      if (m.summary) add('summary', m.summary);
+    } else if (m.type === 'user') {
+      add('user', m.text);
+      if (m.files?.length) sizes.user += 1200*m.files.length;
+    } else if (m.type === 'assistant') {
+      used = opencodeTokens(m.tokens) || used;
+      for (const part of m.content) {
+        if (part.type !== 'tool') add('assistant', part.text || '');
+        else add('results', JSON.stringify(part.state.input)+(part.state.error?.message || (part.state.content || []).map(c => c.text || '').join('')));
+      }
     }
   }
-  return models;
+  return {used, max, sizes, rest: 'System prompt and tools'};
 }
 
 function pickModelId(models, preferred) {
@@ -79,338 +94,334 @@ function pickModelId(models, preferred) {
     throw Error('No OpenCode models are available. Configure providers with the OpenCode CLI, then reopen the thread.');
   }
   if (preferred && models.some(m => m.id === preferred)) return preferred;
-  const defaults = models[0];
-  return defaults.id;
+  return models[0].id;
 }
 
-async function openOpencode(dir, thread, emit, launch, seed, deps) {
-  if (seed) throw Error('Subagents are not available with the OpenCode harness yet.');
+async function openOpencode(dir, thread, emit, deps) {
   const {cwd, session} = thread;
   const {format} = deps;
-  const runtime = await acquireOpencodeRuntime();
-  const {client} = runtime;
+  const location = {directory: cwd};
+  const save = change => writeMeta(dir, session, {...readMeta(dir, session), harness: 'opencode', ...change});
 
-  let meta = readMeta(dir, session);
-  let modelId = meta.modelId;
-  let modelRecord;
-  let opencodeSessionId = meta.opencodeSessionId;
-  let partial = '';
-  let busy = false;
-  let stopping = false;
-  let granted = false;
-  let pending = null;
-  let threadTokens = 0;
-  /** @type {((out: {aborted?: boolean}) => void) | undefined} */
-  let finishTurn;
-  let closing = false;
-  const toolsShown = new Set();
+  let {modelId, opencodeSessionId} = readMeta(dir, session);
+  let modelRecord, endpoint, stopTimer;
+  let threadTokens = 0, turnTokens = 0;
+  let sent = false; // The running turn has reached the server.
+  let busy = false, stopping = false, closing = false, granted = false;
+  const approvals = []; // Parallel calls can all ask. Show one at a time.
+  const tools = new Map(); // Call id -> name, then input as well.
+  const subscriptions = [];
 
+  const mcpName = 'sonic_'+session.slice(0, 8);
   const system =
     'You are Sonic, a coding assistant in Termux on Android. Work in '+cwd+
-    '. Inspect files before editing. Ask before destructive changes. Never retry a denied command.';
+    '. Inspect files before editing. Ask before destructive changes. Never retry a denied command.'+thread.note.replace('`subagent`', '`'+mcpName+'_subagent`');
+  // The last matching rule wins. Sonic reviews every shell command and has no question sheet.
+  // OpenCode's own subagents outlive the turn unseen. Sonic's are threads the user can open.
+  // The server is shared, so its MCP servers are too: only offer this thread its own.
+  const rule = (action, effect) => ({action, resource: '*', effect});
+  const permissions = [rule('shell', 'ask'), rule('question', 'deny'), rule('subagent', 'deny'),
+    rule('sonic_*', 'deny'), rule(mcpName+'_*', 'allow')];
+  const DENIED = 'Command not approved. Do not retry it.';
 
-  function resolveModel() {
-    const ref = parseModelRef(modelId);
-    if (!ref) throw Error('OpenCode model not selected. Open Model settings or reopen the thread.');
-    return ref;
-  }
+  // The server may have restarted since the last turn.
+  const connect = async () => (await opencodeRuntime()).client;
 
-  async function ensureSession() {
+  async function ensureSession(client) {
+    const model = parseModelRef(modelId);
     if (opencodeSessionId) {
       try {
-        await client.session.get({sessionID: opencodeSessionId, directory: cwd});
-        return;
-      } catch {
-        opencodeSessionId = undefined;
+        const found = await client.session.get({sessionID: opencodeSessionId});
+        if (JSON.stringify(found.permissions) !== JSON.stringify(permissions)) {
+          await client.session.update({sessionID: opencodeSessionId, permissions});
+        }
+        if (model && (found.model?.id !== model.id || found.model.providerID !== model.providerID)) {
+          await client.session.switchModel({sessionID: opencodeSessionId, model});
+        }
+        return found;
+      } catch (err) {
+        if (err?._tag !== 'SessionNotFoundError') throw err;
       }
     }
-    const created = await client.session.create({
-      directory: cwd,
-      title: 'Sonic '+session.slice(0, 8),
-      permission: [{permission: '*', pattern: '*', action: 'ask'}],
-    });
-    opencodeSessionId = created.data.id;
-    writeMeta(dir, session, {...readMeta(dir, session), harness: 'opencode', opencodeSessionId, modelId});
+    const created = await client.session.create({location, title: 'Sonic '+session.slice(0, 8), model, permissions});
+    opencodeSessionId = created.id;
+    save({opencodeSessionId, modelId});
+    await client.experimental.session.instructions.entry.put({sessionID: created.id, key: 'sonic', value: system});
+    subscribe(created.id);
+    return created;
   }
 
-  function settleTurn(aborted = false) {
-    if (!finishTurn) return;
-    const done = finishTurn;
-    finishTurn = undefined;
-    done({aborted});
+  // OpenCode forgets added servers when it restarts or a folder goes idle. Adding again is free.
+  async function offerSubagents(client) {
+    if (!thread.tools.length) return;
+    endpoint ??= await subagentEndpoint(thread.tools);
+    const {url, headers} = endpoint;
+    // An external server may not reach this one. The thread still works without subagents.
+    await client.experimental.mcp.add({server: mcpName, location, config: {
+      type: 'remote', url, headers, oauth: false, codemode: false, timeout: {execution: SUBAGENT_WAIT},
+    }}).catch(err => console.error(err.message));
   }
 
-  function handleEvent(event) {
-    if (closing || !event || event.properties?.sessionID !== opencodeSessionId) return;
-    switch (event.type) {
-      case 'session.next.text.delta': {
-        const delta = event.properties.delta || '';
-        if (!delta) break;
-        partial += delta;
-        emit({kind: 'delta', body: delta});
-        break;
-      }
-      case 'session.next.reasoning.delta':
-        emit({kind: 'activity', body: 'Thinking…', thinking: true});
-        break;
-      case 'session.next.tool.called': {
-        const {callID, tool, input} = event.properties;
-        if (!toolsShown.has(callID)) {
-          toolsShown.add(callID);
-          emit(format.tool(callID, tool, input));
-          emit({kind: 'activity', body: 'Running tool…', thinking: false});
-        }
-        break;
-      }
-      case 'session.next.tool.success': {
-        const {callID} = event.properties;
-        emit(format.result(callID, {content: [{type: 'text', text: toolResultText(event.properties)}]}, false));
-        break;
-      }
-      case 'session.next.tool.failed': {
-        const {callID} = event.properties;
-        const err = event.properties.error?.message || event.properties.error || 'Tool failed';
-        emit(format.result(callID, {content: [{type: 'text', text: String(err)}]}, true));
-        break;
-      }
-      case 'message.part.updated': {
-        const part = event.properties.part;
-        if (part?.type === 'tool' && part.state?.status === 'completed') {
-          const body = part.state.output || part.state.title || '';
-          emit(format.result(part.callID, {content: [{type: 'text', text: String(body)}]}, false));
-        }
-        break;
-      }
-      case 'session.next.step.ended': {
-        const tokens = event.properties.tokens;
-        if (tokens) {
-          const count = (tokens.input || 0)+(tokens.output || 0)+(tokens.reasoning || 0)+
-            ((tokens.cache?.read || 0)+(tokens.cache?.write || 0));
-          if (count > 0) threadTokens += count;
-        }
-        break;
-      }
-      case 'session.idle':
-        settleTurn(stopping);
-        break;
-      case 'session.status': {
-        const status = event.properties.status;
-        if (status?.type === 'idle') settleTurn(stopping);
-        break;
-      }
-      case 'permission.asked': {
-        const {id: requestID, permission, metadata} = event.properties;
-        if (!wantsShellApproval(permission, metadata)) {
-          void client.permission.reply({directory: cwd, requestID, reply: 'once'}).catch(() => {});
-          break;
-        }
-        if (granted) {
-          void client.permission.reply({directory: cwd, requestID, reply: 'always'}).catch(() => {});
-          break;
-        }
-        if (pending) break;
-        pending = {
-          id: session+':'+requestID,
-          requestID,
-          body: permissionBody(permission, metadata),
-        };
-        emit({kind: 'approval', id: pending.id, body: pending.body});
-        break;
-      }
-      default:
-        break;
-    }
+  const showApproval = () => {
+    if (approvals.length) emit({kind: 'approval', id: approvals[0].id, body: approvals[0].body});
+  };
+  async function reply({sessionID, requestID}, allow) {
+    // Saved grants would outlive the task, so only ever allow this call.
+    await (await connect()).permission.reply({sessionID, requestID, decision: allow ? 'once' : 'reject',
+      ...(allow ? {} : {message: DENIED})});
+  }
+  const quietly = work => void work.catch(err => console.error(err.message));
+
+  function settle(error) {
+    if (!busy) return;
+    clearTimeout(stopTimer);
+    const aborted = stopping;
+    busy = sent = stopping = granted = false;
+    approvals.length = 0;
+    if (turnTokens) emit({kind: 'answer', body: '', tokens: turnTokens});
+    threadTokens += turnTokens;
+    turnTokens = 0;
+    if (error && !aborted) emit({kind: 'answer', body: '', error});
+    emit({kind: 'idle', aborted, failed: !!error && !aborted});
   }
 
-  let unsubscribeEvents = () => {};
-
-  async function runTurn(message, images) {
-    const model = resolveModel();
-    partial = '';
-    toolsShown.clear();
-    busy = true;
-    emit({kind: 'activity', body: 'Waiting for OpenCode…', thinking: false});
-    await ensureSession();
-    unsubscribeEvents();
-    unsubscribeEvents = subscribeOpencodeSession(opencodeSessionId, handleEvent);
-    const idle = new Promise(resolve => { finishTurn = resolve; });
-    try {
-      await client.session.prompt({
-        directory: cwd,
-        sessionID: opencodeSessionId,
-        model: {providerID: model.providerID, modelID: model.modelID},
-        system,
-        parts: promptParts(message, images),
-      });
-    } catch (err) {
-      if (!stopping) throw err;
-    } finally {
-      settleTurn(stopping);
-    }
-    await idle;
-    if (!stopping && partial) emit({kind: 'answer', body: partial, tokens: threadTokens});
+  // Events sent while the stream was down are gone. Look at where the turn got to.
+  async function recheck() {
+    const client = await connect(), sessionID = opencodeSessionId;
+    if (sessionID in await client.session.active()) return;
+    const {data: [last]} = await client.message.list({sessionID, order: 'desc', limit: 1, type: 'assistant'});
+    if (!sent) return;
+    const body = last?.content.findLast(part => part.type === 'text')?.text;
+    if (body) emit({kind: 'answer', body});
+    settle(last?.error?.message);
   }
 
-  function failTurn(err) {
-    busy = false;
-    emit({kind: 'answer', body: '', error: err.message});
-    emit({kind: 'idle', aborted: false, failed: true});
-  }
-
-  const lockFile = path.join(dir, `${session}.lock`);
-  const lock = new (require('node:sqlite').DatabaseSync)(lockFile);
-  try {
-    lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
-    await ensureSession();
-    const models = await listOpencodeModels(client, cwd);
-    const picked = pickModelId(models, modelId);
-    if (picked !== modelId) {
-      modelId = picked;
-      writeMeta(dir, session, {...readMeta(dir, session), harness: 'opencode', modelId});
-    }
-    modelRecord = models.find(m => m.id === modelId);
-
-    const state = () => emit({
-      kind: 'state',
-      model: format.model(modelRecord),
-      level: null,
-      harness: 'opencode',
-      lineage: null,
-    });
-
-    async function replay() {
-      state();
-      emit({kind: 'history', partial: false, tokens: threadTokens});
-      if (!opencodeSessionId) {
-        emit({kind: 'ready', busy, stopping});
-        return;
+  function subscribe(id) {
+    subscriptions.push(subscribeOpencodeSession(id, event => {
+      if (closing) return;
+      const {type, data} = event;
+      if (type === 'permission.asked') return ask(data);
+      if (type === 'form.created') {
+        return quietly(connect().then(client => client.session.form.cancel({sessionID: id, formID: data.form.id})));
       }
-      try {
-        const res = await client.session.messages({sessionID: opencodeSessionId, directory: cwd});
-        for (const item of res.data || []) {
-          const info = item.info;
-          for (const part of item.parts || []) {
-            if (part.type === 'text' && part.text) {
-              const role = info?.role === 'user' ? 'user' : 'answer';
-              emit({kind: role, body: role === 'answer' ? format.text(part.text) : part.text, history: true});
-            }
-            if (part.type === 'tool' && part.state?.status === 'completed') {
-              emit(format.tool(part.callID, part.tool, part.state.input || {}));
-              emit(format.result(part.callID, {content: [{type: 'text', text: part.state.output || ''}]}, false));
-            }
-          }
-        }
-      } catch {}
+      // An approval lists the parts of a command. Keep the call to show it as written.
+      if (type === 'session.tool.input.started') tools.set(data.id, {name: data.name});
+      if (type === 'session.tool.called') tools.set(data.id, {...tools.get(data.id), input: data.input});
+      receive(type, data);
+      if (type === 'session.tool.success' || type === 'session.tool.failed') tools.delete(data.id);
+    }));
+  }
+
+  function ask({id: requestID, sessionID, action, resources, source}) {
+    const request = {sessionID, requestID};
+    if (stopping || action !== 'shell' || granted) return quietly(reply(request, !stopping));
+    approvals.push({...request, id: session+':'+requestID, body: tools.get(source?.id)?.input?.command || resources.join('\n') || action});
+    if (approvals.length === 1) showApproval();
+  }
+
+  function receive(type, data) {
+    // OpenCode can start a turn itself, such as when a background command finishes.
+    if (type === 'session.execution.started' && !busy) {
+      busy = sent = true;
       emit({kind: 'ready', busy, stopping});
     }
-
-    async function command(req) {
-      switch (req.type) {
-        case 'get_state':
-          return state();
-        case 'get_available_models':
-          return emit({kind: 'models', models: await listOpencodeModels(client, cwd)});
-        case 'get_available_thinking_levels':
-          return emit({kind: 'levels', levels: []});
-        case 'set_model': {
-          const m = (await listOpencodeModels(client, cwd)).find(x => x.id === req.modelId);
-          if (!m) throw Error('Unknown model');
-          modelId = m.id;
-          modelRecord = m;
-          writeMeta(dir, session, {...readMeta(dir, session), modelId});
-          return emit({kind: 'changed'});
-        }
-        case 'set_thinking_level':
-          return;
-        case 'subagent':
-          throw Error('Subagents are not available with the OpenCode harness yet.');
-        case 'decision': {
-          if (!pending || pending.id !== req.request) throw Error('This approval is no longer pending.');
-          const question = pending;
-          pending = null;
-          const allow = req.value === 'Allow once' || req.value === 'Allow for task';
-          granted = req.value === 'Allow for task';
-          const reply = allow ? (granted ? 'always' : 'once') : 'reject';
-          await client.permission.reply({
-            directory: cwd,
-            requestID: question.requestID,
-            reply,
-            ...(reply === 'reject' ? {message: 'Command not approved. Do not retry it.'} : {}),
-          });
-          return;
-        }
-        case 'abort':
-          stopping = true;
-          granted = false;
-          if (pending) {
-            const question = pending;
-            pending = null;
-            void client.permission.reply({
-              directory: cwd,
-              requestID: question.requestID,
-              reply: 'reject',
-              message: 'Command not approved. Do not retry it.',
-            }).catch(() => {});
-          }
-          if (opencodeSessionId) await client.session.abort({sessionID: opencodeSessionId, directory: cwd}).catch(() => {});
-          settleTurn(true);
-          return;
-        case 'steer':
-          throw Error('Steer is not available with the OpenCode harness yet.');
-        case 'prompt': {
-          if (busy) throw Error('Wait for the current turn to finish.');
-          busy = true;
-          emit({kind: 'user', body: req.message ?? '', images: req.images});
-          void runTurn(req.message, req.images).then(
-            () => {
-              busy = false;
-              const aborted = stopping;
-              granted = false;
-              stopping = false;
-              emit({kind: 'idle', aborted, failed: false});
-            },
-            err => {
-              busy = false;
-              if (!stopping) failTurn(err);
-            },
-          );
-          return;
-        }
-      }
-    }
-
-    return {
-      close: async () => {
-        closing = true;
+    switch (type) {
+      case 'server.connected':
+        if (sent) quietly(recheck());
+        break;
+      case 'server.exited':
+        settle('OpenCode stopped. Send your message again to resume.');
+        break;
+      case 'session.text.delta':
+        emit({kind: 'delta', body: data.delta});
+        break;
+      case 'session.text.ended':
+        if (data.text) emit({kind: 'answer', body: data.text});
+        break;
+      case 'session.reasoning.started':
+      case 'session.reasoning.delta':
+        emit({kind: 'activity', body: 'Thinking…', thinking: true});
+        break;
+      case 'session.tool.input.started':
+        emit({kind: 'activity', body: 'Preparing a tool…', thinking: false});
+        break;
+      case 'session.tool.called':
+        emit(opencodeTool(format, data.id, tools.get(data.id).name || 'tool', data.input));
+        break;
+      case 'session.tool.success':
+      case 'session.tool.failed':
+        emit(format.result(data.id, {content: data.error ? [{type: 'text', text: data.error.message}] : data.content}, !!data.error));
+        break;
+      case 'session.step.ended':
+      case 'session.step.failed':
+        turnTokens += opencodeTokens(data.tokens);
+        break;
+      case 'session.compaction.started':
+        emit({kind: 'activity', body: 'Compacting context…', thinking: false});
+        break;
+      case 'session.retry.scheduled':
+        emit({kind: 'activity', body: 'Retrying: '+data.error.message, thinking: false});
+        break;
+      case 'session.execution.succeeded':
+        settle();
+        break;
+      case 'session.execution.interrupted':
         stopping = true;
-        unsubscribeEvents();
-        settleTurn(true);
-        try {
-          if (opencodeSessionId) await client.session.abort({sessionID: opencodeSessionId, directory: cwd}).catch(() => {});
-        } finally {
-          releaseOpencodeRuntime();
-          lock.close();
-        }
-      },
-      command,
-      startTask: async task => {
-        await runTurn(task);
-        busy = false;
-        return {wait: async () => ({status: 'done', answer: {model: [{role: 'assistant', content: partial}]}})};
-      },
-      report: async submission => {
-        const settled = await submission.wait();
-        const body = format.text(settled.answer?.model?.find(m => m.role === 'assistant')?.content);
-        return body.length > 16000 ? body.slice(0, 16000)+'\n… Report truncated' : body || 'Completed without a text reply.';
-      },
-      isBusy: () => busy,
-      replay,
-    };
+        settle();
+        break;
+      case 'session.execution.failed':
+        settle(data.error.message);
+        break;
+    }
+  }
+
+  const send = async ({message, images}, delivery) => (await connect()).session.prompt({
+    sessionID: opencodeSessionId, text: message ?? '', delivery,
+    files: images?.map(image => ({uri: `data:${image.mimeType};base64,${image.data}`})),
+  });
+
+  async function prompt(req) {
+    busy = true;
+    emit({kind: 'user', body: req.message ?? '', images: req.images});
+    emit({kind: 'activity', body: 'Waiting for OpenCode…', thinking: false});
+    try {
+      const client = await connect();
+      await ensureSession(client);
+      await offerSubagents(client);
+      if (stopping) return settle();
+      await send(req);
+      sent = busy;
+      if (stopping) await interrupt();
+    } catch (err) {
+      settle(err.message || String(err));
+    }
+  }
+
+  const interrupt = async () => (await connect()).session.interrupt({sessionID: opencodeSessionId});
+  async function abort() {
+    if (!busy) return;
+    stopping = true;
+    for (const item of approvals.splice(0)) quietly(reply(item, false));
+    // OpenCode normally ends the turn itself. Don't leave the thread stuck if it can't.
+    clearTimeout(stopTimer);
+    stopTimer = setTimeout(() => { if (stopping) settle(); }, 10_000);
+    if (opencodeSessionId) await interrupt();
+  }
+
+  async function savedMessages(client) {
+    const messages = [];
+    let cursor;
+    do {
+      const page = await client.message.list({sessionID: opencodeSessionId, limit: 100, ...(cursor ? {cursor} : {order: 'asc'})});
+      messages.push(...page.data);
+      cursor = page.data.length ? page.cursor.next : null;
+    } while (cursor);
+    return messages;
+  }
+
+  async function close() {
+    closing = true;
+    clearTimeout(stopTimer);
+    for (const unsubscribe of subscriptions) unsubscribe();
+    try {
+      if (!shared) return; // Never start a server just to clean up.
+      const {client} = shared;
+      if (busy) await client.session.interrupt({sessionID: opencodeSessionId}).catch(() => {});
+      if (endpoint) await client.experimental.mcp.remove({server: mcpName, location}).catch(() => {});
+    } finally {
+      endpoint?.close();
+      releaseOpencodeRuntime();
+      lock.close();
+    }
+  }
+
+  const lock = new (require('node:sqlite').DatabaseSync)(path.join(dir, `${session}.lock`));
+  try {
+    lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
   } catch (err) {
-    releaseOpencodeRuntime();
     lock.close();
     throw err;
   }
+  try {
+    await acquireOpencodeRuntime();
+  } catch (err) {
+    lock.close();
+    throw err;
+  }
+  const listModels = async () => listOpencodeModels(await opencodeRuntime(), cwd, modelId);
+  try {
+    const models = await listModels(), client = await connect();
+    const picked = pickModelId(models, modelId);
+    if (picked !== modelId) {
+      modelId = picked;
+      save({modelId});
+    }
+    modelRecord = models.find(m => m.id === modelId);
+    if (opencodeSessionId) subscribe(opencodeSessionId);
+    threadTokens = opencodeTokens((await ensureSession(client)).tokens);
+    busy = sent = opencodeSessionId in await client.session.active();
+  } catch (err) {
+    await close();
+    throw err;
+  }
+
+  const state = () => emit({kind: 'state', model: format.model(modelRecord), level: null, harness: 'opencode'});
+
+  async function replay() {
+    state();
+    const rows = opencodeHistory(await savedMessages(await connect()), format);
+    emit({kind: 'history', partial: false, tokens: threadTokens+turnTokens});
+    for (const row of rows) emit(row);
+    emit({kind: 'ready', busy, stopping});
+    showApproval();
+  }
+
+  async function context() {
+    const client = await connect();
+    return opencodeContext(await client.session.context({sessionID: opencodeSessionId}), modelRecord?.context);
+  }
+
+  async function command(req) {
+    switch (req.type) {
+      case 'get_state':
+        return state();
+      case 'get_available_models':
+        return emit({kind: 'models', models: await listModels()});
+      case 'get_available_thinking_levels':
+        return emit({kind: 'levels', levels: []});
+      case 'set_model': {
+        const m = (await listModels()).find(x => x.id === req.modelId);
+        if (!m) throw Error('Unknown model');
+        modelId = m.id; // Applies from the next message.
+        modelRecord = m;
+        save({modelId});
+        return emit({kind: 'changed'});
+      }
+      case 'set_thinking_level':
+        return;
+      case 'decision': {
+        const item = approvals[0];
+        if (!item || item.id !== req.request) throw Error('This approval is no longer pending.');
+        granted = req.value === 'Allow for task';
+        const answered = approvals.splice(0, granted ? approvals.length : 1);
+        for (const each of answered) await reply(each, granted || req.value === 'Allow once');
+        return showApproval();
+      }
+      case 'abort':
+        return abort();
+      case 'prompt':
+        if (busy) throw Error('Wait for the current turn to finish or steer.');
+        void prompt(req);
+        return;
+      case 'steer':
+        if (!busy || stopping) throw Error('OpenCode is not ready for directions. Send it as a message instead.');
+        await send(req, 'steer');
+        emit({kind: 'user', body: req.message ?? '', images: req.images});
+        return emit({kind: 'steered', id: req.id, queued: true});
+    }
+  }
+
+  return {command, replay, context, close, selection: () => ({model: modelRecord}), isBusy: () => busy};
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

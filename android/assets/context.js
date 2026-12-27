@@ -1,0 +1,64 @@
+'use strict';
+// Context usage sheet. Claude and Cursor report what fills the window. Pi and
+// OpenCode only measure the total, so the bridge sends estimated `sizes` instead.
+const CONTEXT_PARTS={
+  system:'System prompt',tools:'Tool definitions',summary:'Summarized conversation',
+  user:'Your messages',assistant:'Replies',results:'Tool calls and results'
+};
+let contextRequest='';
+function contextTokens(count) {
+  const [value,unit]=count>=999950?[count/1e6,'M']:count>=1000?[count/1000,'k']:[count,''];
+  return (unit?value.toFixed(1).replace(/\.0$/,''):String(value))+unit;
+}
+function contextRows({used,rows,sizes,rest}) {
+  if(rows) {
+    const list=rows.filter(r=>r.tokens>0),other=used-list.reduce((sum,r)=>sum+r.tokens,0);
+    return list.length && other>0?[...list,{name:'Other',tokens:other}]:list;
+  }
+  const list=Object.keys(CONTEXT_PARTS).filter(id=>sizes[id]>0).map(id=>({name:CONTEXT_PARTS[id],tokens:sizes[id]}));
+  const sum=list.reduce((total,r)=>total+r.tokens,0);
+  if(!used) return list;
+  if(rest && used>sum) return [{name:rest,tokens:used-sum},...list];
+  // Fit the estimates to the measured total.
+  return list.map(r=>({...r,tokens:Math.round(r.tokens*used/sum)}));
+}
+function requestContext() {contextRequest=rpc('context');}
+function showContext() {
+  modal('context','Context usage');
+  panel.append(el('p','',ownHarness()==='claude'?'Reading context… Claude may need a moment to start.':'Reading context…'));
+  requestContext();
+}
+function contextResult(e) {
+  if(sheet!=='context' || e.id!==contextRequest) return;
+  if(e.error) {
+    panel.replaceChildren(el('p','error',e.error),button('Try again',showContext,'secondary'));return;
+  }
+  const rows=contextRows(e),max=e.max || 0,reserve=max && e.reserve || 0;
+  const used=e.used || rows.reduce((sum,r)=>sum+r.tokens,0);
+  if(!used) {
+    panel.replaceChildren(el('p','','Nothing to show yet. Send a message, then check again.'));return;
+  }
+  const about=e.sizes?'~':'',free=Math.max(0,max-used-reserve);
+  const percent=max?Math.round(used/max*100):0;
+  const total=el('div','context-total');
+  total.append(el('b','',max?(percent || '<1')+'% full':about+contextTokens(used)+' tokens'));
+  if(max) total.append(el('span','',`${about}${contextTokens(used)} / ${contextTokens(max)} tokens`));
+  const bar=el('div','context-bar'),list=el('ul','context-rows');
+  bar.setAttribute('aria-hidden','true'); // The list below has the same values.
+  function part(name,tokens,slot) {
+    if(!tokens) return;
+    const fill=el('span'),item=el('li'),swatch=el('i');
+    fill.dataset.slot=swatch.dataset.slot=slot;fill.style.flexGrow=String(tokens);
+    item.append(swatch,el('span','',name),el('span','context-count',(slot==='free' || slot==='reserve'?'':about)+contextTokens(tokens)));
+    bar.append(fill);list.append(item);
+  }
+  // Slots follow list order: that keeps neighboring colors distinguishable.
+  (rows.length?rows:[{name:'Used',tokens:used}]).forEach((r,i)=>part(r.name || 'Other',r.tokens,i<8?String(i+1):'other'));
+  part('Free space',free,'free');part('Reserved for compaction',reserve,'reserve');
+  const notes=[];
+  if(e.sizes) notes.push(e.used?`${HARNESSES[ownHarness()]} reports the total only. The breakdown is estimated.`:'Estimated until the next reply.');
+  else if(!rows.length) notes.push(`${HARNESSES[ownHarness()]} did not report a breakdown.`);
+  if(!max) notes.push('The size of this model’s context window is unknown.');
+  panel.replaceChildren(total,bar,list,...notes.map(note=>el('p','context-note',note)));
+}
+$('usage').onclick=$('context').onclick=showContext;

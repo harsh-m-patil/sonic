@@ -43,7 +43,7 @@ const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Cla
 // Claude runs the user's own CLI, which only exists in Termux.
 const harnessIds=()=>Object.keys(HARNESSES).filter(id=>id!=='claude' || termuxRuntime());
 const harnessNotes={
-  pi:'Uses your Pi model provider. Supports subagents.',
+  pi:'Uses your Pi model provider.',
   cursor:'Uses your Cursor account and its models.',
   opencode:'Uses the model providers set up in OpenCode.',
   claude:'Uses the Claude CLI you signed in to in Termux.'
@@ -104,7 +104,7 @@ function toast(text) {
 }
 let trigger, drag, spring;
 function backSheet() {
-  if(sheet==='artifact' && reviewBack) reviewBack(); else close();
+  if(sheet==='artifact' && reviewBack) reviewBack(); else if(sheet==='models' && pickFor) newSubagent(); else close();
 }
 function modal(id,title) {
   if(sheet==='provider' && id!=='provider') endLogin();
@@ -442,7 +442,7 @@ function setRun(session,status,result=null) {
     if(label.dataset.session===session) {
       label.textContent=thread?threadStatus(thread):status || '';
       label.classList.toggle('minus',thread?.result==='Failed');
-      if(thread) label.closest('.row').querySelector('svg').replaceWith(threadIcon(thread));
+      if(thread) label.closest('.row').firstElementChild.replaceWith(threadIcon(thread));
     }
   }
   updateMenu();
@@ -471,7 +471,7 @@ function historyRows(container,threads=activeThreads,options={}) {
     if(t.more) return button(`Show all ${t.more} active`,()=>showAgents(inboxFilters.allAgents),'show-all');
     if(!t.session) return folderRow(t.cwd);
     const active=current?.session===t.session,marked=active && !options.inbox;
-    const note=t.parent?'Subagent of '+parentTitle(t):options.tree?'Root thread':pathLabel(t.cwd);
+    const note=t.parent?(options.tree?agentLabel(t):`${HARNESSES[agentHarness(t)]} subagent of ${parentTitle(t)}`):options.tree?'Root thread':pathLabel(t.cwd);
     const details=el('small','thread-details');
     const status=el('b',t.result==='Failed'?'thread-state minus':'thread-state',threadStatus(t));
     status.dataset.session=t.session;
@@ -611,7 +611,7 @@ $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
 const FAVORITES_KEY='favoriteModels';
 // Models per harness: {loading}, {models} or {error}. `live` marks a request
 // answered by the open thread rather than by the picker's own listing.
-let catalog={}, pickerTab='', pickerProvider='';
+let catalog={}, pickerTab='', pickerProvider='', pickFor=null; // pickFor: choosing for a subagent.
 const picked=new Map(); // Session -> model to set once its harness opens.
 function favoriteHarness(f) {
   // Favorites saved before harnesses were recorded: infer from the id format.
@@ -652,14 +652,15 @@ function loadHarness(id) {
   if(id==='pi' && standalone() && !provider || id==='cursor' && cursorAuthSnapshot?.inFlow) return;
   catalog[id]={loading:true};rpc('harness_models',{harness:id});
 }
-function showPicker() {
-  pickerTab=ownHarness();pickerProvider='';levels=null;
+function showPicker(choose=null,tab=ownHarness()) {
+  pickFor=choose;pickerTab=tab;pickerProvider='';levels=null;
   modal('models','Harness and model');
   if(phase==='ready') {
     // The open thread already has its engine running. Ask it directly.
-    catalog[pickerTab]={loading:true,live:true};
+    catalog[ownHarness()]={loading:true,live:true};
     rpc('get_available_models');rpc('get_available_thinking_levels');
-  } else if(pickerTab) loadHarness(pickerTab);
+  }
+  if(pickerTab) loadHarness(pickerTab);
   renderPicker();
 }
 function showTab(id) {
@@ -682,6 +683,7 @@ function liveModels(result) {
   if(sheet==='models' && pickerTab===id) renderPicker();
 }
 function pickModel(m) {
+  if(pickFor) return pickFor(m);
   const own=ownHarness(),model={provider:m.provider,id:m.id};
   close();
   if(own===m.harness && phase==='ready') return rpc('set_model',{provider:m.provider,modelId:m.id});
@@ -692,7 +694,7 @@ function pickModel(m) {
   current.harness=m.harness;open(current,false,model);
 }
 function modelRow(m) {
-  const active=ownHarness()===m.harness && selectedModel?.id===m.id && selectedModel.provider===m.provider;
+  const active=!pickFor && ownHarness()===m.harness && selectedModel?.id===m.id && selectedModel.provider===m.provider;
   const item=button('',()=>pickModel(m),'model-row row'+(active?' selected':''));
   const body=el('div','model-row-body');
   body.append(el('span','model-title',m.name || m.id));
@@ -758,8 +760,8 @@ function renderPicker() {
   if(sheet!=='models') return;
   const own=ownHarness(),tab=pickerTab,favorites=tab==='favorites';
   panel.replaceChildren();
-  if(threadTokens) panel.append(el('p','path',`${threadTokens.toLocaleString()} tokens in this thread`));
-  if(tab===own && phase==='ready' && levels?.length>1) {
+  if(threadTokens && !pickFor) panel.append(el('p','path',`${threadTokens.toLocaleString()} tokens in this thread`));
+  if(!pickFor && tab===own && phase==='ready' && levels?.length>1) {
     panel.append(el('div','caption','Reasoning'));
     const wrap=el('div','line levels');
     for(const l of levels) {
@@ -778,7 +780,7 @@ function renderPicker() {
   if(!tab) {main.append(harnessList());return;}
   const setup=favorites?null:harnessSetup(tab);
   const models=favorites?readFavoriteModels().filter(m=>harnessIds().includes(m.harness)):(catalog[tab]?.models || []).map(m=>({...m,harness:tab}));
-  if(threadStarted() && models.some(m=>m.harness!==own)) main.append(el('p','picker-note',
+  if(!pickFor && threadStarted() && models.some(m=>m.harness!==own)) main.append(el('p','picker-note',
     `This thread stays on ${HARNESSES[own]}. ${favorites?'A model from another harness':'A model here'} starts a new thread in this folder.`));
   if(setup) {main.append(setup);return;}
   const providers=favorites?[]:[...new Set(models.map(m=>m.provider))].sort((a,b)=>providerLabel(a).localeCompare(providerLabel(b)));
@@ -816,7 +818,7 @@ function setTokens(count) {
   const short=count>=1e6?(count/1e6).toFixed(1)+'M':count>=1000?(count/1000).toFixed(1)+'k':String(count);
   usage.textContent=short;
   usage.append(el('span','',' tokens'));
-  usage.setAttribute('aria-label',`${count.toLocaleString()} tokens in this thread`);
+  usage.setAttribute('aria-label',`${count.toLocaleString()} tokens in this thread. Show context usage`);
 }
 function thoughtDuration() {
   const seconds=Math.floor((Date.now()-thoughtStart)/1000);
@@ -874,8 +876,8 @@ function sync() {
     $('model').replaceChildren(harness?harnessMark(harness):icon('layers'),el('span','',modelName),icon('down'));
     $('model').setAttribute('aria-label',choosing?'Choose a harness and model':
       `${HARNESSES[harness] || 'Harness'}, model and reasoning: ${modelName}${level?', '+level:''}`);
-    $('chooseModel').disabled=$('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('artifacts').disabled=!ready;
-    $('newSubagent').disabled=!ready || stopping || needsProvider() || harness!=='pi';
+    $('chooseModel').disabled=$('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('artifacts').disabled=$('context').disabled=$('usage').disabled=!ready;
+    $('newSubagent').disabled=!ready || stopping || needsProvider();
     $('newSubagent').hidden=current?.depth>=2;
     $('chatProvider').hidden=!needsProvider();
     $('welcome').hidden=!(ready || choosing) || !!log.childElementCount || busy;
@@ -1016,6 +1018,7 @@ function problem(e) {
   if(['open','get_messages','get_state'].includes(e.command)){failed(e.error);return;}
   if(['changes','artifacts','artifact'].includes(e.command)) return reviewResult(e);
   if(e.command==='diff') return diffResult(e);
+  if(e.command==='context') return contextResult(e);
   if(e.command?.startsWith('cursor_')) {
     refreshCursorViews();
     if(e.error) toast(e.error);
@@ -1060,7 +1063,7 @@ window.receive=e=>{
     const t=e.thread;
     rememberAgents([t]);
     if(e.busy && !runs.has(t.session)) setRun(t.session,'Running');
-    if(e.busy) toast('Subagent: '+t.title);
+    if(e.busy) toast(`${HARNESSES[agentHarness(t)]} subagent: ${t.title}`);
     return;
   }
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
@@ -1123,11 +1126,13 @@ window.receive=e=>{
     case 'folders':showFolders(e);break;
     case 'changes':case 'artifacts':case 'artifact':reviewResult(e);break;
     case 'diff':diffResult(e);break;
+    case 'context':contextResult(e);break;
     case 'closed':setRun(current.session,null,'Failed');failed(e.error);break;
     case 'error':problem(e);break;
     case 'state':
       if(e.lineage) rememberAgents([e.lineage.self,...e.lineage.children].filter(Boolean));
       if(e.harness) current.harness=e.harness;
+      if(current.parent && e.model) current.model={id:e.model.id,name:e.model.name};
       selectedModel=e.model;level=e.level;sync();break;
     case 'changed':rpc('get_state');break;
     case 'models':liveModels({models:e.models});break;
@@ -1177,6 +1182,7 @@ window.receive=e=>{
       setRun(current.session,null,e.aborted?null:e.failed || outcome==='Failed'?'Failed':$('chat').hidden?'Finished':null);
       preview=approval=null;tools.reset();clearPending();
       if(sheet==='approval') close();
+      if(sheet==='context') requestContext();
       if(e.aborted) {outcome='Stopped';add(el('p','notice','Stopped.'));}
       sync();scroll();break;
   }

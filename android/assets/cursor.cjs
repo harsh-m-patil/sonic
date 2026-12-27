@@ -133,6 +133,37 @@ function rowsFromSdkMessage(msg, format, history = false) {
   return [];
 }
 
+// Protobuf field number -> values, numbers or bytes.
+function protoFields(bytes = []) {
+  const out = {};
+  let i = 0;
+  const varint = () => {
+    let n = 0, scale = 1, b;
+    do { b = bytes[i++]; n += (b & 127)*scale; scale *= 128; } while (b & 128);
+    return n;
+  };
+  while (i < bytes.length) {
+    const tag = varint(), type = tag & 7;
+    if (type && type !== 2) break;
+    let value = varint();
+    if (type) value = bytes.subarray(i, i += value);
+    (out[tag >>> 3] ??= []).push(value);
+  }
+  return out;
+}
+
+// The checkpoint's token_details (5): used (1), max (2), breakdown (3) > categories (3) > id, label, tokens.
+// The SDK has no public type for it. Without it, use the last model call.
+function cursorContext(bytes, lastCall) {
+  const {1: used, 2: max, 3: breakdown} = protoFields(protoFields(bytes)[5]?.[0]);
+  if (!used) return {used: lastCall, rows: []};
+  const rows = (protoFields(breakdown?.[0])[3] || []).map(row => {
+    const {1: id, 2: name, 3: tokens} = protoFields(row);
+    return {id: String(Buffer.from(id?.[0] || '')), name: String(Buffer.from(name?.[0] || '')), tokens: tokens?.[0] || 0};
+  });
+  return {used: used[0], max: max?.[0], rows};
+}
+
 async function listCursorModels(Cursor, apiKey) {
   const list = await Cursor.models.list({apiKey});
   return list.map(m => ({
@@ -143,8 +174,7 @@ async function listCursorModels(Cursor, apiKey) {
   }));
 }
 
-async function openCursor(dir, thread, emit, launch, seed, deps) {
-  if (seed) throw Error('Subagents are not available with the Cursor harness yet.');
+async function openCursor(dir, thread, emit, deps) {
   const {cwd, session} = thread;
   const {format, cursorAuth, home} = deps;
   const apiKey = await cursorAuth.requireApiKey();
@@ -167,6 +197,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
   let pending = null;
   let shown = null;
   let threadTokens = 0;
+  let lastCall = 0;
   let closing = false;
   /** @type {{ message: string, images?: object[] } | null} */
   let interruptedPrompt = readMeta(dir, session).interruptedPrompt ?? null;
@@ -175,7 +206,9 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
 
   const instructions =
     'You are Sonic, a coding assistant in Termux on Android. Work in '+cwd+
-    '. Inspect files before editing. Ask before destructive changes. Never retry a denied command.';
+    '. Inspect files before editing. Ask before destructive changes. Never retry a denied command.'+thread.note;
+  const customTools = Object.fromEntries(thread.tools.map(({name, description, inputSchema, call}) =>
+    [name, {description, inputSchema, execute: (args, {signal}) => call(args, signal)}]));
 
   const toolApproval = () => async request => {
     if (request.kind !== 'shell' || granted) return {kind: 'approved'};
@@ -206,7 +239,7 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
     if (!modelId || modelId === 'auto') {
       throw Error('Cursor model not selected. Open Model settings or reopen the thread.');
     }
-    const local = {cwd, store, settingSources: ['project'], onToolApproval: toolApproval()};
+    const local = {cwd, store, settingSources: ['project'], onToolApproval: toolApproval(), customTools};
     return {apiKey, local, instructions, model: {id: modelId}};
   }
 
@@ -256,6 +289,9 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
         break;
       case 'thinking-delta':
         emit({kind: 'activity', body: 'Thinking…', thinking: true});
+        break;
+      case 'model-call-completed': // inputTokens is the whole prompt, cache included.
+        lastCall = update.usage.inputTokens+update.usage.outputTokens;
         break;
       case 'turn-ended': {
         const u = update.usage;
@@ -413,7 +449,6 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
       model: format.model(modelRecord),
       level: null,
       harness: 'cursor',
-      lineage: null,
     });
 
     async function replay() {
@@ -438,6 +473,12 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
       emit({kind: 'ready', busy, stopping});
     }
 
+    async function context() {
+      const {agentId} = agent;
+      const blobId = (await store.agents.get({agentId}))?.latestCheckpoint?.rootBlobId;
+      return cursorContext(blobId && await store.checkpoints.get({agentId, blobId}) || undefined, lastCall);
+    }
+
     async function command(req) {
       switch (req.type) {
         case 'get_state':
@@ -456,8 +497,6 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
         }
         case 'set_thinking_level':
           return;
-        case 'subagent':
-          throw Error('Subagents are not available with the Cursor harness yet.');
         case 'decision': {
           if (!pending || pending.id !== req.request) throw Error('This approval is no longer pending.');
           const question = pending;
@@ -498,16 +537,8 @@ async function openCursor(dir, thread, emit, launch, seed, deps) {
           lock.close();
         }
       },
-      command,
-      startTask: async task => {
-        await sendTurn(task);
-        return {wait: async () => ({status: 'done', answer: {model: [{role: 'assistant', content: partial}]}})};
-      },
-      report: async submission => {
-        const settled = await submission.wait();
-        const body = format.text(settled.answer?.model?.find(m => m.role === 'assistant')?.content);
-        return body.length > 16000 ? body.slice(0, 16000)+'\n… Report truncated' : body || 'Completed without a text reply.';
-      },
+      command, context,
+      selection: () => ({model: modelRecord}),
       isBusy: () => busy,
       replay,
     };

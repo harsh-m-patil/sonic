@@ -146,7 +146,9 @@ function scripts(from,to,relative='') {
   for(const entry of fs.readdirSync(from,{withFileTypes:true})) {
     const file=entry.name,src=path.join(from,file),dest=path.join(to,file),id=relative+file;
     // Optional OS packages (installed with --os=linux on Termux); not part of the JS runtime zip.
-    if(/^@cursor\/sdk-(?:linux|darwin|win32)-/.test(id) || /^opencode-(?:linux|darwin|win32)-/.test(id)) continue;
+    if(/^@cursor\/sdk-(?:linux|darwin|win32)-/.test(id) || /^@opencode\/cli-/.test(id)) continue;
+    // Only OpenCode's typed schemas need these 70 MB. The client Sonic loads doesn't.
+    if(/^(?:effect|@opencode\/(?:schema|protocol))$/.test(id)) continue;
     if(file==='.bin' || file==='.package-lock.json' || /\.(?:map|[cm]?tsx?)$/.test(file)) continue;
     if(id==='@earendil-works/pi-tui/native' || /^@earendil-works\/[^/]+\/(?:docs|examples|dist\/bundle)$/.test(id)) continue;
     if(entry.isDirectory()) scripts(src,dest,id+'/');
@@ -156,11 +158,11 @@ function scripts(from,to,relative='') {
   }
 }
 scripts(modules,data+'/node_modules');
-// npm's opencode-linux-* targets GNU/Linux, not Android Bionic. Bundle Termux pkg opencode
+// npm's @opencode/cli-linux-* targets GNU/Linux, not Android Bionic. Bundle Termux pkg opencode
 // (bun + $PREFIX/lib/opencode + stub) or a single native ELF (e.g. opencode-android).
 let opencodeMode=tryBundleOpencode();
 if(!opencodeMode) {
-  for(const name of ['opencode-linux-arm64','opencode-linux-arm64-musl']) {
+  for(const name of ['@opencode/cli-linux-arm64','@opencode/cli-linux-arm64-musl']) {
     const oc=path.join(modules,name,'bin','opencode');
     if(!fs.existsSync(oc)) continue;
     if(gnuLinuxInterpreter(oc)) {

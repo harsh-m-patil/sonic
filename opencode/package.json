@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@opencode-ai/sdk": "1.19.6",
+    "@opencode/client": "2.6.7"
+  }
+}

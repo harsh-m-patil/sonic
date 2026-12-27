@@ -18,6 +18,7 @@
 <script src="login.js" defer></script>
 <script src="harness.js" defer></script>
 <script src="app.js" defer></script>
+<script src="context.js" defer></script>
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -63,6 +64,7 @@
 <symbol id="panel" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/></symbol>
 <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
 <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></symbol>
+<symbol id="gauge" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h5"/></symbol>
 <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
 <symbol id="stop" viewBox="0 0 24 24"><rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2"/></symbol>
 <symbol id="edit" viewBox="0 0 24 24"><path d="M19 13v7H4V5h8m-3 9 1-4 8-8 4 4-8 8-5 1z"/></symbol>
@@ -145,7 +147,7 @@
 <section id="chat" hidden>
  <header>
   <button id="menu" aria-label="Workspaces and threads"><svg><use href="#right"/></svg></button>
-  <div id="workspace"><b id="projectTitle"></b><div class="metadata"><i></i><span id="status">Starting…</span><span id="usage" hidden></span></div></div>
+  <div id="workspace"><b id="projectTitle"></b><div class="metadata"><i></i><span id="status">Starting…</span><button id="usage" hidden aria-haspopup="dialog"></button></div></div>
   <button id="more" aria-label="Thread options" aria-haspopup="dialog"><svg><use href="#moreIcon"/></svg></button>
  </header>
  <button id="lineage" hidden aria-haspopup="dialog"><svg><use href="#branch"/></svg><span></span><svg><use href="#right"/></svg></button>
@@ -192,6 +194,7 @@
   <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Preview artifacts</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
   <button class="row" id="threadState"><svg><use href="#pin"/></svg>Pin, snooze, settle or archive</button>
+  <button class="row" id="context"><svg><use href="#gauge"/></svg>Context usage</button>
   <button class="row" id="chooseModel"><svg><use href="#down"/></svg>Harness and model</button>
  </div>
  <div id="content" class="scroll"></div>

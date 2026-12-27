@@ -35,23 +35,19 @@ function resolveHarness(dir, session, requested) {
 }
 
 // New threads always name the harness the user picked. Pi is only the fallback
-// for subagents and for threads stored before harnesses were recorded.
+// for threads stored before harnesses were recorded.
 async function openHarness(dir, thread, emit, launch, seed, requestedHarness, deps) {
   const harness = resolveHarness(dir, thread.session, requestedHarness);
   thread.harness = harness;
-  if (harness === 'cursor') {
-    await ensureCursorSdkInstalled();
-    return deps.openCursor(dir, thread, emit, launch, seed, deps);
-  }
-  if (harness === 'opencode') {
-    await ensureOpencodeInstalled();
-    return deps.openOpencode(dir, thread, emit, launch, seed, deps);
-  }
-  if (harness === 'claude') {
-    await ensureClaudeInstalled();
-    return deps.openClaude(dir, thread, emit, launch, seed, deps);
-  }
-  return deps.openDurable(dir, thread, emit, launch, seed, deps.login);
+  if (harness === 'pi') return deps.openDurable(dir, thread, emit, launch, seed, deps);
+  const [install, open] = {
+    cursor: [ensureCursorSdkInstalled, deps.openCursor],
+    opencode: [ensureOpencodeInstalled, deps.openOpencode],
+    claude: [ensureClaudeInstalled, deps.openClaude],
+  }[harness];
+  await install();
+  const host = subagentHost(dir, thread, emit, launch, seed, deps);
+  return host.attach(await open(dir, thread, host.receive, deps));
 }
 
 // The picker lists a harness's models before any thread is opened with it.

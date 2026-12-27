@@ -5,8 +5,9 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','harness.cjs','cursor.cjs','opencode.cjs','claude.cjs','durable.cjs','providers.cjs','bridge.cjs']
-  .map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n');
+const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','harness.cjs','subagent.cjs','cursor.cjs','opencode.cjs','claude.cjs','durable.cjs','providers.cjs','bridge.cjs']
+  .map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n')
+  .replace(/^[ \t]*\/\/[^\n]*\n/gm,'').replace(/^[ \t]+/gm,''); // As Pocket.java does.
 
 async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}) {
   const home = existingHome || fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));
@@ -72,7 +73,7 @@ async function mockProvider(t,home,reply) {
     let body='';for await(const chunk of req) body+=chunk;
     requests.push(JSON.parse(body));
     const {command,content,tasks}=await reply(requests.at(-1),requests.length);
-    const call=tasks?{name:'subagent',arguments:JSON.stringify({tasks})}:command?{name:'bash',arguments:JSON.stringify({command})}:null;
+    const call=tasks?{name:'subagent',arguments:JSON.stringify({tasks:tasks.map(task=>typeof task==='string'?{task}:task)})}:command?{name:'bash',arguments:JSON.stringify({command})}:null;
     const delta=call?{role:'assistant',tool_calls:[{index:0,type:'function',id:'cmd1',function:call}]}:{role:'assistant',content};
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     for(const choice of [{index:0,delta,finish_reason:null},{index:0,delta:{},finish_reason:call?'tool_calls':'stop'}]) {
@@ -117,6 +118,9 @@ test('local provider: image prompts and steering, approval, reattachment and his
   assert(JSON.stringify(requests.at(-1).messages.at(-1)).includes(url));
   send({...open,epoch:2});assert.equal((await until('history')).tokens,requests.length*125);
   assert.deepEqual((await until('user')).images,images);await until('ready');
+  send({type:'context',epoch:2,id:'usage'});
+  const usage=await until('context');assert.equal(usage.id,'usage');assert.equal(usage.used,125);assert(usage.max>0);
+  for(const part of ['system','tools','user','assistant','results']) assert(usage.sizes[part]>0,part);
   fs.unlinkSync(path.join(home,'result.txt'));
   send({type:'prompt',epoch:2,message:'Try again'});
   const denied=await until('approval');
@@ -585,4 +589,174 @@ test('harness models list without opening a thread and share one request', {time
   send({type:'harness_models',id:'3',harness:'other'});
   const error=await next('error');assert.equal(error.harness,'other');assert.match(error.error,/Unknown harness/);
   assert(!fs.existsSync(path.join(home,'log')));
+});
+
+// Stand-ins for the Claude and OpenCode SDKs. A prompt with "delegate:<json>" calls the
+// `subagent` tool with that JSON over the same transport the real client uses.
+const fakeClaude=`
+export async function getSessionMessages() {return [];}
+export function query({prompt,options}) {
+  const out=[];let wake=()=>{},closed=false;
+  const push=m=>{out.push(m);wake();};
+  async function call(args) {
+    const {instance}=options.mcpServers.sonic,waiting=new Map(),transport={start:async()=>{},send:async m=>waiting.get(m.id)?.(m.result)};
+    await instance.connect(transport);
+    const ask=(id,method,params)=>new Promise(r=>{waiting.set(id,r);transport.onmessage({jsonrpc:'2.0',id,method,params});});
+    const {tools}=await ask(1,'tools/list');
+    if(tools[0].name!=='subagent' || !options.allowedTools.includes('mcp__sonic__subagent')) throw Error('tool missing');
+    return (await ask(2,'tools/call',{name:'subagent',arguments:args})).content[0].text;
+  }
+  (async()=>{for await(const m of prompt) {
+    const text=m.message.content.at(-1).text,json=text.match(/delegate:(.*)/)?.[1];
+    if(text.includes('hang')) continue;
+    const body=json?await call(JSON.parse(json)):'Claude '+(options.model || 'default')+' did: '+text+(options.mcpServers?'':' (no tools)');
+    push({type:'assistant',message:{content:[{type:'text',text:body}]}});
+    push({type:'result',subtype:'success',is_error:false});
+  }})();
+  return {close(){closed=true;wake();},interrupt:async()=>{push({type:'result',subtype:'success',is_error:false});},
+    initializationResult:async()=>({models:[{value:'default',displayName:'Default'},{value:'haiku',displayName:'Haiku'}]}),
+    async *[Symbol.asyncIterator]() {while(!closed) {while(out.length) yield out.shift();if(!closed) await new Promise(r=>{wake=r;});}}};
+}`;
+const fakeOpencode=`
+const sessions={},servers={},streams=new Set();
+const publish=event=>{for(const push of streams) push(event);};
+export const isUnauthorizedError=()=>false;
+export const OpenCode={make:({headers})=>{
+  if(headers.Authorization!=='Basic '+Buffer.from('opencode:secret').toString('base64')) throw Error('password');
+  const model=(id,name)=>({providerID:'mock',id,name,enabled:true,capabilities:{input:['text']},limit:{context:1}});
+  async function run(s,text) {
+    const emit=(type,data={})=>publish({type:'session.'+type,data:{sessionID:s.id,...data}});
+    await new Promise(r=>setTimeout(r));emit('execution.started');
+    if(text.includes('fail')) return emit('execution.failed',{error:{message:'Quota exceeded'}});
+    const json=text.match(/delegate:(.*)/)?.[1];
+    let body='OpenCode '+s.model.id+' did: '+text+(/You are a subagent/.test(s.system)?' as a subagent':'');
+    if(json) {
+      const rule=t=>s.permissions.findLast(r=>new RegExp('^'+r.action.replaceAll('*','.*')+'$').test(t))?.effect;
+      const name=Object.keys(servers).find(n=>rule(n+'_subagent')==='allow'),config=servers[name];
+      const post=(headers,message)=>fetch(config.url,{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:7,...message})});
+      if((await post({},{method:'tools/list'})).status!==401) throw Error('endpoint is open');
+      if((await post(config.headers,{id:undefined,method:'notifications/initialized'})).status!==202) throw Error('notification');
+      if(rule('sonic_00000000_subagent')!=='deny' || rule('shell')!=='ask' || rule('subagent')!=='deny') throw Error('permissions');
+      const reply=await (await post(config.headers,{method:'tools/call',params:{name:'subagent',arguments:JSON.parse(json)}})).text();
+      body=JSON.parse(reply.match(/^data: (.*)$/m)[1]).result.content[0].text;
+    }
+    emit('text.ended',{text:body});emit('execution.succeeded');
+  }
+  return {
+    server:{info:async()=>({version:'2.6.7'})},
+    event:{async *subscribe(_,{signal}) {
+      const out=[{type:'server.connected',data:{}}];let wake=()=>{};
+      const push=e=>{out.push(e);wake();};streams.add(push);signal.addEventListener('abort',()=>wake());
+      while(!signal.aborted) {while(out.length) yield out.shift();await new Promise(r=>{wake=r;});}
+    }},
+    model:{list:async()=>({data:[model('m','M'),model('n','N')]})},
+    message:{list:async()=>({data:[],cursor:{}})},
+    experimental:{mcp:{add:async({server,config})=>{servers[server]=config;},remove:async({server})=>{delete servers[server];}},
+      session:{instructions:{entry:{put:async({sessionID,value})=>{sessions[sessionID].system=value;}}}}},
+    session:{active:async()=>({}),interrupt:async()=>{},
+      create:async o=>{const s={...o,id:'ses_'+Object.keys(sessions).length};sessions[s.id]=s;return s;},
+      get:async({sessionID})=>{if(!sessions[sessionID]) throw Object.assign(Error('gone'),{_tag:'SessionNotFoundError'});return sessions[sessionID];},
+      update:async()=>{},switchModel:async o=>{sessions[o.sessionID].model=o.model;},
+      prompt:async({sessionID,text})=>{void run(sessions[sessionID],text).catch(err=>publish({type:'session.execution.failed',data:{sessionID,error:{message:err.message}}}));}}
+  };
+}};`;
+function installHarnesses(home) {
+  const write=(name,body)=>{const file=path.join(home,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,body,{mode:0o755});};
+  const version=fs.readFileSync(path.join(__dirname,'../android/assets/claude-sdk.cjs'),'utf8').match(/VERSION = '([^']+)/)[1];
+  const claude='sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/',opencode='sonic/opencode/node_modules/@opencode/client/';
+  write(claude+'package.json',JSON.stringify({version,type:'module'}));write(claude+'sdk.mjs',fakeClaude);
+  const pinned=fs.readFileSync(path.join(__dirname,'../android/assets/opencode-sdk.cjs'),'utf8').match(/VERSION = '([^']+)/)[1];
+  write(opencode+'package.json',JSON.stringify({version:pinned,type:'module'}));write(opencode+'dist/promise/index.js',fakeOpencode);
+  write('fake/claude','ELF');
+  return {PATH:path.join(home,'fake')+path.delimiter+process.env.PATH,OPENCODE_SERVER_URL:'http://127.0.0.1:9',OPENCODE_PASSWORD:'secret'};
+}
+async function mixed(t) {
+  const home=fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const env=installHarnesses(home),start=()=>connect(t,true,home,{env});
+  return {home,start,...await start()};
+}
+// Runs one parent to completion. Returns its children by harness and its answer.
+async function runParent({next},session) {
+  const children={};let answer;
+  for(;;) {
+    const e=JSON.parse((await next()).value);
+    if(e.kind==='subagent') children[e.thread.harness]=e.thread;
+    if(e.kind==='error') assert.fail(JSON.stringify(e));
+    if(e.session!==session) continue;
+    if(e.kind==='answer' && e.body) answer=e.body;
+    if(e.kind==='idle') return {children,answer,failed:e.failed};
+  }
+}
+
+for(const harness of ['pi','claude','opencode']) {
+  test(`a ${harness} thread runs subagents on every other harness and gets their reports`,{timeout:30000},async t=>{
+    const bridge=await mixed(t),{home,until,send}=bridge;await until('connected');
+    const tasks=[{task:'Pi part',harness:'pi'},{task:'Claude part',harness:'claude',model:'haiku'},{task:'OpenCode part',harness:'opencode',model:'mock:n'}];
+    const requests=await mockProvider(t,home,({messages})=>{
+      const text=JSON.stringify(messages);
+      if(messages.some(m=>m.role==='tool')) return {content:'Summary: '+text};
+      return text.includes('delegate:')?{tasks}:{content:'Pi report'};
+    });
+    const session=randomUUID();send({type:'open',cwd:home,session,harness});await until('ready');
+    send({type:'prompt',session,message:'delegate:'+JSON.stringify({tasks})});
+    const {children,answer}=await runParent(bridge,session);
+    assert.match(answer,/Subagent 1 \(pi\): Pi report/);
+    assert.match(answer,/Subagent 2 \(claude\): Claude haiku did: Claude part/);
+    assert.match(answer,/Subagent 3 \(opencode\): OpenCode n did: OpenCode part as a subagent/);
+    assert(requests.length>0);
+    for(const id of ['pi','claude','opencode']) {assert.equal(children[id].parent,session);assert.equal(children[id].depth,1);}
+    assert.equal(children.claude.model.name,'Haiku');
+    // Both sides of the link survive reopening, whichever harness stores them.
+    send({type:'open',cwd:home,session,harness,epoch:2});
+    assert.deepEqual((await until('state')).lineage.children.map(c=>c.harness),['pi','claude','opencode']);await until('ready');
+    send({type:'open',cwd:home,session:children.claude.session,epoch:3});
+    const state=await until('state');assert.equal(state.harness,'claude');assert.equal(state.model.id,'haiku');assert.equal(state.lineage.self.parent,session);
+  });
+}
+
+test('subagent failures, unknown models and the depth limit reach the parent',{timeout:30000},async t=>{
+  const bridge=await mixed(t),{home,next,until,send}=bridge;await until('connected');
+  let epoch=0;
+  const ask=async tasks=>{
+    const session=randomUUID();send({type:'open',cwd:home,session,harness:'claude',epoch:++epoch});await until('ready');
+    send({type:'prompt',session,epoch,message:'delegate:'+JSON.stringify({tasks})});
+    return (await runParent(bridge,session)).answer;
+  };
+  assert.match(await ask([{task:'fail',harness:'opencode'}]),/Failed: Quota exceeded/);
+  assert.match(await ask([{task:'x',model:'gpt'}]),/claude has no model “gpt”/);
+  assert.match(await ask([{task:'x',harness:'cursor'}]),/Sign in to Cursor|cursor is not set up/);
+  assert.match(await ask([{task:'x',harness:'vim'}]),/Unknown harness/);
+  assert.match(await ask([{task:'delegate:'+JSON.stringify({tasks:[{task:'leaf'}]})}]),/did: leaf \(no tools\)/);
+  // The same limit applies to subagents the user starts.
+  const root=randomUUID();send({type:'open',cwd:home,session:root,harness:'claude',epoch:++epoch});await until('ready');
+  send({type:'subagent',epoch,message:'hang',harness:'claude',model:{provider:'claude',id:'haiku'}});
+  const child=(await until('subagent')).thread;assert.equal(child.model.id,'haiku');
+  send({type:'open',cwd:home,session:child.session,epoch:++epoch});assert((await until('ready')).busy);
+  send({type:'subagent',epoch,message:'hang'});const leaf=(await until('subagent')).thread;assert.equal(leaf.depth,2);
+  send({type:'open',cwd:home,session:leaf.session,epoch:++epoch});await until('ready');
+  send({type:'subagent',epoch,message:'hang'});
+  let e;do e=JSON.parse((await next()).value);while(e.kind!=='error');assert.match(e.error,/two levels/);
+});
+
+test('a restarted Pi parent reuses a finished Claude report and continues an unfinished one',{timeout:30000},async t=>{
+  let bridge=await mixed(t);const {home,start}=bridge;await bridge.until('connected');
+  const requests=await mockProvider(t,home,({messages})=>messages.some(m=>m.role==='tool')?{content:'Summary'}:
+    {tasks:[{task:'quick',harness:'claude'},{task:'hang',harness:'claude'}]});
+  const session=randomUUID();bridge.send({type:'open',cwd:home,session});await bridge.until('ready');
+  bridge.send({type:'prompt',message:'Go'});
+  const seen=new Set();let finished=false;
+  while(seen.size<2 || !finished) {
+    const e=JSON.parse((await bridge.next()).value);
+    if(e.kind==='subagent') seen.add(e.thread.session);
+    if(e.kind==='idle') {assert(seen.has(e.session));finished=true;}
+  }
+  await bridge.kill();
+  // The second run answers instead of hanging.
+  const sdk=path.join(home,'sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs');
+  fs.writeFileSync(sdk,fakeClaude.replace("if(text.includes('hang')) continue;",'').replace("'Claude '","'Second run '"));
+  bridge=await start();await bridge.until('connected');bridge.send({type:'open',cwd:home,session});
+  await runParent(bridge,session);
+  const reports=requests.at(-1).messages.at(-1).content,text=typeof reports==='string'?reports:JSON.stringify(reports);
+  assert.match(text,/Subagent 1 \(claude\): Claude default did: quick/);
+  assert.match(text,/Subagent 2 \(claude\): Second run[^]*Continue the task[^]*hang/);
 });

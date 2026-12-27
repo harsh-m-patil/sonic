@@ -3,10 +3,10 @@
     "@cursor/sdk": "1.7.0",
     "@earendil-works/pi-coding-agent": "1.11.0",
     "@earendil-works/pi-durable": "1.11.0",
-    "@opencode-ai/sdk": "1.19.6"
+    "@opencode/client": "2.6.7"
   },
   "optionalDependencies": {
-    "opencode-linux-arm64": "1.19.6"
+    "@opencode/cli-linux-arm64": "2.6.7"
   },
   "name": "sonic-runtime",
   "private": true

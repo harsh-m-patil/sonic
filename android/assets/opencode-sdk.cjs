@@ -1,7 +1,7 @@
 'use strict';
-// Resolve @opencode-ai/sdk and the OpenCode CLI from the bundled runtime or ~/sonic/opencode.
-const OPENCODE_SDK_VERSION = '1.19.6';
-const OPENCODE_CLI_VERSION = '1.19.6';
+// Resolve @opencode/client and the OpenCode 2 CLI from the bundled runtime or ~/sonic/opencode.
+// OpenCode 1 used another package and API. Its CLI is skipped wherever it is found.
+const OPENCODE_VERSION = '2.6.7';
 
 function sonicEmbedded() {
   return process.env.SONIC_EMBEDDED === '1';
@@ -15,19 +15,18 @@ function opencodeManagedCli() {
   return path.join(opencodeInstallRoot(), 'bin', 'opencode');
 }
 
-function opencodeSdkEntry(subpath = 'index.js') {
-  if (process.env.SONIC_RUNTIME) {
-    const bundled = path.join(process.env.SONIC_RUNTIME, 'node_modules', '@opencode-ai', 'sdk', 'dist', 'v2', subpath);
-    if (fs.existsSync(bundled)) return bundled;
-  }
-  return path.join(opencodeInstallRoot(), 'node_modules', '@opencode-ai', 'sdk', 'dist', 'v2', subpath);
+function opencodeClientDir() {
+  const dirs = [opencodeInstallRoot()];
+  if (process.env.SONIC_RUNTIME) dirs.unshift(process.env.SONIC_RUNTIME);
+  const found = dirs.map(dir => path.join(dir, 'node_modules', '@opencode', 'client'));
+  return found.find(dir => fs.existsSync(path.join(dir, 'package.json'))) || found.at(-1);
 }
 
 function opencodePlatformPackages() {
   const arch = ({arm64: 'arm64', x64: 'x64', arm: 'arm'})[process.arch] || process.arch;
   let platform = process.platform;
   if (platform === 'android') platform = 'linux';
-  const base = `opencode-${platform}-${arch}`;
+  const base = `@opencode/cli-${platform === 'win32' ? 'windows' : platform}-${arch}`;
   if (platform === 'linux') {
     if (arch === 'arm64') return [`${base}-musl`, base];
     if (arch === 'x64') return [base, `${base}-baseline`, `${base}-musl`, `${base}-baseline-musl`];
@@ -50,8 +49,6 @@ function opencodeBundledCliCandidates() {
   const names = opencodePlatformPackages();
   const paths = [
     path.join(root, 'bin', 'opencode'),
-    path.join(root, 'node_modules', 'opencode-ai', 'bin', 'opencode'),
-    path.join(root, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
   ];
   for (const name of names) paths.push(path.join(root, 'node_modules', name, 'bin', process.platform === 'win32' ? 'opencode.exe' : 'opencode'));
   return paths;
@@ -62,38 +59,35 @@ function opencodeInstalledCliCandidates() {
   const names = opencodePlatformPackages();
   const paths = [
     opencodeManagedCli(),
-    path.join(root, 'node_modules', 'opencode-ai', 'bin', 'opencode'),
-    path.join(root, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
   ];
   for (const name of names) paths.push(path.join(root, 'node_modules', name, 'bin', process.platform === 'win32' ? 'opencode.exe' : 'opencode'));
   return [...opencodeBundledCliCandidates(), ...paths];
 }
 
-function opencodeCliPath() {
-  const explicit = process.env.OPENCODE_COMMAND?.trim();
-  if (explicit && fs.existsSync(explicit)) return explicit;
-  for (const file of opencodeInstalledCliCandidates()) {
-    if (file && fs.existsSync(file)) return file;
-  }
-  const native = path.join(process.env.HOME, '.opencode', 'bin', 'opencode');
-  if (fs.existsSync(native)) return native;
-  const termux = path.join(process.env.PREFIX || '', 'bin', 'opencode');
-  if (termux !== '/bin/opencode' && fs.existsSync(termux)) return termux;
-  return undefined;
+function opencodeCliCandidates() {
+  const home = path.join(process.env.HOME, '.opencode', 'bin', 'opencode');
+  return [process.env.OPENCODE_COMMAND?.trim(), ...opencodeInstalledCliCandidates(), home,
+    path.join(process.env.PREFIX || '', 'bin', 'opencode')].filter(file => file && fs.existsSync(file));
+}
+
+let opencodeCli; // The candidate that turned out to run OpenCode 2.
+async function findOpencodeCli() {
+  if (opencodeCli && fs.existsSync(opencodeCli)) return opencodeCli;
+  for (const file of opencodeCliCandidates()) if (await verifyOpencodeCli(file)) return opencodeCli = file;
 }
 
 function opencodeSdkInstalled() {
-  return fs.existsSync(opencodeSdkEntry('index.js'));
-}
-
-function opencodeCliReady() {
-  return !!opencodeCliPath();
+  try {
+    return JSON.parse(fs.readFileSync(path.join(opencodeClientDir(), 'package.json'), 'utf8')).version === OPENCODE_VERSION;
+  } catch {
+    return false;
+  }
 }
 
 async function verifyOpencodeCli(file) {
   try {
-    await require('node:util').promisify(execFile)(file, ['--version'], {timeout: 30_000, env: process.env});
-    return true;
+    const {stdout} = await run(file, ['--version'], {timeout: 30_000, env: process.env});
+    return /(\d+)\.\d+\.\d+/.exec(stdout)?.[1] === OPENCODE_VERSION.split('.')[0];
   } catch {
     return false;
   }
@@ -110,15 +104,13 @@ function installOpencodeCliBinary(source, target = opencodeManagedCli()) {
   fs.chmodSync(target, 0o755);
 }
 
-async function npmInstallPrefix(prefix, packages, ignoreScripts = true) {
+async function npmInstallPrefix(prefix, packages) {
   const npmRoot = process.env.PREFIX || process.env.SONIC_RUNTIME;
   if (!npmRoot) throw Error('No npm runtime is available to install OpenCode.');
   const npmCli = [path.join(npmRoot, 'npm'), path.join(npmRoot, 'lib', 'node_modules', 'npm')]
     .map(dir => path.join(dir, 'bin', 'npm-cli.js')).find(file => fs.existsSync(file));
   if (!npmCli) throw Error('npm was not found. In Termux run `pkg install nodejs`, then try again.');
-  const run = require('node:util').promisify(execFile);
-  const args = ['install', '--prefix', prefix];
-  if (ignoreScripts) args.push('--ignore-scripts');
+  const args = ['install', '--prefix', prefix, '--ignore-scripts'];
   // Termux Node is os=android; OpenCode CLI packages are published for os=linux only.
   if (process.platform === 'android') args.push('--os=linux', `--cpu=${process.arch}`);
   args.push('--save-exact', ...packages);
@@ -126,21 +118,10 @@ async function npmInstallPrefix(prefix, packages, ignoreScripts = true) {
 }
 
 async function ensureOpencodeCliInstalled() {
-  for (const file of opencodeBundledCliCandidates()) {
-    if (!file || !fs.existsSync(file) || !await verifyOpencodeCli(file)) continue;
-    const runtime = process.env.SONIC_RUNTIME;
-    if (runtime && file.startsWith(runtime+path.sep)) return file;
-    installOpencodeCliBinary(file);
-    return opencodeManagedCli();
-  }
-  if (opencodeCliReady()) {
-    const file = opencodeCliPath();
-    if (await verifyOpencodeCli(file)) return file;
-  }
+  if (await findOpencodeCli()) return;
   if (sonicEmbedded()) {
-    const hasCandidate=opencodeBundledCliCandidates().some(file=>file && fs.existsSync(file));
-    throw Error(hasCandidate
-      ? 'OpenCode CLI in this APK failed to start. Rebuild on Termux with pkg install opencode bun (or a native opencode ELF); see README. Or set OPENCODE_SERVER_URL.'
+    throw Error(opencodeCliCandidates().length
+      ? 'OpenCode in this APK is not OpenCode 2 or failed to start. Rebuild on Termux with a current `pkg install opencode bun`; see README. Or set OPENCODE_SERVER_URL.'
       : 'OpenCode CLI is not in this Sonic build. Rebuild on Termux with pkg install opencode bun, or set OPENCODE_SERVER_URL.');
   }
   const base = opencodeInstallRoot();
@@ -148,49 +129,38 @@ async function ensureOpencodeCliInstalled() {
   let lastError;
   for (const name of opencodePlatformPackages()) {
     try {
-      await npmInstallPrefix(base, [`${name}@${OPENCODE_CLI_VERSION}`]);
+      await npmInstallPrefix(base, [`${name}@${OPENCODE_VERSION}`]);
       const source = path.join(base, 'node_modules', name, 'bin', process.platform === 'win32' ? 'opencode.exe' : 'opencode');
       if (!fs.existsSync(source)) continue;
       installOpencodeCliBinary(source);
-      if (await verifyOpencodeCli(opencodeManagedCli())) return opencodeManagedCli();
+      if (await findOpencodeCli()) return;
     } catch (err) {
       lastError = err;
     }
   }
-  throw Error(lastError?.message || 'OpenCode CLI install did not finish. Check network access, then try again.');
+  throw Error(lastError?.message || 'OpenCode 2 did not start. In Termux run `pkg install opencode` or `pkg upgrade opencode`, then try again.');
 }
 
 async function ensureOpencodeSdkInstalled() {
   if (opencodeSdkInstalled()) return;
-  if (process.env.SONIC_RUNTIME && fs.existsSync(path.join(process.env.SONIC_RUNTIME, 'node_modules', '@opencode-ai', 'sdk'))) {
-    return;
-  }
   const base = opencodeInstallRoot();
   fs.mkdirSync(base, {recursive: true, mode: 0o700});
-  await npmInstallPrefix(base, [`@opencode-ai/sdk@${OPENCODE_SDK_VERSION}`]);
-  if (!opencodeSdkInstalled()) throw Error('OpenCode SDK install did not finish. Check network access, then try again.');
+  await npmInstallPrefix(base, [`@opencode/client@${OPENCODE_VERSION}`]);
+  if (!opencodeSdkInstalled()) throw Error('OpenCode client install did not finish. Check network access, then try again.');
 }
 
 async function ensureOpencodeInstalled() {
   await ensureOpencodeSdkInstalled();
-  await ensureOpencodeCliInstalled();
+  if (!process.env.OPENCODE_SERVER_URL?.trim()) await ensureOpencodeCliInstalled();
 }
 
 async function loadOpencodeSdk() {
   await ensureOpencodeInstalled();
   try {
-    return await import(pathToFileURL(opencodeSdkEntry('index.js')).href);
+    return await import(pathToFileURL(path.join(opencodeClientDir(), 'dist', 'promise', 'index.js')).href);
   } catch (err) {
     throw Error('Could not load OpenCode. Check network access, then try again. '+err.message);
   }
-}
-
-function opencodePathEnv() {
-  const cli = opencodeCliPath();
-  if (!cli) return process.env.PATH;
-  const dir = path.dirname(cli);
-  if (!dir || (process.env.PATH || '').split(path.delimiter).includes(dir)) return process.env.PATH;
-  return dir+path.delimiter+(process.env.PATH || '');
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

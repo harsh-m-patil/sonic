@@ -260,14 +260,16 @@ public final class Pocket extends Application {
         String program() throws IOException {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] bytes=new byte[4096];
-            for(String asset:new String[]{"runtime-prelude.cjs","sonic-path.cjs","cursor-sdk.cjs","cursor-auth.cjs","opencode-sdk.cjs","opencode-runtime.cjs","claude-sdk.cjs","harness.cjs","cursor.cjs","opencode.cjs","claude.cjs","durable.cjs","providers.cjs","bridge.cjs"}) {
+            for(String asset:new String[]{"runtime-prelude.cjs","sonic-path.cjs","cursor-sdk.cjs","cursor-auth.cjs","opencode-sdk.cjs","opencode-runtime.cjs","claude-sdk.cjs","harness.cjs","subagent.cjs","cursor.cjs","opencode.cjs","claude.cjs","durable.cjs","providers.cjs","bridge.cjs"}) {
                 try(InputStream in=getAssets().open(asset)) {
                     int size;
                     while((size=in.read(bytes))!=-1) out.write(bytes,0,size);
                     out.write('\n');
                 }
             }
-            return out.toString("UTF-8");
+            // The whole program is one process argument, limited to 128 KiB. Leave out comment
+            // lines and indentation, so no string in these files may span lines.
+            return out.toString("UTF-8").replaceAll("(?m)^[ \\t]*//[^\\n]*\\n","").replaceAll("(?m)^[ \\t]+","");
         }
         @Override public void run() {
             try {
