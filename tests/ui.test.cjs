@@ -1169,7 +1169,7 @@ test('every harness shows its embedded logo without a network request',()=>{
   let fetched=0;
   const ui=app([],false,null,{fetch:async()=>{fetched++;return {ok:false};}}),{$,document}=ui;newThread(ui);
   const logos=[...$('content').querySelectorAll('.harness-side .harness-logo use')].map(u=>u.getAttribute('href'));
-  assert.deepEqual(logos,['#harness-pi','#harness-cursor','#harness-opencode','#harness-claude']);
+  assert.deepEqual(logos,['#harness-pi','#harness-cursor','#harness-opencode','#harness-claude','#harness-antigravity']);
   for(const href of logos) assert(document.querySelector(href),href);
   assert.equal(fetched,0);
   ui.choose('cursor',[auto]);assert.equal($('model').querySelector('use').getAttribute('href'),'#harness-cursor');

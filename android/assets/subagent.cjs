@@ -1,7 +1,7 @@
 'use strict';
 // Subagents for every harness (T3 Code's orchestrator pattern): each parent gets the
 // same two tools, and a child is an ordinary thread on whichever harness it was given.
-// Pi defines the tools natively. Claude, Cursor and OpenCode reach them through MCP.
+// Pi defines the tools natively. The other harnesses reach them through MCP.
 
 const SUBAGENT_ROLE = ' You are a subagent. Work on the assigned task and report your findings concisely. Other agents share this workspace; avoid conflicting edits.';
 const SUBAGENT_NOTE = ' Sonic’s `subagent` tool runs a task in a separate thread the user can open, on any harness and model. Use it when asked for subagents, another harness or another harness’s model.';
@@ -34,6 +34,7 @@ function harnessReady(id, login) {
     case 'cursor': return cursorSdkInstalled();
     case 'opencode': return opencodeRuntimeStatus().ready;
     case 'claude': return claudeSdkInstalled() && !!claudeCommand();
+    case 'antigravity': return !!agyCommand();
   }
 }
 
@@ -111,7 +112,7 @@ function subagentHost(dir, thread, emit, launch, seed, deps) {
   if (seed && !readMeta(dir, session).lineage?.self) {
     const {model, level} = seed.info;
     update({harness, lineage: {self: seed.info, children: []}, ...(!model ? {} : harness === 'claude' ?
-      {claude: {model, effort: model.levels?.includes(level) ? level : undefined}} : {modelId: model.id})});
+      {claude: {model, effort: model.levels?.includes(level) ? level : undefined}} : {modelId: model.id, level})});
   }
   let {lineage = {children: []}} = readMeta(dir, session);
   let runtime, turn;

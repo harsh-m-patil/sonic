@@ -1,6 +1,6 @@
 # Sonic
 
-Sonic is an Android harness on top of other harnesses: Pi Durable, and with Termux also Cursor, OpenCode and Claude. The Java activity, offline WebView interface and coding tools run locally on your phone. Model requests, including relevant code and attachments, go to your chosen AI provider.
+Sonic is an Android harness on top of other harnesses: Pi Durable, and with Termux also Cursor, OpenCode, Claude and Antigravity. The Java activity, offline WebView interface and coding tools run locally on your phone. Model requests, including relevant code and attachments, go to your chosen AI provider.
 
 See the [architecture map](architecture.html) for components, data flow and trust boundaries.
 
@@ -40,7 +40,7 @@ Run `/login` in Pi before connecting in Sonic. Complete Sonic’s Termux setup s
 
 ### Choosing a harness
 
-The bundled tools include **Pi Durable** only, so new threads use it. With the Termux runtime, every new thread asks which harness to use: **Pi Durable**, **Cursor**, **OpenCode** or **Claude**. There is no default. Tap the model button in the composer, pick a harness from the side rail, then pick one of its models. Star a model to keep it under **Favorites**, across harnesses.
+The bundled tools include **Pi Durable** only, so new threads use it. With the Termux runtime, every new thread asks which harness to use: **Pi Durable**, **Cursor**, **OpenCode**, **Claude** or **Antigravity**. There is no default. Tap the model button in the composer, pick a harness from the side rail, then pick one of its models. Star a model to keep it under **Favorites**, across harnesses.
 
 You can change harness until you send the first message. After that the thread keeps its harness, because each one stores its own history. Picking a model from another harness then starts a new thread in the same folder.
 
@@ -63,6 +63,16 @@ Pick **Claude** to run a thread through the [Claude Agent SDK](https://code.clau
 Sonic runs the `claude` you installed and never downloads or signs in to one. Anthropic’s current builds target glibc and musl, so making `claude` start in Termux is up to you. It must be a command in `$PREFIX/bin` or `~/.local/bin`: Sonic does not read shell aliases or variables exported in `.bashrc`. Sign in by running `claude` in Termux first. The first time you open the Claude tab, Sonic installs the JavaScript SDK (without its CLI binaries) in `~/sonic/claude`.
 
 Claude reads your user and project Claude settings, including `CLAUDE.md`, MCP servers and hooks. Hooks in a project run without asking, so only open projects you trust. Sonic asks before every shell command, even one those settings allow; edits inside the project need no approval. Reasoning levels, images and steering work. Sonic subagents, questions and plan mode are not available with Claude yet.
+
+### Optional: Antigravity (Termux only)
+
+Pick **Antigravity** to run a thread through Google’s [Antigravity CLI](https://antigravity.google), following the same pattern as [T3 Code](https://github.com/pingdotgg/t3code): one `agy acp` process per open thread, speaking the Agent Client Protocol, resumed by session ID. It needs **Settings → Runtime → Termux**, and `agy` 1.5.1 or newer.
+
+Sonic uses `agy` from Termux’s `PATH`, `$PREFIX/bin` or `~/.local/bin`. Without one, it downloads Google’s Android build into `~/sonic/antigravity` the first time you open the Antigravity tab, and checks its SHA-512 against Google’s release list.
+
+Sign in from the Antigravity tab: Sonic opens Google’s sign-in page, and you paste the code it shows back into Sonic. Sonic keeps its own profile in `~/sonic/antigravity/profile`, so signing in to `agy` in a terminal does not sign in Sonic, and permission rules in `~/.gemini` do not apply. `GEMINI.md`, `AGENTS.md`, rules, skills and MCP servers from `~/.gemini` are shared. API keys and Vertex AI are not supported yet.
+
+Sonic asks before commands and other actions; reading and edits inside the project need no approval. Models, reasoning levels, images, steering and subagents are available. Antigravity’s questions are dismissed.
 
 **Trust boundary:** Pi edits files without approval. Shell commands require review and run as Sonic, not in a per-project sandbox. A command can access other Sonic projects and modify runtime data. Only use trusted code. Pi handles account login and token refresh. Sonic stores provider credentials encrypted with Android Keystore. Sonic's offline WebView renders the provider sheet, including device codes and transient inputs such as manually entered keys or redirects. The sheet does not store them in chat or local storage. Stored credentials and tokens exchanged by Pi travel over private process pipes, not WebView messages, the shell environment, command-line arguments or Pi's `auth.json`. A previously saved API key is migrated automatically on next login. This does not isolate credentials from malicious code running with Sonic's privileges. Bundled tools do not include the full Termux package ecosystem; downloaded native executables and some npm scripts will not run under Android restrictions.
 

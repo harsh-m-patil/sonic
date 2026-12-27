@@ -39,14 +39,15 @@ let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map(); // Session -> status, independent of the displayed transcript.
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, levels;
 let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOpenedCursorUrl='';
-const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude'};
+const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude',antigravity:'Antigravity'};
 // The bundled tools ship Pi only. The other harnesses run from Termux.
 const harnessIds=()=>termuxRuntime()?Object.keys(HARNESSES):['pi'];
 const harnessNotes={
   pi:'Uses your Pi model provider.',
   cursor:'Uses your Cursor account and its models.',
   opencode:'Uses the model providers set up in OpenCode.',
-  claude:'Uses the Claude CLI you signed in to in Termux.'
+  claude:'Uses the Claude CLI you signed in to in Termux.',
+  antigravity:'Uses your Google account and its Antigravity models.'
 };
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
@@ -367,6 +368,36 @@ function applyCursorSnapshot(data) {
   }
   cursorAuthUrl=url;
 }
+// Google shows a code after sign-in. It is pasted back here.
+let agyLogin=null; // {url} while waiting for the code, {busy} between steps.
+function refreshAgyViews() {
+  if(sheet==='connection') connectionOptions(false);
+  if(sheet==='models' && pickerTab==='antigravity') renderPicker();
+}
+function agyAuth(action,extra={}) {
+  agyLogin={...agyLogin,busy:action};rpc('agy_auth',{action,...extra});refreshAgyViews();
+}
+function agyResult(e) {
+  if(e.error) {agyLogin=agyLogin?.url && e.action!=='code'?{url:agyLogin.url}:null;toast(e.error);}
+  else if(e.url) {
+    agyLogin={url:e.url};Device.copy(e.url);if(Device.openUrl) Device.openUrl(e.url);
+  } else {
+    agyLogin=null;delete catalog.antigravity;
+    if(e.action!=='cancel') toast(e.signedIn?'Signed in to Antigravity.':'Signed out of Antigravity.');
+    if(sheet==='models' && pickerTab==='antigravity') loadHarness('antigravity');
+  }
+  refreshAgyViews();
+}
+function agySignIn() {
+  if(agyLogin?.busy) return [el('p','',agyLogin.busy==='start'?'Preparing sign-in… The first time, this downloads Antigravity.':'Working…')];
+  if(!agyLogin?.url) return [button('Sign in to Antigravity',()=>agyAuth('start'),'primary')];
+  const code=el('input');code.type='text';code.placeholder='Paste the code';code.setAttribute('aria-label','Sign-in code');
+  code.autocomplete='off';
+  return [el('p','','Sign in with Google, then paste the code it shows. The sign-in link is copied.'),code,
+    button('Finish sign-in',()=>{if(code.value.trim()) agyAuth('code',{code:code.value.trim()});},'primary'),
+    button('Open browser',()=>{Device.copy(agyLogin.url);if(Device.openUrl) Device.openUrl(agyLogin.url);},'secondary'),
+    button('Cancel sign-in',()=>agyAuth('cancel'),'secondary')];
+}
 function connectionOptions(refresh=true) {
   const top=panel.scrollTop;
   modal('connection',embedded?'Settings':'Termux connected');
@@ -385,6 +416,8 @@ function connectionOptions(refresh=true) {
     if(cursorAuthSnapshot?.sdkReady) panel.append(cursorAuthNote(),...cursorAuthActions());
     else panel.append(el('p','','To set up Cursor, choose it when you start a thread.'));
     if(refresh) rpc('cursor_auth_status');
+    panel.append(el('div','caption','Antigravity'),...agySignIn(),
+      button('Sign out of Antigravity',()=>agyAuth('logout'),'secondary danger'));
   }
   panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
   if(standalone()) panel.append(el('div','caption','Project access'),el('p','',accessNote),el('p','',storageNote));
@@ -741,7 +774,8 @@ function harnessSetup(id) {
       const [start,...rest]=cursorAuthActions();
       start.hidden=cursorAuthSnapshot.inFlow;
       box.append(cursorAuthNote(),start,...rest);
-    } else box.append(el('p','error',entry.error),button('Try again',()=>showTab(id)));
+    } else if(id==='antigravity' && /not signed in/.test(entry.error)) box.append(...agySignIn());
+    else box.append(el('p','error',entry.error),button('Try again',()=>showTab(id)));
     return box;
   }
   if(!entry?.models || id===ownHarness() && phase==='ready' && !levels) {
@@ -753,7 +787,8 @@ function harnessSetup(id) {
     box.append(el('p','',id==='pi'?(standalone()?'No models available. Try reconnecting your provider.':
       'No models from Pi yet. In Termux run `pi`, use /login, then reconnect Sonic.'):
       id==='cursor'?'Cursor returned no models for this account.':
-      id==='claude'?'Claude returned no models. Run `claude` in Termux and check your sign-in.':'No models yet. Set up a model provider with the OpenCode CLI.'));
+      id==='claude'?'Claude returned no models. Run `claude` in Termux and check your sign-in.':
+      id==='antigravity'?'Antigravity returned no models for this account.':'No models yet. Set up a model provider with the OpenCode CLI.'));
     box.append(id==='pi' && standalone()?button('Manage providers',manageProvider):button('Try again',()=>{delete catalog[id];showTab(id);}));
     return box;
   }
@@ -1072,6 +1107,7 @@ window.receive=e=>{
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
+  if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
   if(e.kind==='error' && e.command?.startsWith('cursor_')) {problem(e);return;}
   // Model lists belong to the harness, not to the thread that asked.
   if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e);

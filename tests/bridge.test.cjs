@@ -5,16 +5,19 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','harness.cjs','subagent.cjs','cursor.cjs','opencode.cjs','claude.cjs','durable.cjs','providers.cjs','bridge.cjs']
+const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','antigravity-runtime.cjs','harness.cjs','subagent.cjs','cursor.cjs','opencode.cjs','claude.cjs','antigravity.cjs','durable.cjs','providers.cjs','bridge.cjs']
   .map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n')
-  .replace(/^[ \t]*\/\/[^\n]*\n/gm,'').replace(/^[ \t]+/gm,''); // As Pocket.java does.
+  .replace(/^[ \t]*\/\/[^\n]*\n/gm,'').replace(/^[ \t]+/gm,'');
+
+// As Pocket.java does: one gzipped process argument.
+const pack=code=>`eval(require('node:zlib').gunzipSync(Buffer.from('${require('node:zlib').gzipSync(code).toString('base64')}','base64')).toString())`;
 
 async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}) {
   const home = existingHome || fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));
   const server = net.createServer();
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const connected = new Promise(resolve=>server.once('connection',resolve));
-  const child = spawn(process.execPath,['-e',source+'\n'+prelude,String(server.address().port)],{
+  const child = spawn(process.execPath,['-e',pack(source+'\n'+prelude),String(server.address().port)],{
     env:{...(process.env.SONIC_EMBEDDED==='1' ? process.env : {}),
       PATH:process.env.PATH, PREFIX:process.env.PREFIX, TMPDIR:process.env.TMPDIR, HOME:home, PI_OFFLINE:'1',
       SONIC_RUNTIME:process.env.SONIC_RUNTIME || path.join(__dirname,'../build/durable'),

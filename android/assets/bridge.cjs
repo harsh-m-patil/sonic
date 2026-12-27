@@ -239,6 +239,7 @@ const commands=new Set(['prompt','steer','abort','decision','subagent','get_stat
   'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout']);
 async function main() {
   const cursorAuth = createCursorAuth();
+  const agyAuth = createAgyAuth();
   const timeout=setTimeout(()=>process.exit(1),15000);
   const control=lines(process.stdin);
   const {value:pair}=await control.next();
@@ -279,7 +280,8 @@ async function main() {
       try {return await listOpencodeModels(runtime,projects);}
       finally {releaseOpencodeRuntime();}
     },
-    listClaudeModels:()=>listClaudeModels(projects)
+    listClaudeModels:()=>listClaudeModels(projects),
+    listAntigravityModels:()=>listAntigravityModels()
   };
   // A parent holds a reference while collecting the exact submission's answer.
   // Changing the selected view never changes who receives that answer.
@@ -312,7 +314,7 @@ async function main() {
         if(event.kind==='closed') release(thread);
         else if(event.kind==='idle') retire(thread);
       };
-      const runtimeDeps={home,openDurable,openCursor,openOpencode,openClaude,cursorAuth,login,models:id=>listHarnessModels(id,pickerDeps),format:{message,text,tool,result,tokens,model}};
+      const runtimeDeps={home,openDurable,openCursor,openOpencode,openClaude,openAntigravity,cursorAuth,login,models:id=>listHarnessModels(id,pickerDeps),format:{message,text,tool,result,tokens,model}};
       thread.opening=openHarness(dir,thread,emit,launch,seed,harness,runtimeDeps).then(runtime=>Object.assign(thread,runtime));
     }
     thread.holds++;
@@ -363,6 +365,9 @@ async function main() {
           listHarnessModels(harness,pickerDeps).then(models=>respond({harness,models}),
             err=>send({kind:'error',command:type,id,epoch,session,harness,error:err.message}));
         }
+        // Sign-in downloads agy the first time, then waits for Google.
+        else if(type==='agy_auth') agyAuth(req).then(data=>respond({action:req.action,...data}),
+          err=>send({kind:'error',command:type,action:req.action,error:err.message}));
         else if(type==='cursor_auth_start') {
           // Sign-in waits minutes for the browser. Keep serving requests,
           // including the one that cancels it.
