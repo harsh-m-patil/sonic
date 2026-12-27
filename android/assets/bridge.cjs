@@ -190,9 +190,12 @@ function text(content) {
   return typeof content==='string' ? content : (content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n');
 }
 function tool(id,name,args) {
-  const label=name==='subagent' && Array.isArray(args?.tasks) ? args.tasks.join(' · ') :
-    args?.command || (args?.pattern ? args.pattern+(args.path?' in '+args.path:'') : args?.path);
-  return {kind:'tool',id,name,label:String(label || '').slice(0,2000)};
+  if(/^subagent/.test(args?.toolName)) ({toolName:name,args}=args); // Cursor's wrapper.
+  name=name.replace(/^(mcp__sonic__|sonic_[0-9a-f]{8}_)/,'');
+  const tasks=name==='subagent' && Array.isArray(args?.tasks) ? args.tasks.map(t=>({title:subagentTitle(t?.task ?? t),harness:t?.harness})) : undefined;
+  const label=tasks ? tasks.map(t=>t.title).join(' · ') :
+    args?.command || (args?.pattern ? args.pattern+(args.path?' in '+args.path:'') : args?.path || args?.harness);
+  return {kind:'tool',id,name,label:String(label || '').slice(0,2000),tasks};
 }
 function result(id,r,failed) {
   return {kind:'result',id,failed,body:text(r?.content).slice(0,32000)};
@@ -272,8 +275,8 @@ async function main() {
       return listCursorModels((await loadCursorSdk()).Cursor,apiKey);
     },
     listOpencodeModels:async()=>{
-      const {client}=await acquireOpencodeRuntime();
-      try {return await listOpencodeModels(client,projects);}
+      const runtime=await acquireOpencodeRuntime();
+      try {return await listOpencodeModels(runtime,projects);}
       finally {releaseOpencodeRuntime();}
     },
     listClaudeModels:()=>listClaudeModels(projects)
@@ -309,7 +312,7 @@ async function main() {
         if(event.kind==='closed') release(thread);
         else if(event.kind==='idle') retire(thread);
       };
-      const runtimeDeps={home,openDurable,openCursor,openOpencode,openClaude,cursorAuth,login,format:{message,text,tool,result,tokens,model}};
+      const runtimeDeps={home,openDurable,openCursor,openOpencode,openClaude,cursorAuth,login,models:id=>listHarnessModels(id,pickerDeps),format:{message,text,tool,result,tokens,model}};
       thread.opening=openHarness(dir,thread,emit,launch,seed,harness,runtimeDeps).then(runtime=>Object.assign(thread,runtime));
     }
     thread.holds++;
@@ -327,14 +330,15 @@ async function main() {
     if(model) await thread.command({type:'set_model',provider:model.provider,modelId:model.id});
     await thread.replay();
   }
-  async function launch(info,task,settings,context) {
-    const {session,cwd}=info;
-    const child=await acquire(cwd,session,{info,settings});
+  // With `wait`, resolves to the child's final report. Without it, once the child has started.
+  async function launch(info,task,wait) {
+    const {session,cwd,harness}=info;
+    const child=await acquire(cwd,session,{info},harness);
     try {
-      context?.abortSignal?.throwIfAborted();
+      wait?.signal?.throwIfAborted();
       const submission=await child.startTask(task);
       send({kind:'subagent',thread:info,busy:child.isBusy()});
-      if(context) return await child.report(submission,context);
+      if(wait) return await untilAborted(child.report(submission),wait.signal);
     } finally {
       child.holds--;retire(child);
     }
@@ -374,6 +378,7 @@ async function main() {
           respond({cursor:await cursorAuth.logout()});
         }
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
+        else if(type==='context') child.context().then(respond,fail);
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);
         else if(type==='diff') diff(child,req).then(respond,fail);
         else if(type==='artifacts') respond(artifacts(child.cwd,req.path));
@@ -382,7 +387,9 @@ async function main() {
           if((type==='prompt' || type==='steer') && req.images!=null &&
              (!Array.isArray(req.images) || req.images.length>3 || !req.images.every(validImage)))
             throw Error('Use up to three PNG, JPEG, WebP or GIF images, 1 MiB each.');
-          await child.command(req);
+          // Preparing a subagent can start another harness. Keep serving requests.
+          if(type==='subagent') child.command(req).catch(fail);
+          else await child.command(req);
         } else throw Error('Unknown request');
       } catch(err) {fail(err);}
     }

@@ -14,6 +14,8 @@ function claudeTool(format, block) {
     command: input.command,
     pattern: input.pattern,
     path: input.file_path || input.notebook_path || input.path || input.description || input.url || input.query || input.skill,
+    tasks: input.tasks,
+    harness: input.harness,
   });
 }
 
@@ -29,6 +31,21 @@ function claudeTokens(usage) {
   if (!usage) return 0;
   return (usage.input_tokens || 0)+(usage.output_tokens || 0)+
     (usage.cache_read_input_tokens || 0)+(usage.cache_creation_input_tokens || 0);
+}
+
+// The SDK only connects a transport to an in-process server. Skip its zod-based builder.
+function claudeMcp(tools) {
+  const rpc = subagentRpc(tools);
+  return {
+    async connect(transport) {
+      transport.onmessage = async message => {
+        const reply = await rpc(message);
+        if (reply) await transport.send(reply);
+      };
+      await transport.start();
+    },
+    async close() {},
+  };
 }
 
 // Saved transcript -> the bridge's rows. Subagent messages stay inside their tool.
@@ -82,14 +99,13 @@ async function listClaudeModels(cwd) {
   }
 }
 
-async function openClaude(dir, thread, emit, launch, seed, deps) {
-  if (seed) throw Error('Subagents are not available with the Claude harness yet.');
+async function openClaude(dir, thread, emit, deps) {
   const {cwd, session} = thread;
   const {format} = deps;
   const sdk = await loadClaudeSdk();
   // {sessionId, model, effort}. Without a model, Claude uses the user's own default.
   let saved = readMeta(dir, session).claude || {};
-  let query, send, pumping;
+  let query, send, pumping, starting;
   let busy = false, stopping = false, closing = false, problem = '';
   let stopTimer;
   const granted = new Set(); // Tools allowed until the turn ends.
@@ -157,8 +173,12 @@ async function openClaude(dir, thread, emit, launch, seed, deps) {
       settingSources: ['user', 'project', 'local'],
       disallowedTools: CLAUDE_NO_UI_TOOLS,
       systemPrompt: {type: 'preset', preset: 'claude_code',
-        append: 'You are running inside Sonic, an Android app, in Termux. Never retry a denied command.'},
+        append: 'You are running inside Sonic, an Android app, in Termux. Never retry a denied command.'+thread.note},
       canUseTool,
+      ...(thread.tools.length ? {
+        mcpServers: {sonic: {type: 'sdk', name: 'sonic', timeout: SUBAGENT_WAIT, instance: claudeMcp(thread.tools)}},
+        allowedTools: thread.tools.map(tool => 'mcp__sonic__'+tool.name),
+      } : {}),
       hooks: {PreToolUse: [{matcher: CLAUDE_SHELL_TOOLS, hooks: [reviewShell]}]},
     }});
     query = own;
@@ -177,6 +197,14 @@ async function openClaude(dir, thread, emit, launch, seed, deps) {
       if (busy) settle(failure || 'Claude stopped. Send your message again to resume.');
     })();
     return true;
+  }
+  // A prompt and the context view can both start Claude. Start it once.
+  const ready = async () => !!query || (starting ??= start().finally(() => { starting = null; }));
+  // Makes no model request.
+  async function context() {
+    if (!await ready() || !query) throw Error('Claude is stopping. Try again.');
+    const {totalTokens: used, maxTokens: max, categories} = await query.getContextUsage({detail: 'summary'});
+    return {used, max, rows: categories.filter(c => c.kind === 'used'), reserve: categories.find(c => c.kind === 'buffer')?.tokens};
   }
   function stop() {
     const own = query;
@@ -254,7 +282,7 @@ async function openClaude(dir, thread, emit, launch, seed, deps) {
     emit({kind: 'user', body: message ?? '', images});
     if (!query) emit({kind: 'activity', body: 'Starting Claude…', thinking: false});
     try {
-      if (!query && !await start()) return settle();
+      if (!await ready()) return settle();
       send({type: 'user', message: {role: 'user', content: claudeContent(message, images)}, parent_tool_use_id: null});
     } catch (err) {
       settle(err.message);
@@ -287,7 +315,7 @@ async function openClaude(dir, thread, emit, launch, seed, deps) {
     throw err;
   }
 
-  const state = () => emit({kind: 'state', model: saved.model, level: saved.effort || null, harness: 'claude', lineage: null});
+  const state = () => emit({kind: 'state', model: saved.model, level: saved.effort || null, harness: 'claude'});
   // Threads opened before the picker ran still need the catalog.
   const catalog = async () => claudeModels || listClaudeModels(cwd);
 
@@ -323,8 +351,6 @@ async function openClaude(dir, thread, emit, launch, seed, deps) {
         await query?.applyFlagSettings({effortLevel: req.level});
         save({effort: req.level});
         return emit({kind: 'changed'});
-      case 'subagent':
-        throw Error('Subagents are not available with the Claude harness yet.');
       case 'decision': {
         const item = approvals[0];
         if (!item || item.id !== req.request) throw Error('This approval is no longer pending.');
@@ -348,7 +374,8 @@ async function openClaude(dir, thread, emit, launch, seed, deps) {
   }
 
   return {
-    command, replay,
+    command, replay, context,
+    selection: () => ({model: saved.model, level: saved.effort}),
     isBusy: () => busy,
     close: async () => {
       closing = true;

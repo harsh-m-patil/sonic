@@ -6,12 +6,12 @@ async function loadEngine() {
   const load=file=>import(require('node:url').pathToFileURL(path.join(base,file+'.js')).href);
   const core=file=>load('pi-coding-agent/dist/core/'+file);
   try {
-    const [durable,context,schema,storage,environment,coding,ai,runtime,resolver,...search]=await Promise.all([
+    const [durable,context,schema,storage,environment,coding,ai,runtime,resolver,estimate,...search]=await Promise.all([
       load('pi-durable/dist/index'),load('chord/dist/context/index'),load('pi-schema/dist/index'),
       load('pi-durable/dist/storage/sqlite/node'),load('pi-durable/dist/env/node'),load('pi-durable/dist/tools/index'),
-      load('pi-ai/dist/models'),core('model-runtime'),core('model-resolver'),...['ls','find','grep'].map(name=>core('tools/'+name))
+      load('pi-ai/dist/models'),core('model-runtime'),core('model-resolver'),load('pi-ai/dist/utils/estimate'),...['ls','find','grep'].map(name=>core('tools/'+name))
     ]);
-    return {durable,ctx:context.BACKGROUND_CONTEXT,schema,storage,environment,coding,ai,runtime,resolver,search,core};
+    return {durable,ctx:context.BACKGROUND_CONTEXT,schema,storage,environment,coding,ai,runtime,resolver,estimate,search,core};
   } catch(err) {
     throw Error((embedded?'Could not load the bundled Sonic runtime. ':'Install Pi Durable with Copy setup in Termux, then reconnect. ')+err.message);
   }
@@ -108,9 +108,10 @@ async function listPiModels(login) {
   finally {await models.dispose();}
 }
 
-async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
+async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
+  const {login}=deps;
   const engine=await loadEngine();
-  const {durable,ctx,schema,storage,environment,coding,ai,search}=engine;
+  const {durable,ctx,schema,storage,environment,coding,ai,estimate,search}=engine;
   const {Harness,createRegistry,defineExtension,defineTool,defineSignal,hook,ToolTask,GenerationTask}=durable;
   const {models,initial,available}=await prepareModels(engine,login);
   const ref=m=>({provider:m.provider,modelId:m.id});
@@ -118,8 +119,9 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
   const agent={cwd,instructions:`You are Sonic, a coding assistant ${platform}. Work in ${cwd}. Inspect files before editing. Ask before destructive changes. Never retry a denied command.`};
   if(initial.model) Object.assign(agent,{model:ref(initial.model),thinkingLevel:ai.clampThinkingLevel(initial.model,initial.thinkingLevel)});
   if(seed) {
-    Object.assign(agent,seed.settings);
-    agent.instructions+=' You are a subagent. Work on the assigned task and report your findings concisely. Other agents share this workspace; avoid conflicting edits.';
+    const {model:chosen,level:wanted}=seed.info,m=chosen && models.getModel(chosen.provider,chosen.id);
+    if(m) Object.assign(agent,{model:ref(m),thinkingLevel:ai.clampThinkingLevel(m,wanted || initial.thinkingLevel || 'off')});
+    agent.instructions+=SUBAGENT_ROLE;
   }
   const Lineage=durable.defineDoc({scope:'session',kind:'sonic.lineage',version:1,
     initial:()=>({children:[]}),checkpointWhen:()=>true});
@@ -135,33 +137,28 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
   }));
   // A tool replay reuses the same child IDs, and each child's first input
   // has a durable requestId. Neither side of a restart duplicates work.
-  async function delegate(tasks,settings,api,context) {
-    const depth=(lineage?.self?.depth || 0)+1;
-    if(depth>2) throw Error('Subagents can nest two levels deep.');
-    if(tasks.some(task=>!task.trim())) throw Error('Provide a task for each subagent.');
-    const plan=tasks.map(task=>({session:randomUUID(),parent:session,cwd,depth,time:Date.now(),
-      title:task.trim().replace(/\s+/g,' ').slice(0,80)}));
-    const children=api ? await api.memo('subagents',plan,context) : plan;
+  async function delegate(tasks,selection,api,context) {
+    const plan=()=>planSubagents(tasks,{session,cwd,lineage,harness:'pi',selection},deps);
+    const children=api ? await api.memo('subagents',context) || await api.memo('subagents',await plan(),context) : await plan();
     await harness.commit(async tx=>{
       const doc=await tx.doc(Lineage);
       for(const child of children) if(!doc.children.some(c=>c.session===child.session)) doc.children.push(child);
     },context || ctx);
     lineage=await harness.snapshot(Lineage,ctx);
-    return Promise.allSettled(children.map((child,i)=>launch(child,tasks[i],settings,context)));
+    return subagentReports(children,await Promise.allSettled(children.map((child,i)=>
+      launch(child,tasks[i].task,api && {signal:context.abortSignal}))));
   }
-  const subagent=defineTool({
-    name:'subagent',replay:'safe',
-    description:'Delegate 1–3 independent tasks to parallel, user-visible agents in this workspace. Each gets only its task, not your chat. Supply self-contained instructions. Waits for their final reports. Avoid overlapping edits and never delegate to bypass a denied command.',
-    parameters:schema.obj({tasks:schema.arr(schema.str({minLength:1,maxLength:16000}),{minItems:1,maxItems:3})}),
-    async execute({tasks},api,context) {
-      const {model,thinkingLevel}=await api.agent(context);
-      const results=await delegate(tasks,{model,thinkingLevel},api,context);
-      const reports=results.map((r,i)=>`Subagent ${i+1}: `+(r.status==='fulfilled'?r.value:`Failed: ${r.reason.message}`));
-      return {isError:results.every(r=>r.status==='rejected'),output:[{type:'text',text:reports.join('\n\n')}]};
+  const delegation=SUBAGENT_TOOLS.map(({name,description,inputSchema})=>defineTool({
+    name,replay:'safe',description,parameters:schema.unsafe(inputSchema),
+    async execute(args,api,context) {
+      const {model:own,thinkingLevel}=await api.agent(context);
+      const {isError,text}=name==='subagent_models' ? await describeModels(args,deps) :
+        await delegate(args.tasks,{model:own && model(models.getModel(own.provider,own.modelId)),level:thinkingLevel},api,context);
+      return {isError:!!isError,output:[{type:'text',text}]};
     }
-  });
-  tools.push(subagent);
-  if(seed?.info.depth>=2) agent.tools={remove:[subagent]};
+  }));
+  tools.push(...delegation);
+  if(seed?.info.depth>=2) agent.tools={remove:delegation};
   // Each signal belongs to one tool task. Park before execution; only the
   // explicit decision persists. A task-wide grant never survives a restart.
   const Approval=defineSignal({name:'sonic.approval',version:1,schema:schema.obj({allow:schema.bool()})});
@@ -296,23 +293,40 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
     async function startTask(content) {
       return root.submit({type:'input',content,requestId:'sonic.initial',whenBusy:'reject'},ctx);
     }
-    async function report(submission,context) {
-      const settled=await submission.wait(context);
+    async function report(submission) {
+      const settled=await submission.wait(ctx);
       if(settled.status!=='done') throw Error(settled.detail || settled.reason);
-      const entry=await root.commit(tx=>tx.entry(settled.answer),context);
-      const body=text(entry?.model?.find(m=>m.role==='assistant')?.content);
-      return body.length>16000?body.slice(0,16000)+'\n… Report truncated':body || 'Completed without a text reply.';
+      const entry=await root.commit(tx=>tx.entry(settled.answer),ctx);
+      return clipReport(text(entry?.model?.find(m=>m.role==='assistant')?.content));
     }
     watch.closed.then(end=>{if(!closing) emit({kind:'closed',error:end.error?.message || 'Pi Durable stopped. Reopen the thread.'});});
+    // Pi measures only each request's total. Estimate what fills it.
+    async function context() {
+      const {contributions,messages,head}=await root.context(ctx),sizes={};
+      const add=(id,m)=>{
+        sizes[id]=(sizes[id] || 0)+estimate.estimateMessageTokens(m);
+      };
+      contributions.forEach((list,i)=>{
+        for(const m of list) {
+          if(head && !i) add('summary',m);
+          else if(m.role==='system') {
+            add('system',{...m,toolsAdded:[],toolsRemoved:[]});
+            add('tools',{...m,content:'',sections:{}});
+          } else if(m.role==='assistant') {
+            const call=b=>b.type==='toolCall';
+            add('assistant',{...m,content:m.content.filter(b=>!call(b))});
+            add('results',{...m,content:m.content.filter(call)});
+          } else add(m.role==='user'?'user':'results',m);
+        }
+      });
+      return {used:estimate.estimateContextTokens(messages).tokens,max:current?.contextWindow,sizes};
+    }
     async function command(req) {
       switch(req.type) {
         case 'get_state':return state();
         case 'subagent': {
           if(!current) throw Error('Select a model first.');
-          if(typeof req.message!=='string' || req.message.length>16000) throw Error('Provide a task up to 16,000 characters.');
-          const [result]=await delegate([req.message],{model:ref(current),thinkingLevel:level});
-          if(result.status==='rejected') throw result.reason;
-          return;
+          return manualSubagent(delegate([subagentRequest(req)],{model:model(current),level}));
         }
         case 'get_available_models':return emit({kind:'models',models:await listedModels(models,login)});
         case 'get_available_thinking_levels':return emit({kind:'levels',levels:levels()});
@@ -348,6 +362,6 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,login) {
         }
       }
     }
-    return {close,command,startTask,report,isBusy:()=>busy,replay};
+    return {close,command,context,startTask,report,isBusy:()=>busy,replay};
   } catch(err) {await close();throw err;}
 }

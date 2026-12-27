@@ -7,7 +7,7 @@ const path = require('node:path');
 const assets = path.join(__dirname, '../android/assets');
 const read = name => fs.readFileSync(path.join(assets, name), 'utf8');
 const bridge = read('bridge.cjs').replace(/\nmain\(\)[\s\S]*$/, '');
-const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'opencode-sdk.cjs', 'claude-sdk.cjs', 'harness.cjs', 'claude.cjs'].map(read), bridge].join('\n');
+const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'cursor-sdk.cjs', 'opencode-sdk.cjs', 'opencode-runtime.cjs', 'claude-sdk.cjs', 'harness.cjs', 'subagent.cjs', 'claude.cjs'].map(read), bridge].join('\n');
 
 const session = '00000000-0000-4000-8000-000000000001';
 const models = [{value: 'default', displayName: 'Default', supportsEffort: true, supportedEffortLevels: ['low', 'high']},
@@ -22,6 +22,8 @@ export function query({prompt,options}) {
     push(m){q.out.push(m);q.wake();},close(){q.closed=true;q.wake();},
     initializationResult:async()=>({models:${JSON.stringify(models)}}),
     interrupt:async()=>{q.interrupts++;return q.receipt;},
+    getContextUsage:async()=>({totalTokens:30,maxTokens:100,categories:[{id:'messages',name:'Messages',tokens:30,kind:'used'},
+      {name:'Deferred',tokens:9,kind:'deferred'},{name:'Buffer',tokens:20,kind:'buffer'},{name:'Free',tokens:50,kind:'free'}]}),
     setModel:async m=>{q.model=m;},applyFlagSettings:async s=>{q.flags=s;},
     async *[Symbol.asyncIterator]() {
       while(!q.closed) {while(q.out.length) yield q.out.shift();if(!q.closed) await new Promise(r=>{q.wake=r;});}
@@ -69,8 +71,8 @@ test('the bridge still fits in one Linux command argument', () => {
   // Termux starts it as `node -e <bundle>`; MAX_ARG_STRLEN is 128 KiB with the terminator.
   const names = fs.readFileSync(path.join(__dirname, '../android/src/Pocket.java'), 'utf8')
     .match(/new String\[\]\{("runtime-prelude[^}]+)\}/)[1].match(/[\w-]+\.cjs/g);
-  assert(names.includes('claude.cjs') && names.includes('claude-sdk.cjs'));
-  const size = names.reduce((sum, name) => sum+Buffer.byteLength(read(name).replace(/\r\n/g, '\n'))+1, 0);
+  assert(names.includes('claude.cjs') && names.includes('claude-sdk.cjs') && names.includes('subagent.cjs'));
+  const size = names.reduce((sum, name) => sum+Buffer.byteLength((read(name).replace(/\r\n/g, '\n')+'\n').replace(/^[ \t]*\/\/[^\n]*\n/gm, '').replace(/^[ \t]+/gm, '')), 0);
   assert(size < 128 * 1024, `${size} bytes`);
 });
 
@@ -120,6 +122,15 @@ test('a turn streams, resumes its session later and reports tokens once', async 
   assert.equal(events[0].model.id, 'default');assert.equal(events[0].level, 'high');
   await second.command({type: 'prompt', message: 'More'});await tick();
   assert.equal(sdk.queries.at(-1).options.resume, 'claude-1');
+});
+
+test('context usage starts Claude once, even with a prompt at the same time, and sends nothing itself', async t => {
+  const {sdk, open} = await setup(t), thread = await open(), before = sdk.queries.length;
+  const usage = thread.context();
+  await thread.command({type: 'prompt', message: 'Hi'});
+  const {used, max, reserve, rows} = await usage;await tick();
+  assert.deepEqual([used, max, reserve, rows.map(r => r.name)], [30, 100, 20, ['Messages']]);
+  assert.equal(sdk.queries.length, before+1);assert.equal(sdk.queries.at(-1).sent.length, 1);
 });
 
 test('every shell command is reviewed, parallel approvals queue, and a task grant ends with the turn', async t => {
@@ -181,6 +192,15 @@ test('failures are reported once and the next message starts Claude again', asyn
   assert(events.at(-1).failed && !thread.isBusy());
   await thread.command({type: 'prompt', message: 'Go'});await tick();
   assert.notEqual(sdk.queries.at(-1), q);
+});
+
+test('the subagent tool is recognized under each harness’s name for it', async t => {
+  const {tool} = (await setup(t)).api.format, args = {tasks: [{task: 'Check  tests', harness: 'pi'}]};
+  for (const row of [tool('1', 'subagent', args), tool('1', 'mcp__sonic__subagent', args), tool('1', 'sonic_0a1b2c3d_subagent', args),
+    tool('1', 'mcp', {providerIdentifier: 'custom-user-tools', toolName: 'subagent', args})]) {
+    assert.equal(row.name, 'subagent');assert.equal(row.label, 'Check tests');
+    assert.deepEqual(row.tasks, [{title: 'Check tests', harness: 'pi'}]);
+  }
 });
 
 test('saved transcripts keep tools and count each reply once', async t => {

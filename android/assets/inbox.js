@@ -44,12 +44,28 @@ function toneIcon(name,tone) {
   if(tone) svg.setAttribute('data-tone',tone);
   return svg;
 }
-// A thread's icon shows its run status first, then where it is filed.
+// A thread's icon shows its run status first, then where it is filed. A subagent
+// keeps the logo of its harness, with the status as a badge.
 function threadIcon(t) {
+  if(t.parent) return agentMark(t);
   const status=STATUS_ICONS[runs.get(t.session) || t.result];
   if(status) return toneIcon(...status);
   const state=threadState(t);
-  return icon(SHELVES[state] || (state==='pinned'?'pin':t.parent?'branch':'bubble'));
+  return icon(SHELVES[state] || (state==='pinned'?'pin':'bubble'));
+}
+// Subagents recorded before they could choose a harness ran on Pi.
+const agentHarness=t=>HARNESSES[t.harness]?t.harness:'pi';
+function agentMark(t) {
+  const mark=harnessMark(agentHarness(t)),status=STATUS_ICONS[runs.get(t.session) || t.result];
+  mark.classList.add('agent-mark');
+  if(status) mark.append(toneIcon(...status));
+  return mark;
+}
+const agentLabel=t=>[HARNESSES[agentHarness(t)],t.model?.name || t.model?.id].filter(Boolean).join(' · ');
+function agentStack(threads) {
+  const stack=el('div','agent-stack');
+  stack.append(...[...new Set(threads.map(agentHarness))].map(harnessMark));
+  return stack;
 }
 // Waking counts as activity, so an old thread doesn't settle as soon as it returns.
 function wake(t) {
@@ -245,7 +261,7 @@ function rememberAgents(threads) {
   if(!threads.length) return;
   for(const t of threads) {
     const known=recent.find(row=>row.session===t.session);
-    if(known) Object.assign(known,{parent:t.parent,depth:t.depth});
+    if(known) Object.assign(known,{parent:t.parent,depth:t.depth},t.harness && !known.harness?{harness:t.harness,model:t.model}:{});
     else recent.push(t);
     if(current?.session===t.session) {
       current=known || t;
@@ -274,6 +290,9 @@ function updateLineage() {
   }
   $('lineage').hidden=!parts.length;
   $('lineage').querySelector('span').textContent=parts.join(' · ');
+  // Its own harness marks a subagent; a parent shows the harnesses it delegated to.
+  const marks=parts.length?agentStack(count?children:[current]):icon('branch');
+  $('lineage').firstElementChild.replaceWith(marks);
 }
 function familyTree() {
   const seen=new Set();
@@ -296,8 +315,11 @@ function showLineage() {
   modal('lineage','Thread lineage');
   const list=el('div');panel.append(list);historyRows(list,familyTree,{tree:true});
 }
+// The harness and model for the next manual subagent, per parent. Empty means the parent's.
+const agentChoices=new Map();
 function newSubagent() {
-  if(needsProvider()) return manageProvider();
+  const choice=agentChoices.get(current.session),harness=choice?.harness || ownHarness();
+  if(harness==='pi' && standalone() && !provider) return manageProvider();
   modal('subagent','New subagent');
   const task=el('textarea');task.id='subtask';task.maxLength=16000;
   task.placeholder='What should the subagent do?';task.setAttribute('aria-label','Subagent task');
@@ -306,11 +328,15 @@ function newSubagent() {
     const message=task.value.trim();if(!message) return;
     if(!recent.some(t=>t.session===current.session)) saveThread();
     if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
-    rpc('subagent',{message});store('subtask:'+current.session,'');close();
+    rpc('subagent',{message,...choice && {harness,model:{provider:choice.provider,id:choice.id}}});store('subtask:'+current.session,'');close();
   },'primary');
   task.oninput=()=>{start.disabled=!task.value.trim();store('subtask:'+current.session,task.value);};
   start.disabled=!task.value.trim();
-  panel.append(el('p','path',pathLabel(current.cwd)),task,el('p','','Starts a separate thread with the same model and files, not the chat history. Open it to steer or review commands.'),start);
+  const engine=row(harnessMark(harness),HARNESSES[harness],choice?choice.name || choice.id:'Same model as this thread',()=>
+    showPicker(m=>{agentChoices.set(current.session,m);newSubagent();},harness));
+  engine.id='subagentModel';engine.append(icon('right'));
+  engine.setAttribute('aria-label',`Harness and model: ${agentLabel({harness,model:choice})}. Change`);
+  panel.append(el('p','path',pathLabel(current.cwd)),task,engine,el('p','','Starts a separate thread with the same files, not the chat history. Open it to steer or review commands.'),start);
   task.focus();
 }
 

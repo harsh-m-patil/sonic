@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','app.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -495,6 +495,28 @@ test('thread usage includes tool-only turns, never double-counts replay, and res
   emit('answer',{error:'Provider error'});emit('idle');assert.equal($('status').textContent,'Failed');
 });
 
+test('context usage shows reported and estimated breakdowns, refreshes after a turn and ignores stale replies',()=>{
+  const {$,start,emit,sent}=app();start();
+  const rows=()=>[...$('content').querySelectorAll('li')].map(li=>[...li.querySelectorAll('span')].map(s=>s.textContent));
+  $('more').click();$('context').click();
+  const first=sent.at(-1);assert.equal(first.type,'context');assert.match($('content').textContent,/Reading/);
+  emit('context',{id:'old',used:1,max:2,rows:[]});assert.match($('content').textContent,/Reading/);
+  emit('context',{id:first.id,used:156400,max:200000,reserve:20000,rows:[{name:'System prompt',tokens:1600},{name:'Empty',tokens:0},{name:'Conversation',tokens:154000}]});
+  assert.match($('content').textContent,/78% full156.4k \/ 200k tokens/);
+  assert.deepEqual(rows(),[['System prompt','1.6k'],['Conversation','154k'],['Other','800'],['Free space','23.6k'],['Reserved for compaction','20k']]);
+  assert.equal($('content').querySelectorAll('.context-bar span').length,5);
+  emit('idle');const next=sent.at(-1);assert.equal(next.type,'context');assert.notEqual(next.id,first.id);
+  emit('context',{id:next.id,used:1000,max:10000,sizes:{user:300,system:100}});
+  assert.deepEqual(rows(),[['System prompt','~250'],['Your messages','~750'],['Free space','9k']]);
+  assert.match($('content').textContent,/estimated/);
+  emit('error',{command:'context',id:next.id,error:'Unavailable'});assert.match($('content').textContent,/Unavailable/);
+  $('content').querySelector('button').click();
+  emit('context',{id:sent.at(-1).id,used:1000,sizes:{user:300},rest:'System prompt and tools'});
+  assert.deepEqual(rows(),[['System prompt and tools','~700'],['Your messages','~300']]);assert.match($('content').textContent,/unknown/);
+  $('content').replaceChildren();$('close').click();$('more').click();$('context').click();
+  emit('context',{id:sent.at(-1).id,used:0,rows:[]});assert.match($('content').textContent,/Nothing to show yet/);
+});
+
 test('composer compacts after sending and steering, while preserving unsent drafts',()=>{
   const {$,start,emit,window,sent}=app();start();
   const editor=$('draft'),mode=()=>$('composer').dataset.mode;
@@ -780,7 +802,7 @@ test('a user can launch and steer a subagent, navigate lineage and reopen the pa
   emit('approval',{session:'child',body:'echo secret',id:'question'});
   assert.match($('lineage').textContent,/1 to review/);
   $('lineage').click();const rows=$('content').querySelectorAll('.row');
-  assert.equal(rows.length,2);assert.match(rows[1].textContent,/Check tests.*Subagent of Build feature.*Review/);
+  assert.equal(rows.length,2);assert.match(rows[1].textContent,/Check tests.*Pi Durable.*Review/);
   rows[1].click();assert.equal(sent.at(-1).session,'child');
   emit('state',{session:'child',lineage:{self:child,children:[]}});emit('ready',{busy:true});
   assert.match($('lineage').textContent,/Parent: Build feature/);
@@ -791,12 +813,52 @@ test('a user can launch and steer a subagent, navigate lineage and reopen the pa
   assert.equal(JSON.parse(local.get('threads')).filter(t=>t.parent===parent).length,1);
 });
 
+test('a subagent can use another harness and model, and its logo marks it everywhere',()=>{
+  const {$,emit,start,sent,window}=app();start();
+  const parent=sent.at(-1).session,logos=node=>[...node.querySelectorAll('.harness-logo use')].map(u=>u.getAttribute('href')).filter(id=>id.startsWith('#harness-'));
+  $('draft').value='Build feature';$('draft').oninput();$('send').click();
+  $('newSubagent').click();$('subtask').value='Check tests';$('subtask').oninput();
+  assert.deepEqual(logos($('subagentModel')),['#harness-pi']);assert.match($('subagentModel').textContent,/Same model/);
+  $('subagentModel').click();
+  $('content').querySelector('[data-tab=claude]').click();
+  assert.equal(sent.at(-1).type,'harness_models');assert.equal(sent.at(-1).harness,'claude');
+  emit('harness_models',{harness:'claude',models:[{id:'haiku',name:'Haiku',provider:'claude'}]});
+  assert.doesNotMatch($('content').textContent,/starts a new thread/);
+  assert(window.goBack());assert.equal($('subtask').value,'Check tests','back returns to the task');
+  $('subagentModel').click();$('content').querySelector('[data-tab=claude]').click();$('content').querySelector('.model-row').click();
+  assert.match($('subagentModel').textContent,/Claude.*Haiku/);assert.deepEqual(logos($('subagentModel')),['#harness-claude']);
+  $('content').querySelector('.primary').click();
+  const {type,session,message,harness,model}=sent.at(-1);
+  assert.deepEqual({type,session,message,harness,model},{type:'subagent',session:parent,message:'Check tests',harness:'claude',model:{provider:'claude',id:'haiku'}});
+
+  const child=(id,title,harness)=>({parent,cwd:home,title,session:id,depth:1,time:Date.now(),harness});
+  emit('subagent',{busy:true,thread:{...child('one','Check tests','claude'),model:{id:'haiku',name:'Haiku'}}});
+  emit('subagent',{busy:true,thread:child('two','Review UI','cursor')});
+  assert.deepEqual(logos($('lineage')).sort(),['#harness-claude','#harness-cursor']);
+  emit('tool',{id:'t',name:'subagent',label:'Check tests · Review UI · Later',tasks:[{title:'Check tests',harness:'claude'},{title:'Review UI',harness:'cursor'},{title:'Later'}]});
+  const tool=$('messages').querySelector('.tool');
+  assert.deepEqual(logos(tool),['#harness-claude','#harness-cursor','#harness-pi']);
+  tool.click();
+  const cards=$('content').querySelectorAll('.agent-card');
+  assert.match(cards[0].textContent,/Check tests.*Claude · Haiku/);assert(cards[2].disabled,'not started yet');
+  assert.equal(cards[0].querySelector('[data-tone]').getAttribute('data-tone'),'working');
+  emit('approval',{session:'one',id:'q',body:'ls'});
+  $('lineage').click();
+  const row=[...$('content').querySelectorAll('.row')].find(r=>/Check tests/.test(r.textContent));
+  assert.deepEqual(logos(row),['#harness-claude']);assert.equal(row.querySelector('[data-tone]').getAttribute('data-tone'),'review');
+  emit('idle',{session:'one'});
+  assert.deepEqual(logos(row),['#harness-claude'],'a status change keeps the logo');
+  assert.equal(row.querySelector('[data-tone]').getAttribute('data-tone'),'done');
+  row.click();assert.equal(sent.at(-1).session,'one');assert.equal(sent.at(-1).harness,'claude');
+  emit('ready');assert.deepEqual(logos($('lineage')),['#harness-claude']);assert.match($('lineage').textContent,/Parent: Build feature/);
+});
+
 test('subagents appear live in inbox filters and retain nested lineage on reattach',()=>{
   const root={session:'parent',cwd:home,title:'Task'},child={session:'child',parent:'parent',depth:1,cwd:home,title:'Worker'};
   const leaf={session:'leaf',parent:'child',depth:2,cwd:home,title:'Leaf'};
   const {$,emit,sent,local}=app([root]);emit('connected',{home,runs:{parent:false}});
   $('working').click();emit('subagent',{thread:child,busy:true});
-  assert.equal($('workingCount').textContent,'2');assert.match($('content').textContent,/Worker.*Subagent of Task/);
+  assert.equal($('workingCount').textContent,'2');assert.match($('content').textContent,/Worker.*Pi Durable subagent of Task/);
   const b=app([],false,local);b.emit('connected',{home,subagents:[leaf],runs:{parent:false,child:false,leaf:true}});
   assert.equal(b.$('reviewCount').textContent,'1');b.$('inReview').click();b.$('content').querySelector('.row').click();
   assert.equal(b.sent.at(-1).session,'leaf');b.emit('ready',{busy:true});assert(b.$('newSubagent').hidden);

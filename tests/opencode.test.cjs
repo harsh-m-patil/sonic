@@ -1,19 +1,71 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
-function parseModelRef(raw) {
-  if (!raw || typeof raw !== 'string') return null;
-  const i = raw.indexOf(':');
-  if (i <= 0 || i >= raw.length - 1) return null;
-  return {providerID: raw.slice(0, i), modelID: raw.slice(i + 1)};
-}
-
-function formatModelRef(providerID, modelID) {
-  return providerID+':'+modelID;
-}
+const read = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
+const {parseModelRef, formatModelRef, opencodeContext, opencodeHistory, listOpencodeModels} =
+  new Function(read('opencode.cjs')+'\n;return {parseModelRef,formatModelRef,opencodeContext,opencodeHistory,listOpencodeModels};')();
+const tokens = {input: 100, output: 20, reasoning: 0, cache: {read: 80, write: 0}};
+const tool = (id, state) => ({type: 'tool', id, name: 'shell', state: {input: {command: 'ls'}, ...state}});
 
 test('parseModelRef round-trips provider and model ids', () => {
-  assert.deepEqual(parseModelRef('anthropic:claude-sonnet-4'), {providerID: 'anthropic', modelID: 'claude-sonnet-4'});
+  assert.deepEqual(parseModelRef('anthropic:claude-sonnet-4'), {providerID: 'anthropic', id: 'claude-sonnet-4'});
   assert.equal(formatModelRef('openai', 'gpt-4.1'), 'openai:gpt-4.1');
   assert.equal(parseModelRef('no-colon'), null);
+});
+
+test('context usage estimates visible parts and starts again at a compaction', () => {
+  const user = {type: 'user', text: 'x'.repeat(40)};
+  const reply = {type: 'assistant', tokens, content: [{type: 'text', text: 'x'.repeat(8)}, tool('1', {content: [{type: 'text', text: 'x'.repeat(24)}]})]};
+  const {used, max, sizes} = opencodeContext([user, reply], 1000);
+  assert.deepEqual({used, max, sizes}, {used: 200, max: 1000, sizes: {user: 10, assistant: 2, results: 10}});
+  const after = opencodeContext([{type: 'compaction', summary: 'x'.repeat(80)}, user], 1000);
+  assert.equal(after.used, 0);assert.equal(after.sizes.summary, 20);
+});
+
+test('saved messages keep tools, failures and images', () => {
+  const format = {tool: (id, name, {command}) => ({kind: 'tool', id, name, label: command}), result: (id, r, failed) => ({kind: 'result', id, failed, body: r.content[0].text})};
+  const rows = opencodeHistory([{type: 'user', text: 'Look', files: [{}], time: {}}, {type: 'system', text: 'hidden'},
+    {type: 'assistant', time: {}, error: {message: 'Quota'}, content: [{type: 'reasoning', text: 'hidden'}, {type: 'text', text: 'Sure'},
+      tool('a', {status: 'completed', content: [{type: 'text', text: 'ok'}]}), tool('b', {status: 'error', error: {message: 'denied'}}), tool('c', {status: 'streaming', input: '{"com'})]}], format);
+  assert.deepEqual(rows.map(r => [r.kind, r.name || r.error || r.body]),
+    [['user', 'Look'], ['answer', 'Sure'], ['tool', 'bash'], ['result', 'ok'], ['tool', 'bash'], ['result', 'denied'], ['answer', 'Quota']]);
+  assert.equal(rows[0].imageCount, 1);assert(rows[5].failed);
+});
+
+test('a folder that is still loading never settles for a partial model list', async () => {
+  const model = id => ({id, providerID: 'p', name: id, enabled: true, capabilities: {input: ['text']}, limit: {context: 1}});
+  const runtime = replies => {
+    const loaded = new Set();
+    return {loaded, server: {}, client: {model: {list: async () => {
+      if (replies.length > 1) return {data: replies.shift()};
+      loaded.add('/w');
+      return {data: replies[0]};
+    }}}};
+  };
+  const partial = [model('a')], full = [model('a'), model('b')];
+  const ids = async (replies, wanted) => (await listOpencodeModels(runtime(replies), '/w', wanted)).map(m => m.id);
+  assert.deepEqual(await ids([[], partial, partial, full]), ['p:a', 'p:b']);
+  assert.deepEqual(await ids([partial, partial, full], 'p:b'), ['p:a', 'p:b'], 'a saved model is not replaced');
+  assert.deepEqual(await ids([partial, full], 'p:a'), ['p:a'], 'no wait once the saved model is listed');
+});
+
+test('OpenCode 1 is skipped in favor of an OpenCode 2 CLI', async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sonic-opencode-'));
+  t.after(() => fs.rmSync(home, {recursive: true, force: true}));
+  const cli = (name, version) => {
+    const file = path.join(home, name);
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.writeFileSync(file, `#!${process.execPath}\nconsole.log('${version}')`, {mode: 0o755});
+    return file;
+  };
+  const find = () => new Function('require', 'process', read('runtime-prelude.cjs')+read('sonic-path.cjs')+
+    "\nconst run=require('node:util').promisify(execFile);\n"+read('opencode-sdk.cjs')+'\n;return findOpencodeCli();')(
+    require, {...process, env: {HOME: home, PREFIX: path.join(home, 'usr')}, platform: process.platform, arch: process.arch});
+  cli('sonic/opencode/bin/opencode', '1.19.6');
+  assert.equal(await find(), undefined);
+  const current = cli('usr/bin/opencode', 'opencode v2.6.7');
+  assert.equal(await find(), current);
 });
