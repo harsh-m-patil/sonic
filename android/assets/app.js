@@ -40,8 +40,8 @@ const runs=new Map(); // Session -> status, independent of the displayed transcr
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, levels;
 let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOpenedCursorUrl='';
 const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude'};
-// Claude runs the user's own CLI, which only exists in Termux.
-const harnessIds=()=>Object.keys(HARNESSES).filter(id=>id!=='claude' || termuxRuntime());
+// The bundled tools ship Pi only. The other harnesses run from Termux.
+const harnessIds=()=>termuxRuntime()?Object.keys(HARNESSES):['pi'];
 const harnessNotes={
   pi:'Uses your Pi model provider.',
   cursor:'Uses your Cursor account and its models.',
@@ -380,10 +380,12 @@ function connectionOptions(refresh=true) {
     const key=row('layers',provider || 'Sign in or add API key',provider?'Switch provider, add an account or sign out':'Connect a model provider to send tasks',manageProvider);
     key.append(icon('right'));panel.append(el('div','caption','Model provider'),key);
   }
-  panel.append(el('div','caption','Cursor'));
-  if(cursorAuthSnapshot?.sdkReady) panel.append(cursorAuthNote(),...cursorAuthActions());
-  else panel.append(el('p','','To set up Cursor, choose it when you start a thread.'));
-  if(refresh) rpc('cursor_auth_status');
+  if(termuxRuntime()) {
+    panel.append(el('div','caption','Cursor'));
+    if(cursorAuthSnapshot?.sdkReady) panel.append(cursorAuthNote(),...cursorAuthActions());
+    else panel.append(el('p','','To set up Cursor, choose it when you start a thread.'));
+    if(refresh) rpc('cursor_auth_status');
+  }
   panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
   if(standalone()) panel.append(el('div','caption','Project access'),el('p','',accessNote),el('p','',storageNote));
   if(termuxRuntime()) panel.append(el('p','','Disconnecting closes the bridge and stops agents in all threads.'),button('Disconnect',disconnect,'secondary danger'));
@@ -551,6 +553,7 @@ function showFolders(data) {
   panel.append(list,select);
 }
 function open(thread,resume=false,model=null) {
+  if(standalone() && !thread.harness) thread.harness='pi'; // Nothing to choose.
   const choosing=!resume && !thread.harness && !thread.title;
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
   persistDraft();current=thread;epoch++;store('active',JSON.stringify(current));
@@ -653,7 +656,7 @@ function loadHarness(id) {
   catalog[id]={loading:true};rpc('harness_models',{harness:id});
 }
 function showPicker(choose=null,tab=ownHarness()) {
-  pickFor=choose;pickerTab=tab;pickerProvider='';levels=null;
+  pickFor=choose;pickerTab=!tab || harnessIds().includes(tab)?tab:'pi';pickerProvider='';levels=null;
   modal('models','Harness and model');
   if(phase==='ready') {
     // The open thread already has its engine running. Ask it directly.

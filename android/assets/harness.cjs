@@ -2,6 +2,17 @@
 
 const HARNESSES = new Set(['pi', 'cursor', 'opencode', 'claude']);
 
+// The APK's bundled tools ship Pi Durable only. The others run from Termux.
+function availableHarnesses() {
+  return sonicEmbedded() ? ['pi'] : [...HARNESSES];
+}
+
+function requireAvailable(harness) {
+  if (!availableHarnesses().includes(harness)) {
+    throw Error('This harness needs the Termux runtime. Switch in Settings → Runtime, or start a new thread with Pi Durable.');
+  }
+}
+
 function metaFile(dir, session) {
   return path.join(dir, `${session}.meta.json`);
 }
@@ -22,6 +33,7 @@ function resolveHarness(dir, session, requested) {
   const meta = readMeta(dir, session);
   let harness = meta.harness || 'pi';
   if (requested && HARNESSES.has(requested)) harness = requested;
+  requireAvailable(harness); // Before the stored thread is rewritten.
   if (harness !== meta.harness) {
     const next = {...meta, harness};
     if (harness === 'pi') {
@@ -55,6 +67,7 @@ async function openHarness(dir, thread, emit, launch, seed, requestedHarness, de
 const listings = new Map();
 function listHarnessModels(harness, deps) {
   if (!HARNESSES.has(harness)) return Promise.reject(Error('Unknown harness'));
+  try {requireAvailable(harness);} catch (err) {return Promise.reject(err);}
   if (!listings.has(harness)) {
     const list = {pi: deps.listPiModels, cursor: deps.listCursorModels, opencode: deps.listOpencodeModels,
       claude: deps.listClaudeModels}[harness];

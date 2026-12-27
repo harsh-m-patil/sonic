@@ -13,7 +13,8 @@ const harnessSource = fs.readFileSync(path.join(__dirname, '../android/assets/ha
   .replace(/^'use strict';\n/, '')
   .replace(/const fs = require\('node:fs'\);\n/, '')
   .replace(/const path = require\('node:path'\);\n/, '');
-const sandbox = {fs, path, exports: {}};
+let embedded = false;
+const sandbox = {fs, path, sonicEmbedded: () => embedded, exports: {}};
 vm.runInNewContext(`${harnessSource}\nexports.readMeta=readMeta;exports.writeMeta=writeMeta;exports.resolveHarness=resolveHarness;`, sandbox);
 const {readMeta, writeMeta, resolveHarness} = sandbox.exports;
 
@@ -30,4 +31,14 @@ test('switching harness away from OpenCode clears opencodeSessionId', () => {
   writeMeta(pocket, session, {harness: 'opencode', opencodeSessionId: 'ses-1', modelId: 'anthropic:claude'});
   assert.equal(resolveHarness(pocket, session, 'pi'), 'pi');
   assert.equal(readMeta(pocket, session).opencodeSessionId, undefined);
+});
+test('bundled tools refuse other harnesses without rewriting the thread', () => {
+  writeMeta(pocket, session, {harness: 'cursor', agentId: 'agent-1'});
+  embedded = true;
+  try {
+    for (const requested of [undefined, 'opencode', 'claude']) {
+      assert.throws(() => resolveHarness(pocket, session, requested), /Termux runtime/);
+    }
+    assert.equal(readMeta(pocket, session).agentId, 'agent-1');
+  } finally {embedded = false;}
 });

@@ -51,8 +51,9 @@ public final class Smoke {
             if(!runtime.equals(EmbeddedRuntime.install(base.toFile(),libs.toFile(),id,InputStream.nullInputStream())))
                 throw new IOException("Cache not reused");
             Path assets=Files.createDirectories(base.resolve("android/assets"));
-            for(String file:new String[]{"bridge.cjs","durable.cjs","providers.cjs"}) {
-                try(InputStream in=apk.getInputStream(apk.getEntry("assets/"+file))) {Files.copy(in,assets.resolve(file));}
+            for(ZipEntry entry:Collections.list(apk.entries())) { // The tests read the bridge sources.
+                if(!entry.getName().matches("assets/[^/]+\\.cjs")) continue;
+                try(InputStream in=apk.getInputStream(entry)) {Files.copy(in,base.resolve("android").resolve(entry.getName()));}
             }
         }
         String check="""

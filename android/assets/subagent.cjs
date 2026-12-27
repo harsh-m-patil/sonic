@@ -7,7 +7,7 @@ const SUBAGENT_ROLE = ' You are a subagent. Work on the assigned task and report
 const SUBAGENT_NOTE = ' Sonic’s `subagent` tool runs a task in a separate thread the user can open, on any harness and model. Use it when asked for subagents, another harness or another harness’s model.';
 const SUBAGENT_WAIT = 24*60*60*1000; // Children can wait hours for an approval.
 
-const subagentHarness = {type: 'string', enum: [...HARNESSES]};
+const subagentHarness = {type: 'string', enum: availableHarnesses()};
 const SUBAGENT_TOOLS = [{
   name: 'subagent',
   description: 'Delegate 1–3 independent tasks to parallel, user-visible agents in this workspace. Each can run on any harness and model. Each gets only its task, not your chat. Supply self-contained instructions. Waits for their final reports. Avoid overlapping edits and never delegate to bypass a denied command.',
@@ -33,13 +33,13 @@ function harnessReady(id, login) {
     case 'pi': return !sonicEmbedded() || !!login?.provider;
     case 'cursor': return cursorSdkInstalled();
     case 'opencode': return opencodeRuntimeStatus().ready;
-    case 'claude': return !sonicEmbedded() && claudeSdkInstalled() && !!claudeCommand();
+    case 'claude': return claudeSdkInstalled() && !!claudeCommand();
   }
 }
 
 // An agent must not start a large download. Picking the harness once sets it up.
 function requireHarness(id, deps) {
-  if (!HARNESSES.has(id)) throw Error(`Unknown harness. Use one of: ${[...HARNESSES].join(', ')}.`);
+  if (!availableHarnesses().includes(id)) throw Error(`Unknown harness. Use one of: ${availableHarnesses().join(', ')}.`);
   if (!harnessReady(id, deps.login)) throw Error(`${id} is not set up in Sonic. The user can set it up by choosing it in a new thread.`);
 }
 
@@ -82,7 +82,7 @@ function subagentReports(children, results) {
 
 async function describeModels({harness, search = ''}, deps) {
   if (!harness) {
-    return {text: [...HARNESSES].map(id => id+(harnessReady(id, deps.login) ? '' : ' (not set up)')).join('\n')};
+    return {text: availableHarnesses().map(id => id+(harnessReady(id, deps.login) ? '' : ' (not set up)')).join('\n')};
   }
   requireHarness(harness, deps);
   const rows = (await deps.models(harness)).map(m => (harness === 'pi' ? modelRef(m) : m.id)+' — '+m.name)
