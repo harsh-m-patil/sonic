@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.concurrent.*;
+import java.util.zip.GZIPOutputStream;
+import android.util.Base64;
 
 // Own the authenticated socket independently of the Activity. While a user-
 // initiated run is in flight TaskService keeps this process in the foreground.
@@ -260,16 +262,18 @@ public final class Pocket extends Application {
         String program() throws IOException {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] bytes=new byte[4096];
-            for(String asset:new String[]{"runtime-prelude.cjs","sonic-path.cjs","cursor-sdk.cjs","cursor-auth.cjs","opencode-sdk.cjs","opencode-runtime.cjs","claude-sdk.cjs","harness.cjs","subagent.cjs","cursor.cjs","opencode.cjs","claude.cjs","durable.cjs","providers.cjs","bridge.cjs"}) {
+            for(String asset:new String[]{"runtime-prelude.cjs","sonic-path.cjs","cursor-sdk.cjs","cursor-auth.cjs","opencode-sdk.cjs","opencode-runtime.cjs","claude-sdk.cjs","antigravity-runtime.cjs","harness.cjs","subagent.cjs","cursor.cjs","opencode.cjs","claude.cjs","antigravity.cjs","durable.cjs","providers.cjs","bridge.cjs"}) {
                 try(InputStream in=getAssets().open(asset)) {
                     int size;
                     while((size=in.read(bytes))!=-1) out.write(bytes,0,size);
                     out.write('\n');
                 }
             }
-            // The whole program is one process argument, limited to 128 KiB. Leave out comment
-            // lines and indentation, so no string in these files may span lines.
-            return out.toString("UTF-8").replaceAll("(?m)^[ \\t]*//[^\\n]*\\n","").replaceAll("(?m)^[ \\t]+","");
+            // The whole program is one process argument, limited to 128 KiB, so send it gzipped.
+            ByteArrayOutputStream packed=new ByteArrayOutputStream();
+            try(GZIPOutputStream gzip=new GZIPOutputStream(packed)) {out.writeTo(gzip);}
+            return "eval(require('node:zlib').gunzipSync(Buffer.from('"+
+                Base64.encodeToString(packed.toByteArray(),Base64.NO_WRAP)+"','base64')).toString())";
         }
         @Override public void run() {
             try {

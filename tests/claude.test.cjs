@@ -7,7 +7,7 @@ const path = require('node:path');
 const assets = path.join(__dirname, '../android/assets');
 const read = name => fs.readFileSync(path.join(assets, name), 'utf8');
 const bridge = read('bridge.cjs').replace(/\nmain\(\)[\s\S]*$/, '');
-const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'cursor-sdk.cjs', 'opencode-sdk.cjs', 'opencode-runtime.cjs', 'claude-sdk.cjs', 'harness.cjs', 'subagent.cjs', 'claude.cjs'].map(read), bridge].join('\n');
+const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'cursor-sdk.cjs', 'opencode-sdk.cjs', 'opencode-runtime.cjs', 'claude-sdk.cjs', 'antigravity-runtime.cjs', 'harness.cjs', 'subagent.cjs', 'claude.cjs', 'antigravity.cjs'].map(read), bridge].join('\n');
 
 const session = '00000000-0000-4000-8000-000000000001';
 const models = [{value: 'default', displayName: 'Default', supportsEffort: true, supportedEffortLevels: ['low', 'high']},
@@ -71,8 +71,9 @@ test('the bridge still fits in one Linux command argument', () => {
   // Termux starts it as `node -e <bundle>`; MAX_ARG_STRLEN is 128 KiB with the terminator.
   const names = fs.readFileSync(path.join(__dirname, '../android/src/Pocket.java'), 'utf8')
     .match(/new String\[\]\{("runtime-prelude[^}]+)\}/)[1].match(/[\w-]+\.cjs/g);
-  assert(names.includes('claude.cjs') && names.includes('claude-sdk.cjs') && names.includes('subagent.cjs'));
-  const size = names.reduce((sum, name) => sum+Buffer.byteLength((read(name).replace(/\r\n/g, '\n')+'\n').replace(/^[ \t]*\/\/[^\n]*\n/gm, '').replace(/^[ \t]+/gm, '')), 0);
+  assert(names.includes('antigravity.cjs') && names.includes('claude.cjs') && names.includes('claude-sdk.cjs') && names.includes('subagent.cjs'));
+  const program = names.map(name => read(name)+'\n').join('');
+  const size = require('node:zlib').gzipSync(program).toString('base64').length+100; // Plus the loader.
   assert(size < 128 * 1024, `${size} bytes`);
 });
 
