@@ -1,6 +1,6 @@
 # Sonic
 
-Sonic is an Android harness on top of other harnesses: Pi Durable, Cursor, OpenCode and Claude. The Java activity, offline WebView interface and coding tools run locally on your phone. Model requests, including relevant code and attachments, go to your chosen AI provider.
+Sonic is an Android harness on top of other harnesses: Pi Durable, and with Termux also Cursor, OpenCode and Claude. The Java activity, offline WebView interface and coding tools run locally on your phone. Model requests, including relevant code and attachments, go to your chosen AI provider.
 
 See the [architecture map](architecture.html) for components, data flow and trust boundaries.
 
@@ -40,25 +40,25 @@ Run `/login` in Pi before connecting in Sonic. Complete Sonic’s Termux setup s
 
 ### Choosing a harness
 
-Every new thread asks which harness to use: **Pi Durable**, **Cursor**, **OpenCode** or, with the Termux runtime, **Claude**. There is no default. Tap the model button in the composer, pick a harness from the side rail, then pick one of its models. Star a model to keep it under **Favorites**, across harnesses.
+The bundled tools include **Pi Durable** only, so new threads use it. With the Termux runtime, every new thread asks which harness to use: **Pi Durable**, **Cursor**, **OpenCode** or **Claude**. There is no default. Tap the model button in the composer, pick a harness from the side rail, then pick one of its models. Star a model to keep it under **Favorites**, across harnesses.
 
 You can change harness until you send the first message. After that the thread keeps its harness, because each one stores its own history. Picking a model from another harness then starts a new thread in the same folder.
 
-### Optional: Cursor
+### Optional: Cursor (Termux only)
 
-Cursor threads use the official `@cursor/sdk` (same integration model as [T3 Code](https://github.com/pingdotgg/t3code): browser sign-in with `FileCredentialStore`, `CURSOR_API_KEY` override, `onDelta` streaming, and `onToolApproval` for shell commands). Bundled tools ship the SDK with the app; Termux installs it automatically the first time you open the Cursor tab in the picker.
+Cursor threads use the official `@cursor/sdk` (same integration model as [T3 Code](https://github.com/pingdotgg/t3code): browser sign-in with `FileCredentialStore`, `CURSOR_API_KEY` override, `onDelta` streaming, and `onToolApproval` for shell commands). It needs **Settings → Runtime → Termux**; Sonic installs the SDK in `~/sonic/cursor` the first time you open the Cursor tab in the picker.
 
 Sign in from the Cursor tab, or from **Settings** once the SDK is installed. Sonic opens your browser to the Cursor sign-in page (same as model-provider browser login). Alternatively set `CURSOR_API_KEY` in the environment; that overrides browser sign-in. Subagents and Pi-style reasoning levels are not available with Cursor yet.
 
-### Optional: OpenCode
+### Optional: OpenCode (Termux only)
 
-Pick **OpenCode** to run a thread through [OpenCode](https://opencode.ai) (version 2) using `@opencode/client`, following the same pattern as [T3 Code’s OpenCode provider](https://github.com/pingdotgg/t3code/tree/main/packages/provider-opencode): Sonic downloads the client, and the CLI if none is installed, automatically the first time you open the OpenCode tab, starts a password-protected loopback `opencode serve` (unless you set `OPENCODE_SERVER_URL`, with `OPENCODE_PASSWORD` if it needs one), streams session events, and routes shell permission prompts through Sonic’s command approval UI. Configure model providers with OpenCode itself; Sonic does not reuse Pi provider sign-in for OpenCode threads.
+Pick **OpenCode** to run a thread through [OpenCode](https://opencode.ai) (version 2) using `@opencode/client`. It needs **Settings → Runtime → Termux**. Following the same pattern as [T3 Code’s OpenCode provider](https://github.com/pingdotgg/t3code/tree/main/packages/provider-opencode): Sonic downloads the client, and the CLI if none is installed, automatically the first time you open the OpenCode tab, starts a password-protected loopback `opencode serve` (unless you set `OPENCODE_SERVER_URL`, with `OPENCODE_PASSWORD` if it needs one), streams session events, and routes shell permission prompts through Sonic’s command approval UI. Configure model providers with OpenCode itself; Sonic does not reuse Pi provider sign-in for OpenCode threads.
 
-Install payloads live under `~/sonic/opencode` in Termux, or ship inside the bundled runtime when present. **Bundled OpenCode** is packaged on the Termux build host from either **`pkg install opencode bun`** (launcher script + `$PREFIX/lib/opencode` + a small native stub, same layout Termux uses) or a single native ELF in `$PREFIX/bin` (for example [opencode-android](https://github.com/Astreele/opencode-android)). The npm `@opencode/cli-linux-*` packages are GNU/Linux only and are not bundled. Without a host install, use **Termux** runtime mode in Sonic or set `OPENCODE_SERVER_URL`. OpenCode 1 is not supported: update it with `pkg upgrade opencode`. OpenCode’s own background subagents and questions are turned off in Sonic threads; use Sonic’s subagents instead. Pi-style reasoning levels are not available with OpenCode yet.
+Install payloads live under `~/sonic/opencode` in Termux. The npm `@opencode/cli-linux-*` packages are GNU/Linux builds, so if the downloaded CLI does not start, install one with `pkg install opencode` or set `OPENCODE_SERVER_URL`. OpenCode 1 is not supported: update it with `pkg upgrade opencode`. OpenCode’s own background subagents and questions are turned off in Sonic threads; use Sonic’s subagents instead. Pi-style reasoning levels are not available with OpenCode yet.
 
 ### Optional: Claude (Termux only)
 
-Pick **Claude** to run a thread through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), following the same pattern as [T3 Code](https://github.com/pingdotgg/t3code): one streaming session per open thread, resumed by session ID, with `canUseTool` approvals. It needs **Settings → Runtime → Termux** and is hidden with the bundled tools.
+Pick **Claude** to run a thread through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), following the same pattern as [T3 Code](https://github.com/pingdotgg/t3code): one streaming session per open thread, resumed by session ID, with `canUseTool` approvals. It needs **Settings → Runtime → Termux**.
 
 Sonic runs the `claude` you installed and never downloads or signs in to one. Anthropic’s current builds target glibc and musl, so making `claude` start in Termux is up to you. It must be a command in `$PREFIX/bin` or `~/.local/bin`: Sonic does not read shell aliases or variables exported in `.bashrc`. Sign in by running `claude` in Termux first. The first time you open the Claude tab, Sonic installs the JavaScript SDK (without its CLI binaries) in `~/sonic/claude`.
 
@@ -91,7 +91,7 @@ Type or dictate in the bottom bar, then choose a workspace. Sonic opens a new th
 
 Ask any agent to delegate work, for example: “Use two subagents: Claude to inspect the UI and Cursor to review the tests. Summarize their findings.” Pi, Cursor, OpenCode and Claude threads all have the same `subagent` tool. Each task can name a harness and model; otherwise it uses the parent’s, including its reasoning level. The tool runs up to three independent tasks per call in parallel and returns their final reports to the parent. Subagents can nest two levels below the original thread. Each is a normal thread in the parent’s workspace, with its own history and shell approvals, and makes its own provider requests.
 
-An agent can only use harnesses that are already set up. Choose a harness once in a new thread to install it and sign in.
+With the bundled tools, subagents run on Pi Durable and can use different models. An agent can only use harnesses that are already set up. Choose a harness once in a new thread to install it and sign in.
 
 You can also use **⋯ → New subagent** to pick a harness and model and start a linked thread yourself without interrupting the parent. These manually started tasks report in their own thread, not automatically into the parent’s conversation.
 
@@ -132,9 +132,7 @@ Use a trusted **ARM64** build host with a consistent tool chain. Override `ANDRO
 From the repository root:
 
 ```sh
-pkg install nodejs npm git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates make binutils clang bun
-# Optional: bundled OpenCode agent (Termux package or native ELF)
-# pkg install opencode
+pkg install nodejs npm git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates make binutils
 make build                    # Sonic.apk (dev.pipocket.app)
 make smoke                    # offline checks using files from the signed APK
 make serve                    # build if needed, then serve Sonic.apk on localhost; Ctrl+C stops it

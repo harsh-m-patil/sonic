@@ -181,7 +181,7 @@ test('standalone folder picker stays inside Projects and can pin existing folder
 });
 
 test('standalone New Project creates and pins a private workspace, or clones with loading, errors and retry',()=>{
-  const {$,sent,connect,emit,local,window,choose}=standalone('openai');connect();
+  const {$,sent,connect,emit,local,window}=standalone('openai');connect();
   assert($('providerIntro').hidden);$('newProject').click();
   const create=()=>$('content').querySelector('.primary');
   assert(create().disabled);assert.match($('content').textContent,/private.*uninstall/);
@@ -189,8 +189,9 @@ test('standalone New Project creates and pins a private workspace, or clones wit
   const first=sent.at(-1);assert.equal(first.type,'createProject');assert.equal(first.name,'My app');assert(!first.url);
   assert(create().disabled && $('projectName').disabled);assert.match(create().textContent,/Creating/);
   emit('createProject',{id:'wrong',cwd:projects+'/wrong'});assert(create().disabled);
-  const cwd=projects+'/My app';emit('createProject',{id:first.id,cwd});choose();
-  assert.equal(sent.at(-1).type,'open');assert.equal(sent.at(-1).cwd,cwd);
+  const cwd=projects+'/My app';emit('createProject',{id:first.id,cwd});
+  assert.equal(sent.at(-1).type,'open');assert.equal(sent.at(-1).harness,'pi'); // No chooser with one harness.
+ assert.equal(sent.at(-1).cwd,cwd);
   assert.deepEqual(JSON.parse(local.get('projects')),[cwd]);emit('ready');window.goBack();
   $('newProject').click();$('projectName').value='Demo';$('projectName').oninput();
   $('projectURL').value='https://github.com.other/owner/repo';$('projectURL').oninput();create().click();
@@ -202,28 +203,28 @@ test('standalone New Project creates and pins a private workspace, or clones wit
   assert.equal($('projectName').value,'Demo');assert.equal($('projectURL').value,url);
   create().click();const retry=sent.at(-1);assert.notEqual(retry.id,clone.id);
   emit('error',{command:'createProject',id:clone.id,error:'stale'});assert(create().disabled);
-  emit('createProject',{id:retry.id,cwd:projects+'/Demo'});choose();
+  emit('createProject',{id:retry.id,cwd:projects+'/Demo'});
   assert.equal(sent.at(-1).cwd,projects+'/Demo');assert.deepEqual(JSON.parse(local.get('projects')),[cwd,projects+'/Demo']);
 });
 
 test('standalone ZIP import uses the native picker and export needs confirmation',()=>{
-  const {$,sent,connect,emit,native,choose}=standalone('openai');connect();$('newProject').click();
+  const {$,sent,connect,emit,native}=standalone('openai');connect();$('newProject').click();
   assert($('importZip').disabled);
   $('projectName').value='From ZIP';$('projectName').oninput();$('importZip').click();
   assert.equal(native.import.name,'From ZIP');assert($('importZip').disabled);
-  const cwd=projects+'/From ZIP';emit('createProject',{id:native.import.id,cwd});choose();
+  const cwd=projects+'/From ZIP';emit('createProject',{id:native.import.id,cwd});
   assert.equal(sent.at(-1).cwd,cwd);emit('ready');$('more').click();$('exportZip').click();
   assert.equal(native.export,undefined);assert.match($('content').textContent,/secrets/);
   $('content').querySelector('.primary').click();assert.equal(native.export,cwd);
 });
 
 test('a dismissed clone pins on completion without interrupting another thread',()=>{
-  const {$,sent,connect,emit,native,local,choose}=standalone('openai');connect();
+  const {$,sent,connect,emit,native,local}=standalone('openai');connect();
   $('newProject').click();$('projectName').value='Clone';$('projectURL').value='https://github.com/example/demo';
   $('projectURL').oninput();$('content').querySelector('.primary').click();const clone=sent.at(-1);
   $('close').click();$('disconnect').click();$('content').querySelector('.row').click();assert.equal(native.dialogs,0);
   $('close').click();$('browse').click();emit('folders',{cwd:projects+'/existing',parent:projects,names:[]});
-  $('content').querySelector('.path-open').click();choose();emit('ready');
+  $('content').querySelector('.path-open').click();emit('ready');
   $('draft').value='Continue here';$('draft').oninput();$('send').click();const prompt=sent.at(-1);
   emit('createProject',{id:clone.id,cwd:projects+'/Clone'});
   assert.equal(sent.at(-1),prompt);assert.equal($('status').textContent,'Running');
@@ -231,18 +232,18 @@ test('a dismissed clone pins on completion without interrupting another thread',
 });
 
 test('first quick draft can create a project, waits for a key and survives native restart and removal',()=>{
-  const {$,sent,connect,emit,native,choose}=standalone();connect();
+  const {$,sent,connect,emit,native}=standalone();connect();
   $('quickDraft').value='Build a calculator';$('quickDraft').oninput();$('quickNext').click();
   assert.match($('content').textContent,/New Project.*Open another folder/);
   $('content').querySelector('.row').click();$('projectName').value='Calc';$('projectName').oninput();
   $('content').querySelector('.primary').click();emit('createProject',{id:sent.at(-1).id,cwd:projects+'/Calc'});
   const last=sent.at(-1);assert.equal($('quickDraft').value,'');assert.equal($('draft').value,'Build a calculator');
-  assert($('chatProvider').hidden && $('newSubagent').disabled);
-  $('content').querySelector('[data-tab=pi]').click();assert.equal(sent.at(-1),last);
-  $('content').querySelector('.primary').click();assert.equal(native.dialogs,1);
+  assert.equal(last.type,'open');assert.equal(last.harness,'pi');emit('ready');
+  assert(!$('chatProvider').hidden && $('send').disabled && $('newSubagent').disabled);
+  $('chatProvider').click();assert.equal(native.dialogs,1);
   native.provider='openai';emit('offline',{error:''});connect();
-  assert.equal($('draft').value,'Build a calculator');assert.equal($('status').textContent,'Choose a harness');
-  const thread=choose();assert.equal(thread.harness,'pi');emit('ready');
+  assert.equal($('draft').value,'Build a calculator');
+  const thread=sent.at(-1);assert.equal(thread.session,last.session);assert.equal(thread.harness,'pi');emit('ready');
   $('attach').click();emit('attachment',{epoch:thread.epoch,data:'YQ=='});assert(!$('send').disabled);
   native.provider='openai';emit('offline',{error:''});assert($('connect').disabled);
   connect();assert.equal(sent.at(-1).session,thread.session);emit('ready');
@@ -1175,13 +1176,14 @@ test('every harness shows its embedded logo without a network request',()=>{
   assert.equal(fetched,0);
 });
 
-test('Claude is offered with the Termux runtime only',()=>{
+test('bundled tools offer Pi only; the Termux runtime offers every harness',()=>{
   const favorite=new Map([['favoriteModels',JSON.stringify([{harness:'claude',provider:'claude',id:'opus',name:'Opus'}])]]);
   const termux=app([],false,new Map(favorite));newThread(termux);
   assert(tab(termux,'claude'));tab(termux,'favorites').click();assert.match(termux.$('content').textContent,/Opus/);
   const bundled=app([],false,new Map(favorite),{},{embedded:()=>true,runtime:()=>'bundled',provider:()=>'openai'});
   bundled.emit('connected',{home,live:{cwd:home,session:'s',epoch:1}});bundled.emit('ready');
   bundled.$('model').click();
-  assert(tab(bundled,'opencode'));assert.equal(tab(bundled,'claude'),null);
+  assert(tab(bundled,'pi'));
+  for(const id of ['cursor','opencode','claude']) assert.equal(tab(bundled,id),null,id);
   tab(bundled,'favorites').click();assert.doesNotMatch(bundled.$('content').textContent,/Opus/);
 });

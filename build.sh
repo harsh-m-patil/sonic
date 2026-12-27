@@ -14,7 +14,7 @@ STAGE=$(mktemp -d "$ROOT/build/apk.XXXXXX")
 trap 'rm -rf -- "$STAGE"' EXIT
 cd "$STAGE"
 mkdir classes
-# Pinned JS for the embedded runtime (Pi + Cursor SDK). Keep in sync with package-lock.json.
+# Pinned JS for the embedded runtime (Pi only). Keep in sync with package-lock.json.
 bash "$ROOT/tools/runtime/npm-ci.sh"
 node "$ROOT/tools/runtime/package.cjs"
 # Pinned WebView libraries (Marked, Highlight.js, Mermaid), generated into build/web-assets.

@@ -1,12 +1,7 @@
 {
   "dependencies": {
-    "@cursor/sdk": "1.7.0",
     "@earendil-works/pi-coding-agent": "1.11.0",
-    "@earendil-works/pi-durable": "1.11.0",
-    "@opencode/client": "2.6.7"
-  },
-  "optionalDependencies": {
-    "@opencode/cli-linux-arm64": "2.6.7"
+    "@earendil-works/pi-durable": "1.11.0"
   },
   "name": "sonic-runtime",
   "private": true

@@ -4,6 +4,11 @@ function sonicHome() {
   return path.join(process.env.HOME, 'sonic');
 }
 
+// Set only by the APK's bundled runtime.
+function sonicEmbedded() {
+  return process.env.SONIC_EMBEDDED === '1';
+}
+
 function sonicRuntimeRoot() {
   if (process.env.SONIC_RUNTIME) return process.env.SONIC_RUNTIME;
   const next = sonicHome();

@@ -1,12 +1,8 @@
 'use strict';
-// Resolve @cursor/sdk from the bundled Sonic runtime or ~/sonic/cursor.
+// Resolve @cursor/sdk from ~/sonic/cursor.
 const CURSOR_SDK_VERSION = '1.7.0';
 
 function cursorSdkEntry(subpath = 'index.js') {
-  if (process.env.SONIC_RUNTIME) {
-    const bundled = path.join(process.env.SONIC_RUNTIME, 'node_modules', '@cursor/sdk', 'dist', 'esm', subpath);
-    if (fs.existsSync(bundled)) return bundled;
-  }
   const root = process.env.SONIC_CURSOR_RUNTIME || path.join(sonicHome(), 'cursor');
   return path.join(root, 'node_modules', '@cursor/sdk', 'dist', 'esm', subpath);
 }
@@ -17,12 +13,9 @@ function cursorSdkInstalled() {
 
 async function ensureCursorSdkInstalled() {
   if (cursorSdkInstalled()) return;
-  if (process.env.SONIC_RUNTIME && fs.existsSync(path.join(process.env.SONIC_RUNTIME, 'node_modules', '@cursor/sdk'))) {
-    return;
-  }
   const base = path.join(sonicHome(), 'cursor');
   fs.mkdirSync(base, {recursive: true, mode: 0o700});
-  const prefix = process.env.PREFIX || process.env.SONIC_RUNTIME;
+  const prefix = process.env.PREFIX;
   if (!prefix) throw Error('No npm runtime is available to install the Cursor SDK.');
   const npmCli = [path.join(prefix, 'npm'), path.join(prefix, 'lib', 'node_modules', 'npm')]
     .map(dir => path.join(dir, 'bin', 'npm-cli.js')).find(file => fs.existsSync(file));
