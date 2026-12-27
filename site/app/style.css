@@ -202,10 +202,17 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 #lineage svg {width:16px;height:16px}
 [data-view=lineage] .row {padding-left:calc(var(--depth,0)*18px)}
 
-/* Subagents carry the logo of their harness, with the run status as a badge. */
+/* Threads carry the logo of their harness, with the run status as a badge. */
 .agent-mark {width:26px;height:26px;border-radius:8px;position:relative}
 .agent-mark>svg[data-tone] {position:absolute;right:-5px;bottom:-5px;width:14px;height:14px;border-radius:50%;background:var(--bg)}
 #sheet .agent-mark>svg[data-tone] {background:var(--sheet)}
+/* A thread that used several harnesses fits them in the same space. */
+.agent-cluster {display:block;background:none}
+.agent-cluster>.harness-icon {position:absolute;top:0;left:0;width:18px;height:18px;border-radius:6px;background:var(--panel)}
+.agent-cluster>.harness-icon+.harness-icon {top:auto;left:auto;right:0;bottom:0}
+.agent-cluster>svg[data-tone] {z-index:1;bottom:auto;top:-5px}
+.agent-cluster.many {display:grid;grid-template-columns:repeat(2,12px);gap:2px;align-content:center}
+.agent-cluster.many>.harness-icon {position:static;width:12px;height:12px;border-radius:4px}
 .agent-stack {flex:none;display:flex}
 .agent-stack .harness-icon {width:20px;height:20px;border-radius:6px;background:var(--panel)}
 .agent-stack .harness-icon+.harness-icon {margin-left:-5px}
