@@ -1768,6 +1768,10 @@ test('usage shows plan limits as each agent answers',()=>{
   const {$,sent,emit,start}=app();start();$('menu').click();$('workspaceSettings').click();prefs($,'Usage').click();
   const pref=$('preferences'),asked=()=>sent.filter(r=>r.type==='limits'),{id}=asked().at(-1);
   assert.match(pref.textContent,/Checking limits/);
+  const limits=pref.querySelector('.limits'),range=pref.querySelector('[aria-label=Range]');
+  assert(limits.hidden);assert(!range.hidden);
+  [...pref.querySelectorAll('.usage-choice button')].find(b=>b.textContent==='Limits').click();
+  assert(!limits.hidden);assert(range.hidden);assert(pref.querySelector('.usage-body').hidden);
   emit('limits',{id:'stale',agents:[],silent:[]});assert.match(pref.textContent,/Checking limits/);
   emit('limits',{id,agents:['claude','antigravity','opencode'],silent:['pi','cursor']});
   assert.equal(pref.querySelectorAll('.limit-agent.waiting').length,3);

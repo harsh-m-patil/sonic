@@ -220,7 +220,6 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .settings-todo .line {margin-top:12px;font-size:.9375rem}
 .settings-todo .line span {flex:1}
 .settings-todo button {flex:none;background:var(--primary);color:var(--on-primary)}
-.limits {margin-bottom:24px}
 .limit-agent {padding-bottom:16px}
 .limit-agent+.limit-agent {border-top:1px solid var(--line)}
 .limit-agent.waiting {min-height:180px} /* Room for two limits, so little moves when they arrive. */
