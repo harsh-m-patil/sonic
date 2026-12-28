@@ -220,6 +220,20 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .settings-todo .line {margin-top:12px;font-size:.9375rem}
 .settings-todo .line span {flex:1}
 .settings-todo button {flex:none;background:var(--primary);color:var(--on-primary)}
+.limits {margin-bottom:24px}
+.limit-agent {padding-bottom:16px}
+.limit-agent+.limit-agent {border-top:1px solid var(--line)}
+.limit-agent.waiting {min-height:180px} /* Room for two limits, so little moves when they arrive. */
+.limit,.limit-note {margin:0 16px}
+.limit-note {font-size:.875rem;line-height:1.45;overflow-wrap:anywhere}
+.limit+.limit {margin-top:14px}
+.limit p {display:flex;justify-content:space-between;gap:12px;margin:0 0 6px;font-size:.875rem;color:var(--ink)}
+.limit b {flex:none;font-weight:550;font-variant-numeric:tabular-nums}
+.limit small {display:block;margin-top:6px;font-size:.75rem;color:var(--dim)}
+.limit-bar {height:6px;border-radius:var(--pill);background:var(--raised);overflow:hidden}
+.limit-bar i {display:block;height:100%;border-radius:var(--pill)}
+.limit.full b {color:var(--red)}
+.limit.full i {background:var(--red)}
 .usage-choice {display:flex;gap:2px;margin-bottom:10px;padding:3px;border-radius:var(--pill);background:var(--panel)}
 .usage-choice button {flex:1;padding:0 8px;border-radius:var(--pill);font-size:.875rem;font-weight:500;color:var(--dim)}
 .usage-choice button[aria-pressed=true] {background:var(--raised);color:var(--ink)}

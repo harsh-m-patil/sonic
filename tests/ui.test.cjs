@@ -1764,6 +1764,26 @@ test('usage adds up a range, switches to cost and reads one day',()=>{
   assert.equal(hero(),'$12.50');assert.match(plot.getAttribute('aria-valuetext'),/Claude \$12\.50/);
 });
 
+test('usage shows plan limits as each agent answers',()=>{
+  const {$,sent,emit,start}=app();start();$('menu').click();$('workspaceSettings').click();prefs($,'Usage').click();
+  const pref=$('preferences'),asked=()=>sent.filter(r=>r.type==='limits'),{id}=asked().at(-1);
+  assert.match(pref.textContent,/Checking limits/);
+  emit('limits',{id:'stale',agents:[],silent:[]});assert.match(pref.textContent,/Checking limits/);
+  emit('limits',{id,agents:['claude','antigravity','opencode'],silent:['pi','cursor']});
+  assert.equal(pref.querySelectorAll('.limit-agent.waiting').length,3);
+  assert.match(pref.textContent,/Pi Durable and Cursor don’t share plan limits/);
+  emit('limits',{id,harness:'claude',plan:'Pro',limits:[{name:'5 hours',used:27.6,resets:Date.now()+1000},{name:'7 days',used:.4,resets:null}]});
+  emit('limits',{id,harness:'antigravity',plan:'Google AI Pro',limits:[{name:'7 days',used:100,resets:Date.now()+3*86400000}]});
+  emit('limits',{id,harness:'opencode',error:'OpenCode stopped'});
+  const [five,week,full]=pref.querySelectorAll('.limit');
+  assert.match(five.textContent,/5 hours28% usedResets /);assert.equal(five.querySelector('[role=meter]').getAttribute('aria-valuenow'),'28');
+  assert.match(week.textContent,/<1% used$/);assert.match(full.textContent,/Limit reached/);assert(full.classList.contains('full'));
+  assert.match(pref.textContent,/OpenCode stopped/);
+  [...pref.querySelectorAll('.limits button')].find(b=>b.textContent==='Try again').click();
+  assert.equal(asked().length,2);assert.equal(pref.querySelectorAll('.limit').length,3); // Numbers stay while it asks again.
+  assert.equal(pref.querySelectorAll('.limit-agent.waiting').length,1);
+});
+
 test('usage explains a failure and offers another try',()=>{
   const {$,sent,emit,start}=app();start();$('menu').click();$('workspaceSettings').click();prefs($,'Usage').click();
   emit('error',{command:'usage',id:sent.findLast(r=>r.type==='usage').id,error:'Disk problem'});

@@ -50,9 +50,10 @@ function usageChoice(label,options,selected,choose) {
   return wrap;
 }
 function usagePage() {
-  const body=el('div','usage-body');
+  const body=el('div','usage-body'),limits=el('section','limits');
   usageFill=()=>body.replaceChildren(...usageContent());usageFill();
-  return [usageChoice('Show',[['tokens','Tokens'],['cost','Cost']],usageMetric,id=>{usageMetric=id;}),
+  limitsFill=()=>limits.replaceChildren(...limitsContent());limitsFill();
+  return [limits,usageChoice('Show',[['tokens','Tokens'],['cost','Cost']],usageMetric,id=>{usageMetric=id;}),
     usageChoice('Range',[[7,'7 days'],[30,'30 days'],[90,'90 days']],usageRange,id=>{usageRange=id;usageDay=null;}),body];
 }
 function usageContent() {
@@ -94,6 +95,62 @@ function usageNotes(rows) {
   if(usageData.skipped) notes.push('Some history could not be read, so the real numbers are higher.');
   if(termuxRuntime()) notes.push('Includes Claude, Pi and OpenCode sessions you ran in Termux, for as long as they keep their history. Claude deletes its own after 30 days unless you change that. Cursor and Antigravity count from Sonic only, starting with this version.');
   return notes.map(settingsNote);
+}
+// How much of each plan is used. Agents answer one at a time, because each has to start first.
+let limits={},limitsRequest='',limitsFill=null;
+function requestLimits() {
+  // Earlier numbers stay until new ones arrive. Failures go back to waiting.
+  limits={...limits,error:'',answers:Object.fromEntries(Object.entries(limits.answers || {}).filter(([,answer])=>!answer.error))};
+  limitsRequest=rpc('limits');
+}
+function limitsResult(e) {
+  if(e.id!==limitsRequest) return;
+  if(e.harness) limits.answers={...limits.answers,[e.harness]:e};
+  else if(e.error) limits.error=e.error;
+  else {limits.agents=e.agents;limits.silent=e.silent;}
+  if(settingsOpen() && settingsView==='usage') limitsFill();
+}
+const andList=words=>words.length>1?words.slice(0,-1).join(', ')+' and '+words.at(-1):words[0];
+function limitResets(at) {
+  const date=new Date(at),time={hour:'numeric',minute:'2-digit'};
+  return 'Resets '+(date.toDateString()===new Date().toDateString()?date.toLocaleTimeString('en-US',time):
+    date.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',...time}));
+}
+function limitMeter(harness,{name,used,resets,note}) {
+  const item=el('div','limit'),bar=el('div','limit-bar'),fill=el('i'),line=el('p'),full=used>=100;
+  const amount=full?'Limit reached':`${used>0 && used<1?'<1':Math.min(99,Math.round(used))}% used`;
+  fill.dataset.slot=USAGE_SLOTS[harness];fill.style.width=`${Math.min(100,Math.max(0,used))}%`;
+  item.classList.toggle('full',full);bar.append(fill);
+  bar.setAttribute('role','meter');bar.setAttribute('aria-label',`${HARNESSES[harness]}, ${name}`);
+  bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');
+  bar.setAttribute('aria-valuenow',String(Math.min(100,Math.round(used))));bar.setAttribute('aria-valuetext',amount);
+  line.append(el('span','',name),el('b','',amount));item.append(line,bar);
+  const small=[note,resets && limitResets(resets)].filter(Boolean).join(' · ');
+  if(small) item.append(el('small','',small));
+  return item;
+}
+const NO_LIMITS={claude:'No plan limits. They come with a Claude subscription, not an API key.',
+  opencode:'No plan limits. They come with OpenCode Go or a Console workspace.',antigravity:'Antigravity reported no limits.'};
+function limitsContent() {
+  const {agents,silent=[],answers={},error}=limits;
+  const retry=()=>button('Try again',()=>{requestLimits();limitsFill();},'secondary');
+  if(error) return [settingsCaption('Limits'),el('p','error',error),retry()];
+  if(!agents) return [settingsCaption('Limits'),settingsNote('Checking limits…')];
+  const cards=agents.map(id=>{
+    const answer=answers[id],card=el('div','limit-agent');
+    card.append(plainRow(harnessMark(id),HARNESSES[id],answer?.plan || ''));
+    if(!answer) {card.classList.add('waiting');card.append(el('p','limit-note','Checking…'));}
+    else if(answer.error) card.append(el('p','limit-note',answer.error));
+    else if(!answer.limits.length) card.append(el('p','limit-note',NO_LIMITS[id]));
+    else card.append(...answer.limits.map(limit=>limitMeter(id,limit)));
+    return card;
+  });
+  const out=[settingsCaption('Limits')];
+  if(cards.length) out.push(settingsGroup(...cards));
+  if(agents.some(id=>answers[id]?.error)) out.push(retry());
+  if(silent.length) out.push(settingsNote(`${andList(silent.map(id=>HARNESSES[id]))} ${silent.length>1?'don’t':'doesn’t'} share plan limits with Sonic.`));
+  else if(!cards.length) out.push(settingsNote('No agents are set up yet.'));
+  return out;
 }
 // Stacked bars, one per day. Drag, tap or use the arrow keys to read a day.
 function usageChart(rows,from,agents,cost,sessions) {

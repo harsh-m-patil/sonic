@@ -1292,6 +1292,7 @@ window.receive=e=>{
   if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
   if(e.kind==='claude_setup' || e.kind==='error' && e.command==='claude_setup') return claudeResult(e);
   if(e.kind==='usage' || e.kind==='error' && e.command==='usage') return usageResult(e);
+  if(e.kind==='limits' || e.kind==='error' && e.command==='limits') return limitsResult(e);
   if(e.kind==='terminal' || e.kind==='terminal_exit' || e.kind==='error' && e.command?.startsWith('terminal_')) return terminalEvent(e);
   if(e.kind==='termux_access') return rollAccess(e);
   if(e.kind==='termux_setup') return rollSetup(e);

@@ -87,9 +87,8 @@ function claudeHistory(messages, format) {
   return {rows, tokens: [...usage.values()].reduce((sum, n) => sum + n, 0)};
 }
 
-// Start Claude without a prompt: it reports its models without a model request.
-let claudeModels;
-async function listClaudeModels(cwd) {
+// Start Claude without a prompt, so asking it something makes no model request.
+async function claudeProbe(cwd, ask) {
   const sdk = await loadClaudeSdk();
   let finish;
   const idle = new Promise(resolve => { finish = resolve; });
@@ -99,18 +98,22 @@ async function listClaudeModels(cwd) {
   });
   let timer;
   try {
-    const init = await Promise.race([probe.initializationResult(),
+    return await Promise.race([ask(probe),
       new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Claude took too long to start.')), 60_000); })]);
-    claudeModels = init.models.map(m => ({
-      id: m.value, name: m.displayName || m.value, provider: 'claude', vision: true, auto: !!m.supportsAutoMode,
-      levels: m.supportsEffort ? m.supportedEffortLevels || [] : [],
-    }));
-    return claudeModels;
   } finally {
     clearTimeout(timer);
     finish();
     probe.close();
   }
+}
+let claudeModels;
+async function listClaudeModels(cwd) {
+  const init = await claudeProbe(cwd, probe => probe.initializationResult());
+  claudeModels = init.models.map(m => ({
+    id: m.value, name: m.displayName || m.value, provider: 'claude', vision: true, auto: !!m.supportsAutoMode,
+    levels: m.supportsEffort ? m.supportedEffortLevels || [] : [],
+  }));
+  return claudeModels;
 }
 
 async function openClaude(dir, thread, emit, deps) {
