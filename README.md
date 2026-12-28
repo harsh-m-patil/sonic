@@ -43,7 +43,7 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 - **Review:** **⋯ → Git changes** shows each file against the last commit, staged or not. **⋯ → Files** browses the project.
 - **Comments:** tap a line to comment on it, then tap a line number to extend the selection. Comments wait in the composer and go with your next message.
 - **Editing:** tap **Edit** in any open file. Sonic warns before replacing a file that changed after you opened it. Files up to 512 KB, UTF-8 only.
-- **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev. **Limits** shows how much of your Claude, Antigravity and OpenCode plans is used and when they reset. Cursor and Pi have no way to read theirs.
+- **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev. The **Limits** tab shows how much of your Claude, Antigravity and OpenCode plans is used and when they reset. Cursor and Pi have no way to read theirs.
 - **Terminal:** the terminal button in the Inbox opens a Termux shell in your home folder, and **⋯ → Terminal** opens one in the thread's project. Shells keep running until you type `exit` or Sonic disconnects.
 
 ## Security

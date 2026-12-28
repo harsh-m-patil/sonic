@@ -53,8 +53,13 @@ function usagePage() {
   const body=el('div','usage-body'),limits=el('section','limits');
   usageFill=()=>body.replaceChildren(...usageContent());usageFill();
   limitsFill=()=>limits.replaceChildren(...limitsContent());limitsFill();
-  return [limits,usageChoice('Show',[['tokens','Tokens'],['cost','Cost']],usageMetric,id=>{usageMetric=id;}),
-    usageChoice('Range',[[7,'7 days'],[30,'30 days'],[90,'90 days']],usageRange,id=>{usageRange=id;usageDay=null;}),body];
+  const range=usageChoice('Range',[[7,'7 days'],[30,'30 days'],[90,'90 days']],usageRange,id=>{usageRange=id;usageDay=null;});
+  const show=()=>{
+    const plans=usageMetric==='limits';
+    limits.hidden=!plans;range.hidden=body.hidden=plans;
+  };
+  show();
+  return [usageChoice('Show',[['tokens','Tokens'],['cost','Cost'],['limits','Limits']],usageMetric,id=>{usageMetric=id;show();}),range,limits,body];
 }
 function usageContent() {
   if(!usageData) return usageError?[el('p','error',usageError),button('Try again',()=>{requestUsage();usageFill();},'secondary')]:[el('p','','Adding up usage…')];
@@ -134,8 +139,8 @@ const NO_LIMITS={claude:'No plan limits. They come with a Claude subscription, n
 function limitsContent() {
   const {agents,silent=[],answers={},error}=limits;
   const retry=()=>button('Try again',()=>{requestLimits();limitsFill();},'secondary');
-  if(error) return [settingsCaption('Limits'),el('p','error',error),retry()];
-  if(!agents) return [settingsCaption('Limits'),settingsNote('Checking limits…')];
+  if(error) return [el('p','error',error),retry()];
+  if(!agents) return [settingsNote('Checking limits…')];
   const cards=agents.map(id=>{
     const answer=answers[id],card=el('div','limit-agent');
     card.append(plainRow(harnessMark(id),HARNESSES[id],answer?.plan || ''));
@@ -145,7 +150,7 @@ function limitsContent() {
     else card.append(...answer.limits.map(limit=>limitMeter(id,limit)));
     return card;
   });
-  const out=[settingsCaption('Limits')];
+  const out=[];
   if(cards.length) out.push(settingsGroup(...cards));
   if(agents.some(id=>answers[id]?.error)) out.push(retry());
   if(silent.length) out.push(settingsNote(`${andList(silent.map(id=>HARNESSES[id]))} ${silent.length>1?'don’t':'doesn’t'} share plan limits with Sonic.`));
