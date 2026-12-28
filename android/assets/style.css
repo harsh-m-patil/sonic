@@ -405,7 +405,12 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #model:disabled {opacity:1}
 #model>em {flex:none;font-style:normal;color:var(--accent)}
 #model>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#paste {grid-column:3}
+#ring {grid-column:3}
+#ring svg {width:19px;height:19px;stroke-width:2.6;transform:rotate(-90deg)}
+#ring circle {stroke:var(--line)}
+#ring #ringFill {stroke:var(--action-ink);stroke-linecap:butt}
+#ring[data-level=high] #ringFill {stroke:var(--accent)}
+#ring[data-level=full] #ringFill {stroke:var(--red)}
 #steer {grid-area:4/4}
 #dictate {grid-column:5}
 #send {grid-column:6;--action:var(--ink);--action-ink:var(--bg)}

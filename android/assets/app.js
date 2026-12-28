@@ -598,7 +598,7 @@ function open(thread,resume=false,model=null) {
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
-  activity='';outcome='Ready';setTokens(0);
+  activity='';outcome='Ready';setTokens(0);ringRequest='';paintRing();
   importing=false;pendingImages=[];setImages(kept);sync();
   clearTimeout(startupTimer);
   if(choosing) return showPicker();
@@ -1057,10 +1057,11 @@ function resize() {
   if(composer.dataset.mode!==mode) {composer.dataset.mode=mode;scroll();}
   $('collapse').hidden=!editing;
   $('model').hidden=mode==='compact';
-  $('paste').hidden=mode==='compact';
+  $('ring').hidden=mode==='compact';
   const canSend=!importing && !!(draft.value.trim() || images.length);
-  $('attachMenu').disabled=$('dictate').disabled=$('paste').disabled=phase!=='ready' || importing;
-  $('attach').disabled=$('paste').disabled || images.length>=imageLimit;
+  $('attachMenu').disabled=$('dictate').disabled=phase!=='ready' || importing;
+  $('attach').disabled=$('attachMenu').disabled || images.length>=imageLimit;
+  $('ring').disabled=phase!=='ready';
   $('send').hidden=!busy && !canSend;
   $('send').disabled=!choosing && phase!=='ready' || stopping || (!busy && (!canSend || needsProvider()));
   $('steer').hidden=!busy || !canSend || stopping || needsProvider();
@@ -1073,7 +1074,7 @@ $('collapse').onclick=()=>draft.blur();
 draft.oninput=()=>{resize();persistDraft();updateSuggest()};
 // Keep the insertion point and IME when tapping inline actions. Keyboard
 // navigation can still move focus to the buttons normally.
-for(const id of ['send','steer','paste','attachMenu','model','dictate','collapse']) $(id).onmousedown=e=>{
+for(const id of ['send','steer','ring','attachMenu','model','dictate','collapse']) $(id).onmousedown=e=>{
   if(document.activeElement===draft) e.preventDefault();
 };
 draft.onkeydown=e=>{
@@ -1083,7 +1084,7 @@ draft.onkeydown=e=>{
     e.preventDefault();
     if(!e.repeat && !stopping && !importing && (draft.value.trim() || images.length)) $(busy?'steer':'send').click();
   }
-  if(e.key==='v' && !e.shiftKey) {e.preventDefault();$('paste').click();}
+  if(e.key==='v' && !e.shiftKey) {e.preventDefault();pasteClipboard();}
 };
 scroller.onscroll=()=>{
   following=scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<65;
@@ -1307,7 +1308,7 @@ window.receive=e=>{
       {
         const moved=selectedModel?.id!==e.model?.id || selectedModel?.provider!==e.model?.provider;
         selectedModel=e.model;level=e.level;sync();
-        if(moved) refreshPicker();else effort?.sync();
+        if(moved) {refreshPicker();if(phase==='ready') requestRing();}else effort?.sync();
         applyWantedLevel();
       }
       break;
@@ -1330,7 +1331,7 @@ window.receive=e=>{
         }
         clearPending();
       }
-      sync();following=true;scroll();applyWantedLevel();break;
+      sync();following=true;scroll();applyWantedLevel();requestRing();break;
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
       approval=e;setRun(current.session,'Review');updateActivity();break;
@@ -1351,7 +1352,7 @@ window.receive=e=>{
       }
       if(e.body) renderAnswer(preview || answer(),e);
       else if(preview) preview.remove();
-      if(!e.history) updateActivity('Working…');
+      if(!e.history) {updateActivity('Working…');requestRing();}
       preview=null;if(e.error) add(el('div','error',e.error));scroll();break;
     case 'notice':add(el('div','notice',e.body));updateActivity(e.body);break;
     case 'tool':tools.start(e);updateActivity();scroll();break;
@@ -1360,6 +1361,7 @@ window.receive=e=>{
       busy=stopping=false;
       setRun(current.session,null,e.aborted?null:e.failed || outcome==='Failed'?'Failed':$('chat').hidden?'Finished':null);
       preview=approval=null;tools.reset();clearPending();
+      requestRing();
       if(sheet==='context') requestContext();
       if(e.aborted) {outcome='Stopped';add(el('p','notice','Stopped.'));}
       sync();scroll();break;

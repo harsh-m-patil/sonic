@@ -216,8 +216,9 @@ async function openClaude(dir, thread, emit, deps) {
   }
   // A prompt and the context view can both start Claude. Start it once.
   const ready = async () => !!query || (starting ??= start().finally(() => { starting = null; }));
-  // Makes no model request.
-  async function context() {
+  // Makes no model request. A passive request does not start Claude either.
+  async function context(passive) {
+    if (passive && !query) return {used: 0, rows: []};
     if (!await ready() || !query) throw Error('Claude is stopping. Try again.');
     const {totalTokens: used, maxTokens: max, categories} = await query.getContextUsage({detail: 'summary'});
     return {used, max, rows: categories.filter(c => c.kind === 'used'), reserve: categories.find(c => c.kind === 'buffer')?.tokens};

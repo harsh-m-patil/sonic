@@ -67,5 +67,5 @@ export const composer = `<div id="composer" data-mode="filled">
   <textarea id="draft" rows="2">Make the export button easier to find on small screens</textarea>
   <button id="attachMenu" class="icon-btn">${icon('plus')}</button>
   <button id="model"><div class="harness-icon harness-logo">${icon('harness-pi')}</div><span>Claude Opus 5.6</span>${icon('down')}</button>
-  <button id="paste" class="icon-btn">${icon('clipboard')}</button><button id="dictate" class="icon-btn">${icon('mic')}</button><button id="send" class="icon-btn">${icon('up')}</button>
+  <button id="ring" class="icon-btn"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle id="ringFill" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="35 100"/></svg></button><button id="dictate" class="icon-btn">${icon('mic')}</button><button id="send" class="icon-btn">${icon('up')}</button>
 </div>`

@@ -386,7 +386,7 @@ async function main() {
           respond({cursor:await cursorAuth.logout()});
         }
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
-        else if(type==='context') child.context().then(respond,fail);
+        else if(type==='context') child.context(!!req.passive).then(respond,fail);
         else if(type==='commands') listOffers(child).then(respond,fail);
         else if(type==='files') findFiles(child,req.query).then(respond,fail);
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);

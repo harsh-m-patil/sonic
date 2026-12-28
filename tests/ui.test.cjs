@@ -12,13 +12,14 @@ const home = '/data/data/com.termux/files/home';
 // Exercise the offline WebView's message boundary without Android or a running model.
 function app(threads = [], configured = false, storage, browser = {}, device = {}) {
   const {window, document} = parseHTML(html);
-  const sent = [], copied = [], frames = [];
+  const sent = [], rings = [], copied = [], frames = [];
   const local = storage || new Map([['threads', JSON.stringify(threads)]]);
   if (configured) local.set('configured','1');
   const $ = id => document.getElementById(id);
   $('problem').scrollIntoView = () => {};
   const Device = {
-    send: line => sent.push(JSON.parse(line)), copy: text => copied.push(text),
+    // The ring's background requests are kept apart from what the user asked for.
+    send: line => {const request=JSON.parse(line);(request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
     notifications:()=>sent.push({type:'notifications'}),settings:()=>sent.push({type:'settings'}),
     diff:(...args)=>sent.push({type:'nativeDiff',args}),
     html:(...args)=>sent.push({type:'nativeHTML',args}),
@@ -52,7 +53,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     emit('state',{model:{id:'local',name:'Example'},level:'low'});
     emit('ready');
   }
-  return {window,document,$,copied,sent,emit,start,choose,frames,local};
+  return {window,document,$,copied,sent,rings,emit,start,choose,frames,local};
 }
 
 test('setup supports retry and back, including automatic reconnect',()=>{
@@ -520,20 +521,35 @@ test('context usage shows reported and estimated breakdowns, refreshes after a t
   emit('context',{id:sent.at(-1).id,used:0,rows:[]});assert.match($('content').textContent,/Nothing to show yet/);
 });
 
+test('context ring follows passive usage reports and ignores stale or unsized ones',()=>{
+  const {$,start,emit,sent,rings}=app();start();
+  const request=()=>rings.at(-1);
+  const fill=()=>$('ringFill').getAttribute('stroke-dasharray');
+  const first=request().id;
+  emit('context',{id:first,used:50000,max:200000,rows:[]});
+  assert.equal(fill(),'25 100');assert.match($('ring').getAttribute('aria-label'),/25% full/);
+  emit('idle');assert.notEqual(request().id,first);
+  emit('context',{id:first,used:1,max:2,rows:[]});assert.equal(fill(),'25 100');
+  emit('context',{id:request().id,used:190000,max:200000,rows:[]});
+  assert.equal(fill(),'95 100');assert.equal($('ring').dataset.level,'full');
+  emit('idle');emit('context',{id:request().id,used:1000,sizes:{user:300}});assert.equal(fill(),'0 100');
+  $('ring').click();assert.equal($('veil').dataset.view,'context');assert.equal(sent.at(-1).type,'context');
+});
+
 test('composer compacts after sending and steering, while preserving unsent drafts',()=>{
   const {$,start,emit,window,sent}=app();start();
   const editor=$('draft'),mode=()=>$('composer').dataset.mode;
   assert.equal(mode(),'compact');assert($('send').hidden && $('model').hidden && !$('dictate').hidden);
   assert(!$('send').classList.contains('primary'));
-  assert($('paste').hidden);
+  assert($('ring').hidden);
   editor.focus();assert.equal(mode(),'editing');assert(!$('model').hidden);
-  assert(!$('paste').hidden);
+  assert(!$('ring').hidden);
   window.innerWidth=360;window.innerHeight=460;window.dispatchEvent(new window.Event('resize'));
   editor.value='test\n'.repeat(100);editor.oninput();
   assert.equal(mode(),'editing');assert(!editor.style.height);assert(!$('send').hidden);
   $('send').click();assert.equal(sent.at(-1).type,'prompt');
   assert.equal(mode(),'compact');assert.equal(editor.value,'');
-  assert($('collapse').hidden && $('model').hidden && $('paste').hidden);
+  assert($('collapse').hidden && $('model').hidden && $('ring').hidden);
   assert.equal($('send').getAttribute('aria-label'),'Stop');
   editor.focus();editor.value='follow up';editor.oninput();
   assert(!$('steer').hidden && $('dictate').hidden && !$('send').disabled);
@@ -583,7 +599,8 @@ test('picker and paste support previews, removal, image-only prompts and retry',
     assert($('send').disabled);emit('attachment',{epoch:request.epoch,data});
   };
   attach('YQ==');attach('Yg==');
-  $('paste').click();assert.equal(sent.at(-1).type,'paste');
+  const paste=()=>{$('attachMenu').click();[...$('content').querySelectorAll('.row')].at(-1).click()};
+  paste();assert.equal(sent.at(-1).type,'paste');
   emit('attachment',{epoch:sent.at(-1).epoch,data:'Yw=='});
   assert($('attach').disabled);assert.equal($('attachments').querySelectorAll('img').length,3);
   $('attachments').querySelector('button').click();
@@ -614,7 +631,7 @@ test('text paste replaces the selection and stale or failed image imports do not
   assert.equal($('toast').textContent,'Unreadable');assert(!$('send').disabled);
   $('attach').click();emit('attachment',{epoch});assert(!$('attach').disabled);
   $('attach').click();$('new').click();emit('ready');
-  $('paste').click();emit('attachment',{epoch,data:'YQ=='});
+  field.onkeydown({key:'v',ctrlKey:true,preventDefault(){}});emit('attachment',{epoch,data:'YQ=='});
   emit('attachment',{epoch:sent.at(-1).epoch,data:'Yg=='});
   assert.equal($('attachments').childElementCount,1);
   assert.equal($('attachments').querySelector('img').src,'data:image/jpeg;base64,Yg==');
@@ -665,7 +682,7 @@ test('steering an image preserves stop and a rejected direction restores its att
   const {$,start,sent,emit}=app();start();
   $('ideas').querySelector('button').click();$('send').click();
   assert(!('images' in sent.at(-1)));
-  $('paste').click();assert(!$('send').disabled);
+  $('draft').onkeydown({key:'v',ctrlKey:true,preventDefault(){}});assert(!$('send').disabled);
   emit('attachment',{epoch:sent.at(-1).epoch,data:'YQ=='});
   assert(!$('steer').hidden);$('steer').click();
   const request=sent.at(-1);assert.equal(request.type,'steer');assert.equal(request.images[0].data,'YQ==');
