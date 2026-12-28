@@ -307,7 +307,7 @@ async function main() {
   };
   // A parent holds a reference while collecting the exact submission's answer.
   // Changing the selected view never changes who receives that answer.
-  async function acquire(cwd,session,seed,harness) {
+  async function acquire(cwd,session,seed,harness,approvals) {
     if(!/^[a-f0-9-]{36}$/.test(session)) throw Error('Invalid session');
     // A background run can finish just as it is reopened. Wait for its
     // single-writer lock to be released before creating a replacement.
@@ -326,13 +326,14 @@ async function main() {
     if(!thread) {
       const dir=path.join(home,'.pi','pocket',createHash('sha256').update(cwd).digest('hex'));
       fs.mkdirSync(dir,{recursive:true,mode:0o700});
-      thread={cwd,session,holds:0,harness};
+      thread={cwd,session,holds:0,harness,dir,approvals};
       threads.set(session,thread);
       const forward=joinDeltas(send);
       const emit=event=>{
         if(threads.get(session)!==thread || thread.closing) return;
         const background=thread!==selected;
         if(event.kind==='user' && event.body) event={...event,body:visibleText(event.body)};
+        if(event.kind==='state') event={...event,approvals:thread.mode};
         if(!background || ['approval','idle','closed'].includes(event.kind))
           forward({...event,session,epoch:thread.epoch});
         if(event.kind==='closed') release(thread);
@@ -347,8 +348,8 @@ async function main() {
     if(thread.closing) throw Error('Thread closed');
     return thread;
   }
-  async function open({cwd,session,epoch,harness,model}) {
-    const thread=await acquire(folder(cwd),session,undefined,harness);
+  async function open({cwd,session,epoch,harness,model,approvals}) {
+    const thread=await acquire(folder(cwd),session,undefined,harness,approvals);
     const previous=selected;
     selected=thread;thread.holds--;
     if(previous && previous!==thread) retire(previous);
@@ -414,6 +415,10 @@ async function main() {
           respond({cursor:await cursorAuth.logout()});
         }
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
+        else if(type==='set_approvals') {
+          await changeMode(child.dir,child,req.mode);
+          await child.command({type:'get_state'});
+        }
         else if(type==='context') child.context(!!req.passive).then(respond,fail);
         else if(type==='commands') listOffers(child).then(respond,fail);
         else if(type==='files') findFiles(child,req.query).then(respond,fail);

@@ -42,12 +42,13 @@ function agyResult(format, call) {
   return format.result(call.toolCallId, {content: String(body || '').slice(0, 8000)}, call.status === 'failed' || code > 0);
 }
 
-// What Sonic lets through without asking: reading, and edits inside the project.
-function agyAllowed(cwd, call) {
+// What Sonic lets through without asking: reading, and edits inside the project unless every edit is reviewed.
+function agyAllowed(cwd, call, mode) {
+  if (mode === 'full') return true;
   if (['read', 'search', 'think'].includes(call.kind)) return true;
   if (/^(Run mcp_sonic_|MCP Tool )subagent/.test(call.title || '') &&
       (call.title.startsWith('Run ') || call.rawInput?.ServerName === 'sonic')) return true;
-  if (call.kind !== 'edit') return false;
+  if (call.kind !== 'edit' || mode === 'ask') return false;
   const files = [...(call.locations || []), ...(call.content || []).filter(c => c.type === 'diff')].map(x => x.path);
   return files.length > 0 && files.every(file => {
     const relative = path.relative(cwd, path.resolve(cwd, String(file)));
@@ -86,8 +87,8 @@ async function openAntigravity(dir, thread, emit, deps) {
 
   const showApproval = () => {
     if (!approvals.length) return;
-    const {id, body, action} = approvals[0];
-    emit({kind: 'approval', id, body, grant: 'actions', ...(action && {action})}); // A grant covers every tool.
+    const {id, body, title, action} = approvals[0];
+    emit({kind: 'approval', id, body, ...(title && {title}), grant: 'actions', ...(action && {action})}); // A grant covers every tool.
   };
   function answerApproval(item, allow) {
     const index = approvals.indexOf(item);
@@ -103,11 +104,13 @@ async function openAntigravity(dir, thread, emit, deps) {
     const select = choice => ({outcome: 'selected', optionId: choice.optionId});
     // Antigravity also asks questions this way. Sonic has no sheet for them.
     if (!once || !reject || stopping || closing) return {outcome: 'cancelled'};
-    if (granted || agyAllowed(cwd, call)) return select(once);
+    if (granted || agyAllowed(cwd, call, thread.mode)) return select(once);
     const input = call.rawInput || {};
     const allow = await new Promise(resolve => {
       const command = input.CommandLine || input.command_line || input.command;
-      approvals.push({id: session+':'+call.toolCallId, resolve, action: !command, body: command || [call.title || call.kind || AGY_DENIED, JSON.stringify(input).slice(0, 2000)].join(': ')});
+      const diffs = call.kind === 'edit' ? (call.content || []).filter(c => c.type === 'diff') : [];
+      approvals.push({id: session+':'+call.toolCallId, resolve, action: !command, body: command || [call.title || call.kind || AGY_DENIED, JSON.stringify(input).slice(0, 2000)].join(': '),
+        ...(diffs.length === 1 && editReview(cwd, diffs[0].path, [[diffs[0].oldText, diffs[0].newText]]))});
       if (approvals.length === 1) showApproval();
     });
     return stopping || closing ? {outcome: 'cancelled'} : select(allow ? once : reject);

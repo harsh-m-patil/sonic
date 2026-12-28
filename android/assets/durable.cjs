@@ -108,7 +108,8 @@ async function listPiModels(login) {
   finally {await models.dispose();}
 }
 
-async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
+async function openDurable(dir,thread,emit,launch,seed,deps) {
+  const {cwd,session}=thread;
   const {login}=deps;
   const engine=await loadEngine();
   const {durable,ctx,schema,storage,environment,coding,ai,estimate,search}=engine;
@@ -138,7 +139,7 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
   // A tool replay reuses the same child IDs, and each child's first input
   // has a durable requestId. Neither side of a restart duplicates work.
   async function delegate(tasks,selection,api,context) {
-    const plan=()=>planSubagents(tasks,{session,cwd,lineage,harness:'pi',selection},deps);
+    const plan=()=>planSubagents(tasks,{session,cwd,lineage,harness:'pi',selection,mode:thread.mode},deps);
     const children=api ? await api.memo('subagents',context) || await api.memo('subagents',await plan(),context) : await plan();
     await harness.commit(async tx=>{
       const doc=await tx.doc(Lineage);
@@ -162,21 +163,25 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
   // Each signal belongs to one tool task. Park before execution; only the
   // explicit decision persists. A task-wide grant never survives a restart.
   const Approval=defineSignal({name:'sonic.approval',version:1,schema:schema.obj({allow:schema.bool()})});
-  let granted=false,pending,shown,stopping=false;
+  const granted=new Set(); // Kinds of work.
+  const kinds={bash:'commands',edit:'edits',write:'edits'};
+  let pending,shown,stopping=false;
   registry.install(defineExtension({name:'sonic',tools,hooks:[
     hook(GenerationTask,{
-      onRunEnd(){granted=false;},
+      onRunEnd(){granted.clear();},
       afterResponse(message) {
         // Provider errors can echo a rejected key. Redact before Durable stores it.
         if(login && message.errorMessage) message.errorMessage=login.redact(message.errorMessage);
       }
     }),
     hook(ToolTask,{async beforeTool(call,api,context) {
-      if(call.name!=='bash') return;
+      const kind=kinds[call.name],args=call.arguments;
+      if(!kind) return;
       const decision=await api.readSignal(Approval,'decision',context);
-      if(decision) return decision.value?.allow ? undefined : {block:'Command not approved. Do not retry it.'};
-      if(granted) return;
-      pending={task:api.taskId,id:session+':'+api.taskId,body:call.arguments.command};
+      if(decision) return decision.value?.allow ? undefined : {block:deniedNote(kind)};
+      if(granted.has(kind) || !mustAsk(thread.mode,kind)) return;
+      pending={task:api.taskId,id:session+':'+api.taskId,kind,card:kind==='commands'?{body:args.command}:
+        editReview(cwd,args.path,Array.isArray(args.edits)?args.edits.map(e=>[e?.oldText,e?.newText]):[[args.oldText,args.newText ?? args.content ?? args.edits]])};
       return {sleep:{signals:[Approval.key('decision')]}};
     }})
   ]}));
@@ -276,7 +281,7 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
     // can stay 'sleeping' throughout. Observe the actual task parking instead.
     function publishApproval() {
       if(pending && shown!==pending.id && graph.value.tasks[pending.task]?.state.status==='sleeping') {
-        shown=pending.id;emit({kind:'approval',id:pending.id,body:pending.body});
+        shown=pending.id;emit({kind:'approval',id:pending.id,...pending.card});
       }
     }
     graph=await harness.watchTaskGraph(ctx);
@@ -365,14 +370,14 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
           if(!pending || pending.id!==req.request || shown!==req.request) throw Error('This approval is no longer pending.');
           const question=pending;
           const allow=req.value==='Allow once' || req.value==='Allow for task';
-          granted=req.value==='Allow for task';
+          if(req.value==='Allow for task') granted.add(question.kind);
           try {
             if(await harness.signal(question.task,Approval,'decision',{allow},ctx)!=='delivered') throw Error('Approval expired.');
-          } catch(err) {granted=false;throw err;}
+          } catch(err) {granted.delete(question.kind);throw err;}
           if(pending===question) pending=null;
           return;
         }
-        case 'abort':stopping=true;granted=false;await root.abort(ctx);return;
+        case 'abort':stopping=true;granted.clear();await root.abort(ctx);return;
         case 'prompt':case 'steer': {
           if(!current) throw Error(embedded?'Sign in to a provider or add an API key in Sonic.':'No model available. Run /login in Pi and reopen the thread.');
           if(req.compact) return void compact(req).catch(err=>emit({kind:'error',command:'prompt',error:err.message}));

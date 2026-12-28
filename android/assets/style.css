@@ -410,7 +410,7 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
   position:relative;
   --surface:var(--bg-elevated);--action:var(--raised);--action-ink:var(--dim);
   --grip:0px;--editor:clamp(48px,18vh,94px);
-  display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto auto;align-items:center;
+  display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto auto auto;align-items:center;
   grid-template-rows:var(--grip) auto var(--editor) minmax(44px,auto);
   border-radius:28px;padding:6px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)
 }
@@ -452,15 +452,26 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #model:disabled {opacity:1}
 #model>em {flex:none;font-style:normal;color:var(--accent)}
 #model>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#ring {grid-column:3}
+/* Leave the model's name room. The narrowest phones choose approvals from the thread's menu. */
+@media (max-width:430px) {
+  #model {padding-inline:6px 2px;gap:5px}
+  #model>svg:last-child {display:none}
+}
+@media (max-width:370px) {
+  #composer #access {display:none}
+}
+#access {grid-column:3}
+#access svg {width:18px;height:18px}
+#access[data-mode=full] {--action-ink:var(--red)}
+#ring {grid-column:4}
 #ring svg {width:19px;height:19px;stroke-width:2.6;transform:rotate(-90deg)}
 #ring circle {stroke:var(--line)}
 #ring #ringFill {stroke:var(--action-ink);stroke-linecap:butt}
 #ring[data-level=high] #ringFill {stroke:var(--accent)}
 #ring[data-level=full] #ringFill {stroke:var(--red)}
-#steer {grid-area:4/4}
-#dictate {grid-column:5}
-#send {grid-column:6;--action:var(--ink);--action-ink:var(--bg)}
+#steer {grid-area:4/5}
+#dictate {grid-column:6}
+#send {grid-column:7;--action:var(--ink);--action-ink:var(--bg)}
 #send svg {stroke-width:2.2}
 #steer,#review {flex:none;color:var(--accent);padding-inline:12px}
 .photos {display:flex;flex-wrap:wrap;gap:8px}

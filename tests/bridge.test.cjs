@@ -75,8 +75,8 @@ async function mockProvider(t,home,reply) {
   const server=require('node:http').createServer(async(req,res)=>{
     let body='';for await(const chunk of req) body+=chunk;
     requests.push(JSON.parse(body));
-    const {command,content,tasks}=await reply(requests.at(-1),requests.length);
-    const call=tasks?{name:'subagent',arguments:JSON.stringify({tasks:tasks.map(task=>typeof task==='string'?{task}:task)})}:command?{name:'bash',arguments:JSON.stringify({command})}:null;
+    const {command,content,tasks,write}=await reply(requests.at(-1),requests.length);
+    const call=tasks?{name:'subagent',arguments:JSON.stringify({tasks:tasks.map(task=>typeof task==='string'?{task}:task)})}:command?{name:'bash',arguments:JSON.stringify({command})}:write?{name:'write',arguments:JSON.stringify(write)}:null;
     const delta=call?{role:'assistant',tool_calls:[{index:0,type:'function',id:'cmd1',function:call}]}:{role:'assistant',content};
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     for(const choice of [{index:0,delta,finish_reason:null},{index:0,delta:{},finish_reason:call?'tool_calls':'stop'}]) {
@@ -133,6 +133,27 @@ test('local provider: image prompts and steering, approval, reattachment and his
   assert((await until('result')).failed);await until('idle');
   assert.match(JSON.stringify(requests.at(-1).messages),/write a note instead/);
   assert(!fs.existsSync(path.join(home,'result.txt')));
+});
+
+test('Pi asks before edits in ask mode, and never in full access, which subagents inherit', {timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  const file=path.join(home,'a.txt');
+  await mockProvider(t,home,(_,n)=>n===1?{write:{path:'a.txt',content:'one'}}:
+    n===3?{command:'echo two > a.txt'}:{content:'Done'});
+  const session=randomUUID(),open={type:'open',session,cwd:home,approvals:'ask'};
+  send(open);assert.equal((await until('state')).approvals,'ask');await until('ready');
+  send({type:'prompt',message:'Go'});
+  const asked=await until('approval');
+  assert.equal(asked.title,'Edit a.txt');assert.equal(asked.body,'a.txt\n+ one');assert.equal(asked.grant,'edits');
+  assert(!fs.existsSync(file));
+  send({type:'decision',request:asked.id,value:'Allow once'});await until('idle');assert.equal(fs.readFileSync(file,'utf8'),'one');
+  send({type:'set_approvals',mode:'auto'});assert.match((await next('error')).error,/does not support/);
+  send({type:'set_approvals',mode:'full'});assert.equal((await until('state')).approvals,'full');
+  send({type:'prompt',message:'Again'});
+  for(;;) {const e=JSON.parse((await next()).value);assert.notEqual(e.kind,'approval');if(e.kind==='idle') break;}
+  assert.equal(fs.readFileSync(file,'utf8'),'two\n');
+  send({...open,epoch:2});assert.equal((await until('state')).approvals,'full');await until('ready');
+  send({type:'subagent',epoch:2,message:'Help'});assert.equal((await until('subagent')).thread.approvals,'full');
 });
 
 test('reopening a long stored chat restores every message across history pages', {timeout:30000},async t=>{

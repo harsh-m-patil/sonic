@@ -945,6 +945,23 @@ test('an approval sits above the composer, shows whole commands and can be denie
   emit('approval',{id:'a4',body:'ls'});emit('idle',{aborted:true});assert(card.hidden);
 });
 
+test('approvals: the composer button changes the thread, settings change new threads',()=>{
+  const {$,sent,emit,start,local,choose}=app();start();
+  const rows=()=>[...$('content').querySelectorAll('.access-list .row')],names=()=>rows().map(r=>r.querySelector('span').firstChild.textContent);
+  assert.equal(sent.findLast(r=>r.type==='open').approvals,'edits');
+  const state=(approvals,harness='pi',model={id:'local',name:'Example'})=>emit('state',{model,approvals,harness});
+  state('edits');$('draft').value='x';$('draft').oninput();
+  assert(!$('access').hidden);assert.equal($('access').getAttribute('aria-label'),'Approvals: Accept edits');
+  $('access').click();assert.deepEqual(names(),['Ask','Accept edits','Full access']);
+  assert.equal(rows()[1].getAttribute('aria-current'),'true');
+  rows()[2].click();assert.equal(sent.at(-1).type,'set_approvals');assert.equal(sent.at(-1).mode,'full');
+  state('full');assert.equal($('access').dataset.mode,'full');
+  state('auto','claude',{id:'opus',auto:true});$('chooseAccess').click();assert(names().includes('Auto'));$('close').click();
+  state('edits','claude',{id:'old',auto:false});$('access').click();assert(!names().includes('Auto'));$('close').click();
+  $('disconnect').click();prefs($,'Approvals').click();prefs($,'Ask').click();
+  assert.equal(local.get('approvals'),'ask');assert.equal(prefs($,'Ask').getAttribute('aria-current'),'true');
+});
+
 test('a user can launch and steer a subagent, navigate lineage and reopen the parent',()=>{
   const {$,emit,start,sent,local}=app();start();
   const parent=sent.at(-1).session;

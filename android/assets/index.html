@@ -166,7 +166,7 @@
  <main id="transcript" class="scroll">
   <div id="welcome">
    <svg class="logo" aria-hidden="true"><use href="#mark"/></svg>
-   <h1>What should we build?</h1><p id="welcomeNote">Agents can edit files directly. You’ll review commands before they run in Termux.</p>
+   <h1>What should we build?</h1><p id="welcomeNote">You choose what agents can do without asking.</p>
    <div id="ideas"></div>
   </div>
   <div id="messages" aria-live="polite"></div>
@@ -186,6 +186,7 @@
    <textarea id="draft" rows="1" maxlength="64000" placeholder="Follow up…" aria-label="Message" aria-controls="suggest" aria-autocomplete="list" aria-keyshortcuts="Control+Enter Meta+Enter" enterkeyhint="enter" autocorrect="off" spellcheck="false"></textarea>
    <button id="attachMenu" class="icon-btn" aria-label="Add attachment" aria-haspopup="dialog"><svg><use href="#plus"/></svg></button>
    <button id="model" aria-haspopup="dialog"></button>
+   <button id="access" class="icon-btn" aria-haspopup="dialog" hidden></button>
    <button id="steer" hidden>Steer</button>
    <button id="dictate" class="icon-btn" aria-label="Dictate message" hidden><svg><use href="#mic"/></svg></button>
    <button id="send" class="icon-btn" aria-label="Send" hidden><svg><use href="#up"/></svg></button>
@@ -236,6 +237,7 @@
   <button class="row" id="threadTerminal"><svg><use href="#terminal"/></svg>Terminal</button>
   <button class="row" id="threadState"><svg><use href="#pin"/></svg>Pin, snooze, settle or archive</button>
   <button class="row" id="context"><svg><use href="#gauge"/></svg>Context usage</button>
+  <button class="row" id="chooseAccess"><svg><use href="#shield"/></svg>Approvals</button>
   <button class="row" id="chooseModel"><svg><use href="#down"/></svg>Harness and model</button>
  </div>
  <div id="content" class="scroll"></div>

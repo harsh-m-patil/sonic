@@ -107,7 +107,8 @@ async function openOpencode(dir, thread, emit, deps) {
   let modelRecord, endpoint, stopTimer;
   let threadTokens = 0, turnTokens = 0;
   let sent = false; // The running turn has reached the server.
-  let busy = false, stopping = false, closing = false, granted = false, compacting = false;
+  let busy = false, stopping = false, closing = false, compacting = false;
+  const granted = new Set(); // Kinds of work allowed until the turn ends.
   const approvals = []; // Parallel calls can all ask. Show one at a time.
   const tools = new Map(); // Call id -> name, then input as well.
   const subscriptions = [];
@@ -120,9 +121,8 @@ async function openOpencode(dir, thread, emit, deps) {
   // OpenCode's own subagents outlive the turn unseen. Sonic's are threads the user can open.
   // The server is shared, so its MCP servers are too: only offer this thread its own.
   const rule = (action, effect) => ({action, resource: '*', effect});
-  const permissions = [rule('shell', 'ask'), rule('question', 'deny'), rule('subagent', 'deny'),
+  const permissions = mode => [rule('shell', 'ask'), ...(mode === 'ask' ? [rule('edit', 'ask')] : []), rule('question', 'deny'), rule('subagent', 'deny'),
     rule('sonic_*', 'deny'), rule(mcpName+'_*', 'allow')];
-  const DENIED = 'Command not approved. Do not retry it.';
 
   // The server may have restarted since the last turn.
   const connect = async () => (await opencodeRuntime()).client;
@@ -132,8 +132,8 @@ async function openOpencode(dir, thread, emit, deps) {
     if (opencodeSessionId) {
       try {
         const found = await client.session.get({sessionID: opencodeSessionId});
-        if (JSON.stringify(found.permissions) !== JSON.stringify(permissions)) {
-          await client.session.update({sessionID: opencodeSessionId, permissions});
+        if (JSON.stringify(found.permissions) !== JSON.stringify(permissions(thread.mode))) {
+          await client.session.update({sessionID: opencodeSessionId, permissions: permissions(thread.mode)});
         }
         if (model && (found.model?.id !== model.id || found.model.providerID !== model.providerID)) {
           await client.session.switchModel({sessionID: opencodeSessionId, model});
@@ -143,7 +143,7 @@ async function openOpencode(dir, thread, emit, deps) {
         if (err?._tag !== 'SessionNotFoundError') throw err;
       }
     }
-    const created = await client.session.create({location, title: 'Sonic '+session.slice(0, 8), model, permissions});
+    const created = await client.session.create({location, title: 'Sonic '+session.slice(0, 8), model, permissions: permissions(thread.mode)});
     opencodeSessionId = created.id;
     save({opencodeSessionId, modelId});
     await client.experimental.session.instructions.entry.put({sessionID: created.id, key: 'sonic', value: system});
@@ -164,13 +164,13 @@ async function openOpencode(dir, thread, emit, deps) {
 
   const showApproval = () => {
     if (!approvals.length) return;
-    const {id, body, title} = approvals[0];
-    emit({kind: 'approval', id, body, ...(title && {title})});
+    const {id, body, title, action, grant} = approvals[0];
+    emit({kind: 'approval', id, body, ...(title && {title}), ...(action && {action, grant})});
   };
-  async function reply({sessionID, requestID}, allow) {
+  async function reply({sessionID, requestID, kind}, allow) {
     // Saved grants would outlive the task, so only ever allow this call.
     await (await connect()).permission.reply({sessionID, requestID, decision: allow ? 'once' : 'reject',
-      ...(allow ? {} : {message: DENIED})});
+      ...(allow ? {} : {message: deniedNote(kind)})});
   }
   const quietly = work => void work.catch(err => console.error(err.message));
 
@@ -178,7 +178,8 @@ async function openOpencode(dir, thread, emit, deps) {
     if (!busy) return;
     clearTimeout(stopTimer);
     const aborted = stopping;
-    busy = sent = stopping = granted = compacting = false;
+    busy = sent = stopping = compacting = false;
+    granted.clear();
     approvals.length = 0;
     if (turnTokens) emit({kind: 'answer', body: '', tokens: turnTokens});
     threadTokens += turnTokens;
@@ -215,11 +216,14 @@ async function openOpencode(dir, thread, emit, deps) {
   }
 
   function ask({id: requestID, sessionID, action, resources, source}) {
-    const request = {sessionID, requestID};
-    if (stopping || action !== 'shell' || granted) return quietly(reply(request, !stopping));
-    const input = tools.get(source?.id)?.input;
-    approvals.push({...request, id: session+':'+requestID, title: opencodeTool(format, '', 'shell', input).title,
-      body: input?.command || resources.join('\n') || action});
+    const kind = {shell: 'commands', edit: 'edits'}[action] || 'actions', request = {sessionID, requestID, kind};
+    if (stopping || granted.has(kind) || !mustAsk(thread.mode, kind)) return quietly(reply(request, !stopping));
+    const input = tools.get(source?.id)?.input, files = resources.join('\n');
+    approvals.push({...request, id: session+':'+requestID, ...(kind === 'commands' ?
+      {title: opencodeTool(format, '', 'shell', input).title, body: input?.command || files || action} :
+      kind === 'edits' ? editReview(cwd, resources.length === 1 ? resources[0] : 'files', input?.patchText ? String(input.patchText) :
+        [[input?.oldString, input?.newString ?? input?.content ?? files]]) :
+      {action: true, grant: 'other actions', body: action+': '+files})});
     if (approvals.length === 1) showApproval();
   }
 
@@ -425,9 +429,11 @@ async function openOpencode(dir, thread, emit, deps) {
       case 'decision': {
         const item = approvals[0];
         if (!item || item.id !== req.request) throw Error('This approval is no longer pending.');
-        granted = req.value === 'Allow for task';
-        const answered = approvals.splice(0, granted ? approvals.length : 1);
-        for (const each of answered) await reply(each, granted || req.value === 'Allow once');
+        const all = req.value === 'Allow for task';
+        if (all) granted.add(item.kind);
+        const answered = approvals.filter(a => a === item || all && a.kind === item.kind);
+        for (const each of answered) approvals.splice(approvals.indexOf(each), 1);
+        for (const each of answered) await reply(each, all || req.value === 'Allow once');
         return showApproval();
       }
       case 'abort':
@@ -444,7 +450,12 @@ async function openOpencode(dir, thread, emit, deps) {
     }
   }
 
-  return {command, replay, context, offers, close, selection: () => ({model: modelRecord}), isBusy: () => busy};
+  // Edits are only asked about in ask mode. Other changes apply as each question arrives.
+  async function applyMode(mode) {
+    if (opencodeSessionId) await (await connect()).session.update({sessionID: opencodeSessionId, permissions: permissions(mode)});
+  }
+
+  return {command, replay, context, offers, close, applyMode, selection: () => ({model: modelRecord}), isBusy: () => busy};
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).
