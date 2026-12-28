@@ -5,7 +5,7 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','antigravity-runtime.cjs','harness.cjs','subagent.cjs','cursor.cjs','opencode.cjs','claude.cjs','antigravity.cjs','durable.cjs','providers.cjs','bridge.cjs']
+const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','antigravity-runtime.cjs','harness.cjs','subagent.cjs','fuzzy.js','composer.cjs','cursor.cjs','opencode.cjs','claude.cjs','antigravity.cjs','durable.cjs','providers.cjs','bridge.cjs']
   .map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n')
   .replace(/^[ \t]*\/\/[^\n]*\n/gm,'').replace(/^[ \t]+/gm,'');
 
@@ -762,4 +762,31 @@ test('a restarted Pi parent reuses a finished Claude report and continues an unf
   const reports=requests.at(-1).messages.at(-1).content,text=typeof reports==='string'?reports:JSON.stringify(reports);
   assert.match(text,/Subagent 1 \(claude\): Claude default did: quick/);
   assert.match(text,/Subagent 2 \(claude\): Second run[^]*Continue the task[^]*hang/);
+});
+
+test('composer: files, skills given to the model but not shown, and compaction', {timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  const requests=await mockProvider(t,home,()=>({content:'word '.repeat(9000)}));
+  const cwd=path.join(home,'work'),write=(file,body)=>{fs.mkdirSync(path.dirname(path.join(home,file)),{recursive:true});fs.writeFileSync(path.join(home,file),body);};
+  write('work/src/app.js','');write('work/node_modules/app.js','');write('work/.git-no/app.js','');
+  write('work/.agents/skills/tidy/SKILL.md','---\nname: tidy\ndescription: >\n  Clean\n  things\n---\nSweep the floor.');
+  write('.pi/agent/skills/more/plan/SKILL.md','---\ndescription: "Plan: it"\n---\nThink.');
+  const open={type:'open',session:randomUUID(),cwd};send(open);await until('ready');
+  send({type:'files',id:'f',query:'apjs'});assert.deepEqual((await until('files')).files,['src/app.js']);
+  send({type:'commands',id:'c'});
+  assert.deepEqual((await until('commands')).skills,[{name:'tidy',description:'Clean things'},{name:'plan',description:'Plan: it'}]);
+  send({type:'prompt',message:'use $gone',skills:['gone']});
+  const refused=await next('error');assert.equal(refused.command,'prompt');assert.match(refused.error,/no longer available/);
+  send({type:'prompt',message:'use $tidy',skills:['tidy']});
+  assert.equal((await until('user')).body,'use $tidy');await until('idle');
+  assert.match(JSON.stringify(requests[0].messages.at(-1)),/use \$tidy.*Sweep the floor/);
+  for(let i=0;i<2;i++) {send({type:'prompt',message:'more'});await until('idle');}
+  send({type:'prompt',message:'/compact keep names',compact:true});
+  assert.equal((await until('user')).body,'/compact keep names');
+  assert.match((await until('notice')).body,/Context compacted/);await until('idle');
+  assert.match(JSON.stringify(requests.at(-1).messages),/Additional focus: keep names/);
+  send({...open,epoch:2});assert.equal((await until('user')).body,'use $tidy');
+  assert.equal((await until('notice')).body,'Context compacted.');assert(!(await until('ready')).busy);
+  send({type:'prompt',epoch:2,message:'/compact',compact:true});
+  assert.match((await until('notice')).body,/Nothing to compact|compacted/);await until('idle');
 });

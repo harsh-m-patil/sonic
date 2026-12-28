@@ -24,6 +24,7 @@ export function query({prompt,options}) {
     interrupt:async()=>{q.interrupts++;return q.receipt;},
     getContextUsage:async()=>({totalTokens:30,maxTokens:100,categories:[{id:'messages',name:'Messages',tokens:30,kind:'used'},
       {name:'Deferred',tokens:9,kind:'deferred'},{name:'Buffer',tokens:20,kind:'buffer'},{name:'Free',tokens:50,kind:'free'}]}),
+    supportedCommands:async()=>[{name:'tidy',description:'Tidy up'},{name:'init',description:'',builtin:true},{name:'clear',description:'',builtin:true}],
     setModel:async m=>{q.model=m;},applyFlagSettings:async s=>{q.flags=s;},
     async *[Symbol.asyncIterator]() {
       while(!q.closed) {while(q.out.length) yield q.out.shift();if(!q.closed) await new Promise(r=>{q.wake=r;});}
@@ -70,7 +71,7 @@ const done = (extra = {}) => ({type: 'result', subtype: 'success', is_error: fal
 test('the bridge still fits in one Linux command argument', () => {
   // Termux starts it as `node -e <bundle>`; MAX_ARG_STRLEN is 128 KiB with the terminator.
   const names = fs.readFileSync(path.join(__dirname, '../android/src/Pocket.java'), 'utf8')
-    .match(/new String\[\]\{("runtime-prelude[^}]+)\}/)[1].match(/[\w-]+\.cjs/g);
+    .match(/new String\[\]\{("runtime-prelude[^}]+)\}/)[1].match(/[\w-]+\.c?js/g);
   assert(names.includes('antigravity.cjs') && names.includes('claude.cjs') && names.includes('claude-sdk.cjs') && names.includes('subagent.cjs'));
   const program = names.map(name => read(name)+'\n').join('');
   const size = require('node:zlib').gzipSync(program).toString('base64').length+100; // Plus the loader.
@@ -216,4 +217,20 @@ test('saved transcripts keep tools and count each reply once', async t => {
   ], api.format);
   assert.deepEqual(rows.map(r => [r.kind, r.name || r.body]), [['user', 'Look'], ['answer', 'Sure'], ['tool', 'find'], ['result', 'a.js']]);
   assert.equal(tokens, 11);
+});
+
+test('commands come from Claude itself, and the ones it ran stay in the transcript', async t => {
+  const ctx = await setup(t), thread = await ctx.open();
+  const {skills, commands} = await thread.offers();
+  assert.deepEqual([skills, commands].map(list => list.map(c => c.name)), [['tidy'], ['init']]);
+  await thread.command({type: 'prompt', message: '/compact', compact: true});await tick();
+  const q = ctx.sdk.queries.at(-1);assert.equal(q.sent[0].message.content[0].text, '/compact');
+  q.push({type: 'system', subtype: 'compact_boundary'});q.push(done());await tick();
+  assert(ctx.events.some(e => e.kind === 'notice') && !thread.isBusy());
+  const {rows} = ctx.api.claudeHistory([
+    {type: 'user', message: {content: '<command-message>tidy</command-message>\n<command-name>/tidy</command-name>\n<command-args>the desk</command-args>'}},
+    {type: 'user', message: {content: 'This session is being continued from a previous conversation that ran out of context.'}},
+    {type: 'user', message: {content: '<local-command-stdout>x</local-command-stdout>'}},
+  ], ctx.api.format);
+  assert.deepEqual(rows.map(r => [r.kind, r.body]), [['user', '/tidy the desk'], ['notice', 'Context compacted.']]);
 });

@@ -328,6 +328,7 @@ pre.hljs,pre.hljs>code {display:block;background:transparent;color:inherit;paddi
 /* Compact and editing layouts share the same fixed action columns. */
 footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env(safe-area-inset-bottom))}
 #composer {
+  position:relative;
   --surface:var(--bg-elevated);--action:var(--raised);--action-ink:var(--dim);
   --grip:0px;--editor:clamp(48px,18vh,94px);
   display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto auto;align-items:center;
@@ -336,17 +337,29 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 }
 #composer[data-mode=compact] {--editor:0px;--surface:var(--compact);--action:var(--compact-button);--action-ink:var(--compact-ink)}
 #composer[data-mode=editing] {--grip:22px;--editor:clamp(48px,26vh,120px)}
-#collapse,#attachments,#draft {grid-column:1/-1}
+#collapse,#attachments,#draft,#mirror {grid-column:1/-1}
 #collapse {grid-row:1;min-height:0;height:100%;padding:0;overflow:hidden}
 #collapse::before {content:'';width:36px;height:5px;border-radius:5px;background:var(--line)}
 #attachments {grid-row:2}
 /* The compact editor shares the toolbar's space. Grow its track upward
    without moving the buttons, replacing the field or scaling the text. */
-#draft {grid-row:3;align-self:start;justify-self:stretch;width:auto;height:100%;min-height:44px;margin:0;padding:2px 10px;line-height:24px;font-size:1rem}
-#composer[data-mode=compact] #draft {margin-inline:44px;padding:10px 4px;overflow:hidden}
+#draft,#mirror {grid-row:3;align-self:start;justify-self:stretch;width:auto;height:100%;min-height:44px;margin:0;padding:2px 10px;line-height:24px;font-size:1rem}
+#composer[data-mode=compact] :is(#draft,#mirror) {margin-inline:44px;padding:10px 4px;overflow:hidden}
+/* Pills sit behind the editor's own text, so they must wrap exactly like it. */
+#mirror {overflow:hidden;white-space:pre-wrap;overflow-wrap:break-word;color:transparent;pointer-events:none;user-select:none}
+.pill {border-radius:6px;background:var(--tint);box-shadow:0 0 0 2px var(--tint);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+#suggest {position:absolute;z-index:1;inset:auto 0 calc(100% + 8px);max-height:min(300px,38vh);padding:6px;border-radius:22px;background:var(--sheet);border:1px solid var(--line);box-shadow:0 12px 40px #0008}
+#suggest .row {min-height:48px;padding:6px 10px;border-radius:14px}
+#suggest .row>svg {width:18px;height:18px}
+#suggest .row>span,#suggest small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#suggest small {margin-top:0}
+#suggest small:empty {display:none}
+#suggest em {flex:none;font-style:normal;font-size:.75rem;color:var(--soft)}
+#suggest [aria-selected=true] {background:var(--pressed)}
+#suggest .notice {margin:0;padding:10px 12px}
 @media (prefers-reduced-motion:no-preference) {
   #composer {transition:grid-template-rows 240ms var(--ease),background-color 180ms ease-out}
-  #draft {transition:margin-inline 220ms var(--ease),padding 220ms var(--ease)}
+  #draft,#mirror {transition:margin-inline 220ms var(--ease),padding 220ms var(--ease)}
   #composer[data-mode=editing] #model {animation:composer-in 160ms 55ms var(--ease) backwards}
 }
 @keyframes composer-in {from {opacity:0;transform:translateY(4px)}}

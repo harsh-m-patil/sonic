@@ -61,7 +61,7 @@ const updateSource=source.slice(source.indexOf('    async function update('),sou
 function renderer(root,initial) {
   const events=[];
   const apply=vm.runInNewContext(`(function(){
-    let view=initial,partial='',busy=false,activity='',failed=false,shown=null,pending=null,stopping=false;
+    let view=initial,partial='',busy=false,activity='',failed=false,shown=null,pending=null,stopping=false,compacting=false;
     ${updateSource}
     return update;
   })()`,{root,initial,transcriptEntries,ctx:{},emit:e=>events.push(e),
