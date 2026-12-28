@@ -8,7 +8,7 @@ const APP_COMMANDS=[
   {name:'model',description:'Choose the harness, model and reasoning',symbol:'layers',button:'chooseModel'},
   {name:'context',description:'See what fills the context window',symbol:'gauge',button:'context'},
   {name:'changes',description:'Review Git changes',symbol:'branch',button:'changes'},
-  {name:'artifacts',description:'Preview files from this workspace',symbol:'file',button:'artifacts'},
+  {name:'artifacts',description:'Browse and edit files',symbol:'file',button:'artifacts'},
   {name:'subagent',description:'Start a linked thread for a task',symbol:'branch',button:'newSubagent'},
   {name:'threads',description:'Switch threads or folders',symbol:'bubble',button:'menu'}
 ];
@@ -77,7 +77,7 @@ function runCommand() {
   if(name==='compact') {
     if(busy) return refuse('Wait for the task to finish, then compact.');
     if(!threadStarted()) return refuse('Nothing to compact yet.');
-    return images.length?refuse('Remove the images to compact.'):false;
+    return images.length || notes.length?refuse(`Remove the ${images.length?'images':'comments'} to compact.`):false;
   }
   const target=$(id);
   if(target.disabled) return refuse(`${first.raw} isn’t available right now.`);

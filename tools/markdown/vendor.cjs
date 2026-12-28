@@ -11,3 +11,4 @@ for (const [source, name] of [
   ['ghostty-web/dist/ghostty-web.umd.cjs', 'ghostty.js'], ['ghostty-web/LICENSE', 'ghostty-web.LICENSE'], ['ghostty-web/LICENSE-Ghostty', 'ghostty.LICENSE']
 ]) fs.copyFileSync(path.join(__dirname, 'node_modules', source), path.join(target, name));
 require('./build-highlight.cjs');
+require('./build-editor.cjs');

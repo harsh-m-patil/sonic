@@ -78,22 +78,41 @@ let preview, following=true, toastTimer, startupTimer, pendingText='', streamFra
 let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
 let pendingImages=[], reconnectImages, threadTokens=0, outcome='Ready';
-setupAttachments();setupSuggest();setupTerminal();
+setupAttachments();setupSuggest();setupTerminal();setupEditor();
 function store(key,value) {
   try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.');}
 }
 // Android handles uiMode changes without recreating this WebView or losing drafts.
 const systemTheme=matchMedia('(prefers-color-scheme: dark)');
 let appearance=globalThis.Device?.appearance?.() || localStorage.getItem('appearance') || 'system';
+const CODE_THEMES={sonic:'Sonic',github:'GitHub',vscode:'VS Code','tokyo-night':'Tokyo Night',one:'One',catppuccin:'Catppuccin',dracula:'Dracula'};
+let codeTheme=localStorage.getItem('codeTheme') || 'sonic';
+if(!CODE_THEMES[codeTheme]) codeTheme='sonic';
+function applyCodeTheme() {
+  if(codeTheme==='sonic') delete document.documentElement.dataset.codeTheme;
+  else document.documentElement.dataset.codeTheme=codeTheme;
+}
+// Code size in px at the default font scale. Wrap is shared with the editor's own button.
+const CODE_SIZES={min:11,base:13,max:17};
+let codeSize=Number(localStorage.getItem('codeSize')) || CODE_SIZES.base;
+codeSize=Math.min(CODE_SIZES.max,Math.max(CODE_SIZES.min,codeSize));
+function applyCodeStyle() {
+  const root=document.documentElement;
+  if(codeSize===CODE_SIZES.base) root.removeAttribute('style');
+  else root.setAttribute('style',`--code-size:${codeSize/16}rem`);
+  if(localStorage.getItem('wrapCode')==='1') root.dataset.codeWrap='';
+  else delete root.dataset.codeWrap;
+}
 window.systemThemeChanged=()=>{
   const dark=globalThis.Device?.systemDark?.() ?? systemTheme.matches;
   document.documentElement.dataset.theme=appearance==='system'?(dark?'dark':'light'):appearance;
+  applyCodeTheme();
   if(typeof clearHarnessIcons==='function') clearHarnessIcons();
   refreshPicker();
   if(terminal) terminal.options.theme=terminalTheme();
 };
 systemTheme.addEventListener?.('change',window.systemThemeChanged);
-window.systemThemeChanged();
+window.systemThemeChanged();applyCodeStyle();
 function appearanceOptions() {
   const wrap=el('div','line levels appearance');
   wrap.setAttribute('role','group');wrap.setAttribute('aria-label','Appearance');
@@ -122,7 +141,7 @@ function rpc(type, props={}) {
 }
 function page(id) {
   if(rolling) id='onboard'; // The app loads behind the first run.
-  for(const item of ['setup','projects','chat','shell','preferences','onboard']) $(item).hidden=item!==id;
+  for(const item of ['setup','projects','chat','shell','editor','preferences','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
 }
 function toast(text) {
@@ -226,6 +245,7 @@ window.goBack=()=>{
     $('rollBack').click();return true;
   }
   if(terminalOpen()){leaveTerminal();return true;}
+  if(editorOpen()){backEditor();return true;}
   if(settingsOpen()){backSettings();return true;}
   if(!$('suggest').hidden){dismissed=suggestion.start;hideSuggest();return true;}
   if(editing){draft.blur();return true;}
@@ -601,10 +621,10 @@ function open(thread,resume=false,model=null) {
   if(standalone() && !thread.harness) thread.harness='pi'; // Nothing to choose.
   const choosing=!resume && !thread.harness && !thread.title;
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
-  persistDraft();current=thread;epoch++;store('active',JSON.stringify(current));
+  persistDraft();dropEditor();current=thread;epoch++;store('active',JSON.stringify(current));
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
   busy=stopping=false;levels=level=null;approvals='';syncThought();updateMenu();
-  draft.value=localStorage.getItem('draft:'+current.session) || '';loadPicks();
+  draft.value=localStorage.getItem('draft:'+current.session) || '';loadPicks();loadNotes();
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
@@ -652,7 +672,7 @@ $('menu').onclick=()=>{
   const search=rows.querySelector('input');
   if(search) search.onfocus=()=>rows.scrollIntoView({block:'start'});
 };
-$('artifacts').onclick=()=>reviewRequest('artifacts','Artifacts');
+$('artifacts').onclick=()=>reviewRequest('artifacts','Files');
 $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
   const item=row(symbol,title,'',()=>{draft.value=text;persistDraft();resize();draft.focus()});
   item.append(icon('insert'));return item;
@@ -997,7 +1017,7 @@ function updateActivity(next,thinking=false) {
 }
 // Approvals sit above the composer, so the conversation stays readable.
 let docked=null;
-const draftState=()=>images.length+':'+draft.value;
+const draftState=()=>images.length+':'+notes.map(note=>`${note.id}\x1f${note.body}`).join('\x1e')+':'+draft.value;
 // Text already in the editor when the question arrived isn't a reason to deny it.
 const hasReason=()=>!!approval && !$('steer').hidden && draftState()!==approval.draft;
 function decide(request,value) {
@@ -1069,8 +1089,9 @@ function sync() {
 // One editor and one set of actions throughout focus, IME and task changes.
 // Do not reset textarea height on every keystroke: that scrolls long drafts.
 let editing=false;
+const hasMessage=()=>!!(draft.value.trim() || images.length || notes.length);
 function resize() {
-  const filled=!!(draft.value || images.length || importing);
+  const filled=!!(draft.value || images.length || notes.length || importing);
   const choosing=phase==='choose';
   // Keep the harness button in view until one is chosen.
   const mode=editing?'editing':filled || choosing || sheet==='quick'?'filled':'compact';
@@ -1079,7 +1100,7 @@ function resize() {
   $('collapse').hidden=!editing;
   $('model').hidden=mode==='compact';
   $('ring').hidden=mode==='compact';
-  const canSend=!importing && !!(draft.value.trim() || images.length);
+  const canSend=!importing && hasMessage();
   $('attachMenu').disabled=$('dictate').disabled=phase!=='ready' || importing;
   $('attach').disabled=$('attachMenu').disabled || images.length>=imageLimit;
   $('ring').disabled=phase!=='ready';
@@ -1104,7 +1125,7 @@ draft.onkeydown=e=>{
   if(e.isComposing || e.keyCode===229 || !(e.ctrlKey || e.metaKey)) return;
   if(e.key==='Enter') {
     e.preventDefault();
-    if(!e.repeat && !stopping && !importing && (draft.value.trim() || images.length)) $(busy?'steer':'send').click();
+    if(!e.repeat && !stopping && !importing && hasMessage()) $(busy?'steer':'send').click();
   }
   if(e.key==='v' && !e.shiftKey) {e.preventDefault();pasteClipboard();}
 };
@@ -1126,6 +1147,7 @@ $('latest').onclick=()=>{following=true;$('latest').hidden=true;scroll()};
 // not dismissals. Only collapse on blur or an actual IME visibility change.
 window.imeDismissed=()=>{
   if(terminalOpen()) terminal?.blur(); // So the next tap brings the keyboard back.
+  else if(editorOpen()) document.activeElement?.blur();
   else if(!sheet) (editing?draft:$('quickDraft')).blur();
 };
 // Follow the latest message through the composer transition, unless the user scrolled up.
@@ -1173,14 +1195,15 @@ function recover(text,photos=[]) {
   draft.value=[text,draft.value].filter(Boolean).join('\n');persistDraft();setImages([...photos,...images]);
 }
 function takeDraft() {
-  const message=draft.value.trim();
-  if(importing || phase!=='ready' || (!message && !images.length) || needsProvider()) return;
+  const typed=draft.value.trim(),message=withNotes(typed);
+  if(importing || phase!=='ready' || !hasMessage() || needsProvider()) return;
+  if(message.length>64000) return toast('Message would exceed 64,000 characters.');
   if(images.length>imageLimit) return toast('Remove images to send up to three at once.');
   if(images.length && selectedModel?.vision===false) return toast('Choose a model that supports images.');
-  const payload={message,...(images.length?{images}:{}),...messageExtras(message)};
+  const payload={message,...(images.length?{images}:{}),...messageExtras(typed)};
   // A submitted draft is finished: release focus/IME and return to the bottom bar.
   // Only collapse after validation so rejected drafts remain editable.
-  draft.value='';editing=false;draft.blur();persistDraft();setImages([]);return payload;
+  draft.value='';editing=false;draft.blur();persistDraft();images=[];setNotes([]);return payload;
 }
 $('send').onclick=()=>{
   if(!busy && runCommand()) return;
@@ -1203,8 +1226,10 @@ function problem(e) {
   if(e.command==='subagent') {toast(e.error);return;}
   if(e.command==='browse'){if(sheet==='folders' && (!e.id || e.id===folderRequest)){showFolders(null);panel.append(el('p','error',e.error));}return;}
   if(['open','get_messages','get_state'].includes(e.command)){failed(e.error);return;}
+  if(e.command==='artifact' && markdownImageResult(e)) return;
   if(['changes','artifacts','artifact'].includes(e.command)) return reviewResult(e);
-  if(e.command==='diff') return diffResult(e);
+  if(e.command==='file') return fileResult(e);
+  if(e.command==='save_file') return saveResult(e);
   if(e.command==='context') return contextResult(e);
   if(e.command==='commands') return offersResult(e);
   if(e.command==='files') return filesResult(e);
@@ -1280,7 +1305,7 @@ window.receive=e=>{
     case 'offline':
       // Keep unsent photos in memory for the same thread across a key change.
       if(standalone() && current && images.length) reconnectImages={session:current.session,images};
-      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();syncThought();persistDraft();current=null;close();dropTerminal();page('setup');
+      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();syncThought();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
       if(standalone()) {
@@ -1328,8 +1353,10 @@ window.receive=e=>{
       reconnectImages=null;rollLink(e);break;
     }
     case 'folders':showFolders(e);break;
-    case 'changes':case 'artifacts':case 'artifact':reviewResult(e);break;
-    case 'diff':diffResult(e);break;
+    case 'changes':case 'artifacts':case 'artifact':
+      if(!markdownImageResult(e)) reviewResult(e);break;
+    case 'file':fileResult(e);break;
+    case 'save_file':saveResult(e);break;
     case 'context':contextResult(e);break;
     case 'commands':offersResult(e);break;
     case 'files':filesResult(e);break;
@@ -1368,7 +1395,8 @@ window.receive=e=>{
       sync();following=true;scroll();applyWantedLevel();requestRing();break;
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
-      approval=e;setRun(current.session,'Review');updateActivity();break;
+      approval=e;setRun(current.session,'Review');updateActivity();
+      if(editorOpen()) toast('Approval needed. Go back to the thread to answer.');break;
     case 'steered':steering.delete(e.id);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'attachment':attachmentResult(e);break;
@@ -1397,6 +1425,7 @@ window.receive=e=>{
       preview=approval=null;tools.reset();clearPending();
       requestRing();
       if(sheet==='context') requestContext();
+      refreshEditor();
       if(e.aborted) {outcome='Stopped';add(el('p','notice','Stopped.'));}
       sync();scroll();break;
   }

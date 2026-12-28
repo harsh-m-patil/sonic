@@ -1,5 +1,31 @@
 'use strict';
 // Build the privileged UI from lexer tokens, never from generated or raw HTML.
+const pendingMarkdownImages=new Map();
+function localImageRef(href) {
+  if(!href || /^javascript:/i.test(href) || /^https?:\/\//i.test(href)) return '';
+  if(/^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(href)) return 'data';
+  if(/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) return '';
+  return 'file';
+}
+function queueMarkdownImage(img,href) {
+  if(phase!=='ready' || !current) {
+    img.replaceWith(el('span','markdown-image',`[Image: ${img.alt || 'image'}]`));return;
+  }
+  pendingMarkdownImages.set(rpc('artifact',{path:href}),img);
+}
+function markdownImageResult(e) {
+  const img=pendingMarkdownImages.get(e.id);
+  if(!img) return false;
+  pendingMarkdownImages.delete(e.id);
+  if(e.error || e.kind==='error') {
+    img.replaceWith(el('span','markdown-image',`[Image: ${img.alt || 'image'}]`));return true;
+  }
+  if(e.format?.startsWith('image/')) {
+    img.src=`data:${e.format};base64,${e.body}`;
+    img.onerror=()=>img.replaceWith(el('span','markdown-image',`[Image: ${img.alt || 'image'}]`));
+  } else img.replaceWith(el('span','markdown-image',`[Image: ${img.alt || 'image'}]`));
+  return true;
+}
 function markdown(node, body, allowPreview=false) {
   // Only named entity references (never tags or attributes) reach this decoder.
   const decode=text=>text.replace(/&[a-zA-Z][a-zA-Z0-9]+;/g,entity=>{
@@ -21,7 +47,17 @@ function markdown(node, body, allowPreview=false) {
           link.onclick=copy;link.onkeydown=e=>{if(e.key==='Enter' || e.key===' ') {e.preventDefault();copy();}};
         }
         parent.append(link);
-      } else if(token.type==='image') parent.append(el('span','markdown-image',`[Image: ${token.text || 'image'}]`));
+      } else if(token.type==='image') {
+        const ref=localImageRef(token.href);
+        if(ref) {
+          const image=el('img','markdown-image');image.alt=token.text || '';image.loading='lazy';
+          if(ref==='data') {
+            image.src=token.href;
+            image.onerror=()=>image.replaceWith(el('span','markdown-image',`[Image: ${image.alt}]`));
+          } else queueMarkdownImage(image,token.href);
+          parent.append(image);
+        } else parent.append(el('span','markdown-image',`[Image: ${token.text || 'image'}]`));
+      }
       else if(token.tokens) inline(parent,token.tokens,depth+1);
       else parent.append(token.type==='html' || token.type==='escape' ? token.text : decode(token.text ?? token.raw ?? ''));
     }

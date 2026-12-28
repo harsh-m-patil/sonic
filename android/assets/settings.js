@@ -149,8 +149,7 @@ const SETTINGS_PAGES={
     settingsNote((termuxRuntime()?'Only Claude has Auto. Other agents use Accept edits instead. ':'')+
       'Change an open thread from its ⋯ menu. Threads you’ve already started keep their own setting.')]},
   usage:{title:()=>'Usage',render:()=>usagePage()},
-  appearance:{title:()=>'Appearance',render:()=>[settingsCaption('Theme'),appearanceOptions(),
-    settingsNote('System follows your phone’s light or dark theme.')]},
+  appearance:{title:()=>'Appearance',render:()=>appearancePage()},
   privacy:{title:()=>'Privacy and access',render:()=>[
     settingsGroup(settingsLink('shield','App permissions','Opens Android settings','',()=>Device.settings(),'external')),
     settingsCaption('Project access'),settingsNote(accessNote),...(standalone()?[settingsNote(storageNote)]:[]),
@@ -168,12 +167,13 @@ const appVersion=()=>document.querySelector('.build-tag').textContent.replace(/^
 const notificationRow=()=>settingsLink('bellIcon','Notifications','Opens Android settings','',()=>Device.settings(),'external');
 function settingsHub() {
   const theme=appearance[0].toUpperCase()+appearance.slice(1);
+  const appearanceNote=codeTheme==='sonic'?theme:`${theme} · ${CODE_THEMES[codeTheme]}`;
   return [...settingsTodoCard(),
     settingsCaption('Workspace'),settingsGroup(
       settingsPageLink('runtime','terminal','',termuxRuntime()?'Termux':'Bundled tools'),
       ...(standalone()?[settingsLink('layers','Model provider','',provider || 'Not connected',manageProvider)]:[]),
       settingsPageLink('agents','promptIcon'),settingsPageLink('approvals','shield','',APPROVALS[defaultApprovals()][0]),settingsPageLink('usage','chartIcon')),
-    settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',theme),notificationRow()),
+    settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',appearanceNote),notificationRow()),
     settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),plainRow('help','Version','',appVersion()))];
 }
 // Each match opens the page that holds the setting.
@@ -185,6 +185,8 @@ function settingsMatches(query) {
     ['Approvals','permissions ask accept edits auto full access yolo commands',open('approvals')],
     ['Usage','tokens cost price spend stats sessions models',open('usage')],
     ['Theme','appearance dark light system color colour',open('appearance')],
+    ['Code theme','syntax highlight github vscode tokyo night one atom catppuccin dracula editor',open('appearance')],
+    ['Code size and wrap','font text smaller bigger long lines editor',open('appearance')],
     ['Notifications','alerts permissions',()=>Device.settings()],
     ['App permissions','privacy android notifications',open('privacy')],
     ['Project access','privacy files folders data',open('privacy')]];
@@ -195,6 +197,7 @@ function renderSettings() {
   const shown=SETTINGS_PAGES[settingsView];
   back.setAttribute('aria-label',settingsView?'Back':'Close settings');back.append(icon('right'));bar.append(back);
   const body=el('div','settings-body');settingsFill=null;
+  $('preferences').dataset.page=settingsView;
   if(shown) {
     body.append(...shown.render());
     root.replaceChildren(bar,el('h1','',shown.title()),body);return;
@@ -219,4 +222,69 @@ function settingsConfirm(title,text,label,action,cls) {
 }
 function confirmDisconnect() {
   settingsConfirm('Disconnect from Termux?','This closes the connection and stops agents in all threads.','Disconnect',disconnect,'secondary danger');
+}
+
+// Appearance: a large sample of where code shows up, with the controls in a tray under it.
+let sampleView='Editor';
+const SAMPLE=['// Ships the build','async function deploy(app) {','  const port = 8080;','  return app.start(`:${port}`);','}'];
+function sampleLine(text,number,change='') {
+  const line=el('div',`sample-line ${change}`),body=el('span');
+  paintCode(body,text,'javascript');
+  line.append(el('span','sample-number',String(number)),body);return line;
+}
+function sampleNodes(view) {
+  if(view==='Chat') {
+    const answer=el('div','answer'),box=el('div','block'),bar=el('div','line'),pre=el('pre','code');
+    paintCode(pre,SAMPLE.join('\n'),'javascript');
+    bar.append(el('small','','javascript'));box.append(bar,pre);
+    answer.append('The deploy script now uses port 8080:',box);
+    return [el('p','sample-said','Use port 8080 for deploys.'),answer];
+  }
+  if(view==='Editor') return [el('small','sample-file','deploy.js'),
+    ...[...SAMPLE,'','export default deploy;'].map((text,i)=>sampleLine(text,i+1))];
+  return [el('small','sample-file','deploy.js  +1 −1'),sampleLine(SAMPLE[0],1),sampleLine(SAMPLE[1],2),
+    sampleLine('  const port = 3000;',3,'gone'),sampleLine(SAMPLE[2],3,'added'),sampleLine(SAMPLE[3],4),sampleLine(SAMPLE[4],5)];
+}
+function press(node,on) {node.classList.toggle('selected',on);node.setAttribute('aria-pressed',String(on));}
+// Controls repaint in place, so the theme row keeps its scroll position and focus.
+function appearancePage() {
+  const views=el('div','line appearance-segments'),sample=el('div','code-sample');
+  views.setAttribute('role','group');views.setAttribute('aria-label','Preview');
+  const show=view=>{
+    sampleView=view;sample.dataset.view=view;sample.replaceChildren(...sampleNodes(view));
+    for(const b of views.children) press(b,b.textContent===view);
+  };
+  for(const view of ['Chat','Editor','Diff']) views.append(button(view,()=>show(view),''));
+  show(sampleView);
+
+  const themes=el('div','code-themes');
+  themes.setAttribute('role','group');themes.setAttribute('aria-label','Code theme');
+  for(const [id,label] of Object.entries(CODE_THEMES)) {
+    const option=button('',()=>{
+      codeTheme=id;store('codeTheme',id);applyCodeTheme();
+      for(const b of themes.children) press(b,b===option);
+    },''),orb=el('span','theme-orb');
+    orb.dataset.codeTheme=id;orb.append(el('i'),el('i'),el('i'));
+    option.append(orb,el('small','',label));press(option,id===codeTheme);themes.append(option);
+  }
+
+  const mode=appearanceOptions();mode.className='line appearance appearance-segments';
+
+  const tools=el('div','line code-tools'),size=el('output','',String(codeSize));
+  const smaller=button('A−',()=>resize(-1),''),bigger=button('A+',()=>resize(1),'');
+  smaller.setAttribute('aria-label','Smaller code');bigger.setAttribute('aria-label','Larger code');
+  function resize(step) {
+    codeSize=Math.min(CODE_SIZES.max,Math.max(CODE_SIZES.min,codeSize+step));
+    store('codeSize',String(codeSize));applyCodeStyle();paintSize();
+  }
+  function paintSize() {size.textContent=String(codeSize);smaller.disabled=codeSize===CODE_SIZES.min;bigger.disabled=codeSize===CODE_SIZES.max;}
+  paintSize();
+  const wrap=button('Wrap lines',()=>{
+    const on=localStorage.getItem('wrapCode')!=='1';store('wrapCode',on?'1':'');applyCodeStyle();press(wrap,on);
+  },'code-wrap');
+  press(wrap,localStorage.getItem('wrapCode')==='1');
+  tools.append(smaller,size,bigger,wrap);
+
+  requestAnimationFrame(()=>themes.querySelector('.selected')?.scrollIntoView?.({inline:'center',block:'nearest'}));
+  return [views,sample,themes,mode,tools];
 }

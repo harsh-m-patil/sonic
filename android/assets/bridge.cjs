@@ -79,37 +79,28 @@ async function createProject({name,url}) {
 
 const formats={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp',
   '.bmp':'image/bmp','.svg':'image/svg+xml','.md':'markdown','.markdown':'markdown','.html':'html','.htm':'html'};
-const sourceExts={
-  '.js':'javascript','.mjs':'javascript','.cjs':'javascript','.jsx':'javascript','.ts':'typescript','.tsx':'typescript',
-  '.py':'python','.rb':'ruby','.go':'go','.rs':'rust','.java':'java','.kt':'kotlin','.kts':'kotlin','.swift':'swift',
-  '.c':'c','.h':'c','.cpp':'cpp','.cc':'cpp','.hpp':'cpp','.cs':'csharp','.php':'php','.sql':'sql','.sh':'bash',
-  '.bash':'bash','.zsh':'bash','.json':'json','.jsonc':'json','.yaml':'yaml','.yml':'yaml','.toml':'ini','.ini':'ini',
-  '.css':'css','.scss':'scss','.less':'less','.xml':'xml','.diff':'diff','.patch':'diff','.graphql':'graphql',
-  '.gql':'graphql','.gradle':'gradle','.properties':'properties','.lua':'lua','.r':'r','.ex':'elixir','.exs':'elixir',
-  '.erl':'erlang','.hs':'haskell','.ml':'ocaml','.scala':'scala','.vue':'xml','.wasm':'wasm'
-};
-function formatOf(file) {
-  const base=path.basename(file), ext=path.extname(file).toLowerCase();
-  if(ext && sourceExts[ext]) return 'source';
-  if(!ext && /^dockerfile$/i.test(base)) return 'source';
-  if(!ext && /^makefile$/i.test(base)) return 'source';
-  return formats[ext];
-}
-function languageOf(file) {
-  const base=path.basename(file), ext=path.extname(file).toLowerCase();
-  if(ext && sourceExts[ext]) return sourceExts[ext];
-  if(/^dockerfile$/i.test(base)) return 'dockerfile';
-  if(/^makefile$/i.test(base)) return 'makefile';
-  return '';
-}
+const formatOf=file=>formats[path.extname(file).toLowerCase()];
 function inside(cwd,file) {
   const target=fs.realpathSync(path.resolve(cwd,file));
   const relative=path.relative(cwd,target);
   if(relative==='..' || relative.startsWith('../')) throw Error('Outside this workspace.');
   return target;
 }
-function readLocal(cwd,file,limit) {
-  const fd=fs.openSync(inside(cwd,file),fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+function underHome(file) {
+  const target=fs.realpathSync(file),root=fs.realpathSync(home);
+  const relative=path.relative(root,target);
+  if(relative==='..' || relative.startsWith('../')) throw Error('Outside reachable files.');
+  return target;
+}
+function resolvePath(cwd,file,allowOutsideWorkspace) {
+  const target=fs.realpathSync(path.isAbsolute(file)?file:path.resolve(cwd,file));
+  if(allowOutsideWorkspace) return underHome(target);
+  const relative=path.relative(cwd,target);
+  if(relative==='..' || relative.startsWith('../')) throw Error('Outside this workspace.');
+  return target;
+}
+function readLocal(cwd,file,limit,allowOutsideWorkspace=false) {
+  const fd=fs.openSync(resolvePath(cwd,file,allowOutsideWorkspace),fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
   try {
     const stat=fs.fstatSync(fd);
     if(!stat.isFile()) throw Error('Not a regular file.');
@@ -122,7 +113,7 @@ function readLocal(cwd,file,limit) {
 function artifacts(cwd,input='') {
   const dir=inside(cwd,input), relative=path.relative(cwd,dir);
   const entries=fs.readdirSync(dir,{withFileTypes:true})
-    .filter(d=>!d.name.startsWith('.') && (d.isDirectory() || (d.isFile() && formatOf(d.name))))
+    .filter(d=>!d.name.startsWith('.') && (d.isDirectory() || d.isFile()))
     .map(d=>({name:d.name,path:path.join(relative,d.name),dir:d.isDirectory()}))
     .sort((a,b)=>Number(a.dir)-Number(b.dir) || a.name.localeCompare(b.name));
   return {path:relative,parent:path.dirname(relative)==='.'?'':path.dirname(relative),entries};
@@ -131,11 +122,8 @@ function artifact(cwd,file) {
   const format=formatOf(file);
   if(!format) throw Error('Unsupported file type.');
   const image=format.startsWith('image/');
-  const data=readLocal(cwd,file,image?3*1024*1024:256*1024);
-  if(format==='source' && data.includes(0)) throw Error('Binary files cannot be previewed as source.');
-  const body=data.toString(image?'base64':'utf8');
-  if(format==='source') return {name:path.basename(file),format,language:languageOf(file),body};
-  return {name:path.basename(file),format,body};
+  const data=readLocal(cwd,file,image?3*1024*1024:256*1024,image);
+  return {path:file,name:path.basename(file),format,body:data.toString(image?'base64':'utf8')};
 }
 
 async function git(cwd,...args) {
@@ -160,30 +148,63 @@ async function changes(cwd) {
   }
   return {branch,files};
 }
-async function diff(child,req) {
-  const file=child.list && child.list.id===req.list && child.list.files[req.index];
-  if(!file || !Number.isInteger(req.index)) throw Error('Refresh Git changes and try again.');
-  const {cwd}=child, out={path:file.path,work:'',index:''};
-  if(file.index==='?') {
-    const target=path.resolve(cwd,file.path);
-    if(fs.lstatSync(target).isSymbolicLink()) out.work='New symbolic link';
-    else {
-      const bytes=readLocal(cwd,file.path,256*1024);
-      out.work=bytes.includes(0)?'New binary file':!bytes.length?'New empty file':
-        '@@ -0,0 +1 @@\n'+bytes.toString().replace(/\n$/,'').replace(/^/gm,'+');
-    }
-  } else {
-    for(const side of ['work','index']) {
-      if(file[side]===' ') continue;
-      const args=['diff','--no-ext-diff','--no-textconv','--no-color','--relative'];
-      if(side==='index') args.push('--cached');
-      args.push('--',file.path);
-      if(file.old && /[RC]/.test(file[side])) args.push(file.old);
-      const patch=await git(cwd,...args);
-      out[side]=patch.length>150000 ? patch.slice(0,150000)+'\n… Preview truncated' : patch;
-    }
+const editorLimit=512*1024;
+const versionOf=data=>createHash('sha256').update(data).digest('hex');
+// A file for the editor, with its last committed text to compare against.
+// `base` is null outside a Git repository. `old` is the name before a rename.
+async function openFile(cwd,{path:name,old}) {
+  if(typeof name!=='string' || !name || old!=null && typeof old!=='string') throw Error('Choose a file.');
+  let data=null,file=path.relative(cwd,path.resolve(cwd,name));
+  if(file==='..' || file.startsWith('../')) throw Error('Outside this workspace.');
+  try {
+    file=path.relative(cwd,inside(cwd,name));data=readLocal(cwd,file,editorLimit);
+  } catch(err) {if(err.code!=='ENOENT') throw err;}
+  let base='';
+  try {base=await git(cwd,'show',`HEAD:./${old || file}`);}
+  catch(err) {
+    if(/exceeds/.test(err.message)) throw err;
+    if(/not a git repository/i.test(err.message)) base=null;
   }
-  return out;
+  if(data===null && !base) throw Error('This file no longer exists.');
+  const body=data===null?base:data.toString();
+  if(body.includes('\0') || base?.includes('\0')) throw Error('Binary files can’t be shown here.');
+  if(base?.length>editorLimit) throw Error(`Preview limit: ${editorLimit/1024} KB.`);
+  // Saving would damage text that doesn't survive being decoded.
+  const locked=data===null?'This file was deleted.':Buffer.from(body).equals(data)?'':'Only UTF-8 files can be edited.';
+  return {path:file,body,base,removed:data===null,locked,version:data && versionOf(data)};
+}
+function savePath(cwd,name) {
+  const resolved=path.resolve(cwd,name),parent=path.dirname(resolved);
+  const parentReal=fs.realpathSync(parent);
+  const relative=path.relative(cwd,parentReal);
+  if(relative==='..' || relative.startsWith('../')) throw Error('Outside this workspace.');
+  return resolved;
+}
+// Replace the file in one step, and only if it is still the version that was opened.
+function saveFile(cwd,{path:name,body,version,force}) {
+  if(typeof name!=='string' || typeof body!=='string') throw Error('Nothing to save.');
+  const bytes=Buffer.from(body);
+  if(bytes.length>editorLimit) throw Error(`Files over ${editorLimit/1024} KB can’t be saved here.`);
+  let target,stat=null;
+  try {target=inside(cwd,name);stat=fs.lstatSync(target);}
+  catch(err) {
+    if(err.message==='Outside this workspace.') throw err;
+    if(err.code!=='ENOENT') throw err;
+    if(!force) return {conflict:true};
+    target=savePath(cwd,name);
+  }
+  if(stat && !stat.isFile()) throw Error('Not a regular file.');
+  if(stat && !force && versionOf(fs.readFileSync(target))!==version) return {conflict:true};
+  const mode=stat?stat.mode & 0o7777:0o644;
+  if(stat) fs.accessSync(target,fs.constants.W_OK);
+  const temp=path.join(path.dirname(target),`.${randomUUID()}.sonic`);
+  try {
+    const fd=fs.openSync(temp,'wx',0o600);
+    try {fs.writeFileSync(fd,bytes);fs.fchmodSync(fd,mode);fs.fsyncSync(fd);}
+    finally {fs.closeSync(fd);}
+    fs.renameSync(temp,target);
+  } catch(err) {fs.rmSync(temp,{force:true});throw err;}
+  return {version:versionOf(bytes)};
 }
 
 function text(content) {
@@ -422,8 +443,9 @@ async function main() {
         else if(type==='context') child.context(!!req.passive).then(respond,fail);
         else if(type==='commands') listOffers(child).then(respond,fail);
         else if(type==='files') findFiles(child,req.query).then(respond,fail);
-        else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);
-        else if(type==='diff') diff(child,req).then(respond,fail);
+        else if(type==='changes') changes(child.cwd).then(respond,fail);
+        else if(type==='file') openFile(child.cwd,req).then(respond,fail);
+        else if(type==='save_file') respond(saveFile(child.cwd,req));
         else if(type==='artifacts') respond(artifacts(child.cwd,req.path));
         else if(type==='artifact') respond(artifact(child.cwd,req.path));
         else if(commands.has(type)) {

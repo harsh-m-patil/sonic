@@ -85,7 +85,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","vendor/marked.js","vendor/highlight.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","onboarding.js","app.js","context.js","style.css","onboarding.css","terminal.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                for(String asset:new String[]{"index.html","vendor/marked.js","vendor/highlight.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","vendor/editor.js","onboarding.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -272,20 +272,12 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->Browser.open(MainActivity.this,address));
         }
         @JavascriptInterface public void send(String line) {runOnUiThread(()->{if(web!=null) pocket.send(line);});}
-        @JavascriptInterface public void diff(String path,String work,String index) {
-            runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,path).diff(work,index);});
-        }
         @JavascriptInterface public void html(String title,String source) {
             runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,title).html(source);});
         }
         @JavascriptInterface public void diagram(String source,boolean dark) {
             if(source==null || source.length()>32000) return;
             runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,"Mermaid diagram").diagram(source,dark);});
-        }
-        @JavascriptInterface public void source(String title,String body,String language) {
-            if(body==null) return;
-            boolean dark=dark(styleWindow(getWindow()));
-            runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,title==null?"":title).source(body,language==null?"":language,dark);});
         }
     }
     @Override protected void onStart() {super.onStart();visible=true;pocket.visible(true);}
