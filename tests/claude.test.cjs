@@ -157,6 +157,18 @@ test('every shell command is reviewed, parallel approvals queue, and a task gran
   assert.equal(await review(), 'ask');
 });
 
+test('approvals say what a command is for and what a task grant covers', async t => {
+  const {sdk, events, open} = await setup(t), thread = await open();
+  await thread.command({type: 'prompt', message: 'Go'});await tick();
+  const {canUseTool} = sdk.queries.at(-1).options;
+  const last = () => events.findLast(e => e.kind === 'approval');
+  const run = canUseTool('Bash', {command: 'npm test', description: 'Run the tests'}, {toolUseID: '1'});
+  assert.deepEqual(last(), {kind: 'approval', id: session+':1', body: 'npm test', title: 'Run the tests'});
+  await thread.command({type: 'decision', request: session+':1', value: 'Allow once'});await run;
+  void canUseTool('WebFetch', {url: 'https://example.com'}, {toolUseID: '2'});
+  assert.deepEqual(last(), {kind: 'approval', id: session+':2', body: 'WebFetch: https://example.com', action: true, grant: 'WebFetch calls'});
+});
+
 test('stopping denies the open question and drops messages that would still run', async t => {
   const ctx = await setup(t), {sdk, events} = ctx, thread = await ctx.open();
   await thread.command({type: 'prompt', message: 'Go'});await tick();

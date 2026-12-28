@@ -88,7 +88,7 @@ test('a turn asks before commands, reports failures and is restored from Sonicâ€
   const thread = await open();
   await thread.command({type: 'prompt', message: 'go'});
   const approval = await until(e => e.kind === 'approval');
-  assert.equal(approval.body, 'false');
+  assert.equal(approval.body, 'false');assert.equal(approval.grant, 'actions');assert(!approval.action);
   await thread.command({type: 'decision', request: approval.id, value: 'Allow once'});
   assert.deepEqual(await until(e => e.kind === 'idle'), {kind: 'idle', aborted: false, failed: false});
   assert.equal(events.find(e => e.kind === 'result').failed, true);

@@ -520,7 +520,7 @@ function historyRows(container,threads=activeThreads,options={}) {
       if(woke(t)) {wake(t);saveRecent();}
       if(active && phase==='ready'){
         if(!busy) setRun(t.session);
-        close();page('chat');showApproval();return;
+        close();page('chat');return;
       }
       open(t);
     },marked);
@@ -976,23 +976,54 @@ function updateActivity(next,thinking=false) {
   syncThought(thinking && phase==='ready' && busy && !stopping && !approval && !tool);
   const label=$('activityLabel');
   if(label.textContent!==title) label.textContent=title;
-  $('review').hidden=!approval;
+  syncApproval();
 }
-function showApproval() {
-  if(!approval) return;
-  const request=approval.id;
-  modal('approval','Run this command?');
-  if(current.title) panel.append(el('p','',current.title));
-  panel.append(el('p','path',pathLabel(current.cwd)),el('pre','command',approval.body),
-    el('p','',standalone()?accessNote:'Commands run with Termux permissions. Only approve commands you trust.'));
-  for(const value of ['Allow once','Allow for task','Deny']) {
-    panel.append(button(value,()=>{
-      if(request!==approval?.id) return;
-      rpc('decision',{request,value});setRun(current.session,'Running');approval=null;close();updateActivity(value==='Deny'?'Command denied':'Running command…');
-    },value==='Allow once'?'primary':value==='Deny'?'secondary danger':'secondary'));
+// Approvals sit above the composer, so the conversation stays readable.
+let docked=null;
+const draftState=()=>images.length+':'+draft.value;
+// Text already in the editor when the question arrived isn't a reason to deny it.
+const hasReason=()=>!!approval && !$('steer').hidden && draftState()!==approval.draft;
+function decide(request,value) {
+  if(request!==approval) return;
+  // The agent is still blocked, so it reads the reason with the denial.
+  if(value==='Deny' && hasReason() && !steer()) return;
+  rpc('decision',{request:request.id,value});setRun(current.session,'Running');approval=null;
+  updateActivity(value==='Deny'?'Command denied':'Running command…');
+}
+function syncApproval() {
+  const dock=$('approval');
+  document.querySelector('.activity-line').classList.toggle('quiet',!!approval);
+  if(docked!==approval) {
+    docked=approval;dock.hidden=!approval;dock.replaceChildren();
+    if(approval) approvalCard(dock,approval);
+    scroll();
   }
+  if(approval) $('deny').textContent=hasReason()?'Deny and send':'Deny';
 }
-$('review').onclick=showApproval;
+function approvalCard(dock,request) {
+  const {body,title,action,grant='commands'}=request;
+  request.draft=draftState();
+  const question=action?'Allow this action?':'Run this command?';
+  const heading=el('h2','',title || question),command=tools.commandBox(body,!action),actions=el('div','approval-actions');
+  heading.id='approvalTitle';
+  if(title) dock.append(el('small','',question));
+  dock.append(heading,command);
+  // Never cut a command short without saying so.
+  if(body.length>150 || body.split('\n').length>3) {
+    command.classList.add('clipped');
+    const full=action?'Show all':'Show full command';
+    const more=button(full,()=>{
+      const clipped=command.classList.toggle('clipped');
+      more.textContent=clipped?full:'Show less';more.setAttribute('aria-expanded',String(!clipped));
+    },'approval-more');
+    more.setAttribute('aria-expanded','false');dock.append(more);
+  }
+  const deny=button('Deny',()=>decide(request,'Deny'),'secondary');deny.id='deny';
+  actions.append(deny,button('Allow once',()=>decide(request,'Allow once'),'primary'));
+  dock.append(actions,button(`Allow all ${grant} for this task`,()=>decide(request,'Allow for task'),'approval-all'));
+}
+// Keep the keyboard open until the tap lands, or the buttons move under it.
+$('approval').onmousedown=e=>{if(document.activeElement===draft && e.target.closest('button')) e.preventDefault();};
 function sync() {
   const ready=phase==='ready',choosing=phase==='choose',harness=ownHarness();
   const modelName=choosing?'Choose harness':selectedModel?.name || selectedModel?.id || 'Model';
@@ -1034,7 +1065,7 @@ function resize() {
   $('send').disabled=!choosing && phase!=='ready' || stopping || (!busy && (!canSend || needsProvider()));
   $('steer').hidden=!busy || !canSend || stopping || needsProvider();
   $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
-  paintPills();
+  paintPills();syncApproval();
 }
 draft.onfocus=()=>{editing=true;resize();updateSuggest()};
 draft.onblur=()=>{editing=false;resize();hideSuggest()};
@@ -1135,11 +1166,13 @@ $('send').onclick=()=>{
   busy=true;outcome='Ready';activity='Sending task…';reactivate(current.session);setRun(current.session,'Running');saveThread(pendingText || 'Image');
   $('projectTitle').textContent=current.title;sync();rpc('prompt',payload);
 };
-$('steer').onclick=()=>{
+function steer() {
   if(!busy || stopping || runCommand()) return;
   const payload=takeDraft();if(!payload) return;
   reactivate(current.session);saveRecent();steering.set(rpc('steer',payload),payload);
-};
+  return true;
+}
+$('steer').onclick=steer;
 function problem(e) {
   if(e.command==='subagent') {toast(e.error);return;}
   if(e.command==='browse'){if(sheet==='folders' && (!e.id || e.id===folderRequest)){showFolders(null);panel.append(el('p','error',e.error));}return;}
@@ -1300,8 +1333,7 @@ window.receive=e=>{
       sync();following=true;scroll();applyWantedLevel();break;
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
-      approval=e;setRun(current.session,'Review');updateActivity();
-      if(!$('chat').hidden && !sheet) showApproval();break;
+      approval=e;setRun(current.session,'Review');updateActivity();break;
     case 'steered':steering.delete(e.id);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'attachment':attachmentResult(e);break;
@@ -1328,7 +1360,6 @@ window.receive=e=>{
       busy=stopping=false;
       setRun(current.session,null,e.aborted?null:e.failed || outcome==='Failed'?'Failed':$('chat').hidden?'Finished':null);
       preview=approval=null;tools.reset();clearPending();
-      if(sheet==='approval') close();
       if(sheet==='context') requestContext();
       if(e.aborted) {outcome='Stopped';add(el('p','notice','Stopped.'));}
       sync();scroll();break;

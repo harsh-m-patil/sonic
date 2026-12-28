@@ -129,7 +129,9 @@ async function openClaude(dir, thread, emit, deps) {
   const modelOption = () => saved.model && saved.model.id !== 'default' ? saved.model.id : undefined;
 
   const showApproval = () => {
-    if (approvals.length) emit({kind: 'approval', id: approvals[0].id, body: approvals[0].body});
+    if (!approvals.length) return;
+    const {id, body, title, action, grant} = approvals[0];
+    emit({kind: 'approval', id, body, ...(title && {title}), ...(action && {action, grant})});
   };
   function answerApproval(item, allow) {
     const index = approvals.indexOf(item);
@@ -143,9 +145,12 @@ async function openClaude(dir, thread, emit, deps) {
     if (granted.has(tool)) return Promise.resolve({behavior: 'allow', updatedInput: input});
     return new Promise(resolve => {
       const target = input.command || input.file_path || input.url;
+      const shell = CLAUDE_SHELL_TOOLS.split('|').includes(tool);
       const item = {
         tool, input, resolve, id: session+':'+toolUseID,
-        body: CLAUDE_SHELL_TOOLS.split('|').includes(tool) && target ? target :
+        title: shell && claudeTool(format, {name: tool, input}).title,
+        action: !shell, grant: tool+' calls', // A grant covers one tool.
+        body: shell && target ? target :
           title || [tool, target || description || JSON.stringify(input).slice(0, 2000)].join(': '),
       };
       signal?.addEventListener('abort', () => answerApproval(item, false), {once: true});

@@ -85,7 +85,9 @@ async function openAntigravity(dir, thread, emit, deps) {
   const approvals = []; // Parallel calls can all ask. Show one at a time.
 
   const showApproval = () => {
-    if (approvals.length) emit({kind: 'approval', id: approvals[0].id, body: approvals[0].body});
+    if (!approvals.length) return;
+    const {id, body, action} = approvals[0];
+    emit({kind: 'approval', id, body, grant: 'actions', ...(action && {action})}); // A grant covers every tool.
   };
   function answerApproval(item, allow) {
     const index = approvals.indexOf(item);
@@ -104,8 +106,8 @@ async function openAntigravity(dir, thread, emit, deps) {
     if (granted || agyAllowed(cwd, call)) return select(once);
     const input = call.rawInput || {};
     const allow = await new Promise(resolve => {
-      approvals.push({id: session+':'+call.toolCallId, resolve, body: input.CommandLine || input.command_line ||
-        input.command || [call.title || call.kind || AGY_DENIED, JSON.stringify(input).slice(0, 2000)].join(': ')});
+      const command = input.CommandLine || input.command_line || input.command;
+      approvals.push({id: session+':'+call.toolCallId, resolve, action: !command, body: command || [call.title || call.kind || AGY_DENIED, JSON.stringify(input).slice(0, 2000)].join(': ')});
       if (approvals.length === 1) showApproval();
     });
     return stopping || closing ? {outcome: 'cancelled'} : select(allow ? once : reject);

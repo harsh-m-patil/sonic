@@ -163,7 +163,9 @@ async function openOpencode(dir, thread, emit, deps) {
   }
 
   const showApproval = () => {
-    if (approvals.length) emit({kind: 'approval', id: approvals[0].id, body: approvals[0].body});
+    if (!approvals.length) return;
+    const {id, body, title} = approvals[0];
+    emit({kind: 'approval', id, body, ...(title && {title})});
   };
   async function reply({sessionID, requestID}, allow) {
     // Saved grants would outlive the task, so only ever allow this call.
@@ -215,7 +217,9 @@ async function openOpencode(dir, thread, emit, deps) {
   function ask({id: requestID, sessionID, action, resources, source}) {
     const request = {sessionID, requestID};
     if (stopping || action !== 'shell' || granted) return quietly(reply(request, !stopping));
-    approvals.push({...request, id: session+':'+requestID, body: tools.get(source?.id)?.input?.command || resources.join('\n') || action});
+    const input = tools.get(source?.id)?.input;
+    approvals.push({...request, id: session+':'+requestID, title: opencodeTool(format, '', 'shell', input).title,
+      body: input?.command || resources.join('\n') || action});
     if (approvals.length === 1) showApproval();
   }
 
