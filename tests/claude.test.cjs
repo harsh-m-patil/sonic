@@ -128,6 +128,7 @@ test('a turn streams, resumes its session later and reports tokens once', async 
 
 test('context usage starts Claude once, even with a prompt at the same time, and sends nothing itself', async t => {
   const {sdk, open} = await setup(t), thread = await open(), before = sdk.queries.length;
+  assert.deepEqual(await thread.context(true), {used: 0, rows: []});assert.equal(sdk.queries.length, before);
   const usage = thread.context();
   await thread.command({type: 'prompt', message: 'Hi'});
   const {used, max, reserve, rows} = await usage;await tick();

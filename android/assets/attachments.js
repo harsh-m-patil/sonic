@@ -39,6 +39,7 @@ function beginImport() {
   if(importing || phase!=='ready') return false;
   importing=true;setImages(images);return true;
 }
+function pasteClipboard() {if(beginImport()) Device.paste(epoch);}
 function attachmentResult(e) {
   if(!importing || e.epoch!==epoch) return;
   importing=false;
@@ -64,13 +65,12 @@ window.keyboardImage=()=>{
 };
 function setupAttachments() {
   $('attach').onclick=()=>{if(images.length<imageLimit && beginImport()) Device.pickImage(epoch)};
-  $('paste').onclick=()=>{if(beginImport()) Device.paste(epoch)};
   $('dictate').onclick=()=>{if(Device.dictate && beginImport()) Device.dictate(epoch)};
   $('attachMenu').onclick=()=>{
     modal('attach','Add');
     const pick=row('photo','Choose image','',()=>{close();$('attach').click()});
     pick.disabled=$('attach').disabled;
-    panel.append(pick,row('clipboard','Paste image or text','',()=>{close();$('paste').click()}));
+    panel.append(pick,row('clipboard','Paste image or text','',()=>{close();pasteClipboard()}));
   };
   // Leave ordinary text paste to the editor. Android can emit a paste event
   // without exposing any clipboard data; use the native bridge in that case.
@@ -78,7 +78,7 @@ function setupAttachments() {
     const file=Array.from(event.clipboardData?.files || []).find(f=>f.type.startsWith('image/'));
     if(!file) {
       if(!event.clipboardData?.getData?.('text/plain')) {
-        event.preventDefault();$('paste').click();
+        event.preventDefault();pasteClipboard();
       }
       return;
     }
