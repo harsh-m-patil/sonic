@@ -85,9 +85,17 @@ function store(key,value) {
 // Android handles uiMode changes without recreating this WebView or losing drafts.
 const systemTheme=matchMedia('(prefers-color-scheme: dark)');
 let appearance=globalThis.Device?.appearance?.() || localStorage.getItem('appearance') || 'system';
+const CODE_THEMES={sonic:'Sonic',github:'GitHub',vscode:'VS Code','tokyo-night':'Tokyo Night',one:'One',catppuccin:'Catppuccin',dracula:'Dracula'};
+let codeTheme=localStorage.getItem('codeTheme') || 'sonic';
+if(!CODE_THEMES[codeTheme]) codeTheme='sonic';
+function applyCodeTheme() {
+  if(codeTheme==='sonic') delete document.documentElement.dataset.codeTheme;
+  else document.documentElement.dataset.codeTheme=codeTheme;
+}
 window.systemThemeChanged=()=>{
   const dark=globalThis.Device?.systemDark?.() ?? systemTheme.matches;
   document.documentElement.dataset.theme=appearance==='system'?(dark?'dark':'light'):appearance;
+  applyCodeTheme();
   if(typeof clearHarnessIcons==='function') clearHarnessIcons();
   refreshPicker();
   if(terminal) terminal.options.theme=terminalTheme();
@@ -110,6 +118,25 @@ function appearanceOptions() {
     option.setAttribute('aria-pressed',String(mode===appearance));wrap.append(option);
   }
   return wrap;
+}
+function codeThemeOptions() {
+  const wrap=el('div','line levels appearance code-themes');
+  wrap.setAttribute('role','group');wrap.setAttribute('aria-label','Code theme');
+  for(const [id,label] of Object.entries(CODE_THEMES)) {
+    const option=button(label,()=>{
+      codeTheme=id;store('codeTheme',id);applyCodeTheme();
+      for(const b of wrap.children) {
+        b.classList.toggle('selected',b===option);b.setAttribute('aria-pressed',String(b===option));
+      }
+    },id===codeTheme?'selected':'');
+    option.setAttribute('aria-pressed',String(id===codeTheme));wrap.append(option);
+  }
+  return wrap;
+}
+function codePreview() {
+  const box=el('div','block code-preview'),pre=el('pre','code');
+  paintCode(pre,'// Ships the build\nasync function deploy(app) {\n  const port = 8080;\n  return app.start(`:${port}`);\n}','javascript');
+  box.append(pre);return box;
 }
 $('theme').onclick=()=>{modal('appearance','Appearance');panel.append(appearanceOptions());};
 function persistDraft() {if(current) store('draft:'+current.session,draft.value);}

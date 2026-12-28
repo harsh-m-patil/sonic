@@ -1,0 +1,82 @@
+/* Code palettes for chat fences and the editor. App light/dark picks the variant; "Sonic" is style.css. */
+:root[data-theme=dark][data-code-theme=github] {
+  --code-bg:#161b22;--code-ink:#e6edf3;
+  --hl-keyword:#ff7b72; --hl-string:#a5d6ff; --hl-number:#79c0ff; --hl-symbol:#ffa657;
+  --hl-title:#d2a8ff; --hl-attr:#79c0ff; --hl-built_in:#ffa657; --hl-meta:#8b949e;
+  --hl-comment:#8b949e; --hl-dim:#8b949e; --hl-section:#d2a8ff;
+}
+:root[data-theme=light][data-code-theme=github] {
+  --code-bg:#f6f8fa;--code-ink:#1f2328;
+  --hl-keyword:#cf222e; --hl-string:#0a3069; --hl-number:#0550ae; --hl-symbol:#953800;
+  --hl-title:#8250df; --hl-attr:#0550ae; --hl-built_in:#953800; --hl-meta:#57606a;
+  --hl-comment:#57606a; --hl-dim:#57606a; --hl-section:#8250df;
+}
+:root[data-theme=dark][data-code-theme=vscode] {
+  --code-bg:#1e1e1e;--code-ink:#d4d4d4;
+  --hl-keyword:#569cd6; --hl-string:#ce9178; --hl-number:#b5cea8; --hl-symbol:#d16969;
+  --hl-title:#dcdcaa; --hl-attr:#9cdcfe; --hl-built_in:#4ec9b0; --hl-meta:#9b9b9b;
+  --hl-comment:#6a9955; --hl-dim:#808080; --hl-section:#4fc1ff;
+}
+:root[data-theme=light][data-code-theme=vscode] {
+  --code-bg:#ffffff;--code-ink:#1f1f1f;
+  --hl-keyword:#0000ff; --hl-string:#a31515; --hl-number:#098658; --hl-symbol:#811f3f;
+  --hl-title:#795e26; --hl-attr:#e50000; --hl-built_in:#267f99; --hl-meta:#374151;
+  --hl-comment:#008000; --hl-dim:#6a707c; --hl-section:#0451a5;
+}
+:root[data-theme=dark][data-code-theme=tokyo-night] {
+  --code-bg:#1a1b26;--code-ink:#c0caf5;
+  --hl-keyword:#bb9af7; --hl-string:#9ece6a; --hl-number:#ff9e64; --hl-symbol:#f7768e;
+  --hl-title:#7aa2f7; --hl-attr:#73daca; --hl-built_in:#2ac3de; --hl-meta:#a9b1d6;
+  --hl-comment:#6b739c; --hl-dim:#737aa2; --hl-section:#7aa2f7;
+}
+:root[data-theme=light][data-code-theme=tokyo-night] {
+  --code-bg:#e6e7ed;--code-ink:#343b58;
+  --hl-keyword:#65359d; --hl-string:#385f0d; --hl-number:#965027; --hl-symbol:#8c4351;
+  --hl-title:#2959aa; --hl-attr:#33635c; --hl-built_in:#006c86; --hl-meta:#4c505e;
+  --hl-comment:#6c6e75; --hl-dim:#6c6e75; --hl-section:#2959aa;
+}
+:root[data-theme=dark][data-code-theme=one] {
+  --code-bg:#282c34;--code-ink:#abb2bf;
+  --hl-keyword:#c678dd; --hl-string:#98c379; --hl-number:#d19a66; --hl-symbol:#e06c75;
+  --hl-title:#61afef; --hl-attr:#d19a66; --hl-built_in:#e5c07b; --hl-meta:#9aa2b1;
+  --hl-comment:#7f848e; --hl-dim:#7f848e; --hl-section:#e06c75;
+}
+:root[data-theme=light][data-code-theme=one] {
+  --code-bg:#fafafa;--code-ink:#383a42;
+  --hl-keyword:#a626a4; --hl-string:#50a14f; --hl-number:#986801; --hl-symbol:#e45649;
+  --hl-title:#4078f2; --hl-attr:#986801; --hl-built_in:#c18401; --hl-meta:#696c77;
+  --hl-comment:#80828a; --hl-dim:#696c77; --hl-section:#e45649;
+}
+:root[data-theme=dark][data-code-theme=catppuccin] {
+  --code-bg:#1e1e2e;--code-ink:#cdd6f4;
+  --hl-keyword:#cba6f7; --hl-string:#a6e3a1; --hl-number:#fab387; --hl-symbol:#eba0ac;
+  --hl-title:#89b4fa; --hl-attr:#f9e2af; --hl-built_in:#f38ba8; --hl-meta:#bac2de;
+  --hl-comment:#9399b2; --hl-dim:#9399b2; --hl-section:#89dceb;
+}
+:root[data-theme=light][data-code-theme=catppuccin] {
+  --code-bg:#eff1f5;--code-ink:#4c4f69;
+  --hl-keyword:#8839ef; --hl-string:#40a02b; --hl-number:#fe640b; --hl-symbol:#e64553;
+  --hl-title:#1e66f5; --hl-attr:#df8e1d; --hl-built_in:#d20f39; --hl-meta:#5c5f77;
+  --hl-comment:#7c7f93; --hl-dim:#7c7f93; --hl-section:#04a5e5;
+}
+:root[data-theme=dark][data-code-theme=dracula] {
+  --code-bg:#282a36;--code-ink:#f8f8f2;
+  --hl-keyword:#ff79c6; --hl-string:#f1fa8c; --hl-number:#bd93f9; --hl-symbol:#ffb86c;
+  --hl-title:#50fa7b; --hl-attr:#50fa7b; --hl-built_in:#8be9fd; --hl-meta:#f8f8f2;
+  --hl-comment:#7d8cc4; --hl-dim:#7d8cc4; --hl-section:#8be9fd;
+}
+:root[data-theme=light][data-code-theme=dracula] {
+  --code-bg:#fffbeb;--code-ink:#1f1f1f;
+  --hl-keyword:#a3144d; --hl-string:#846e15; --hl-number:#644ac9; --hl-symbol:#a34d14;
+  --hl-title:#14710a; --hl-attr:#14710a; --hl-built_in:#036a96; --hl-meta:#1f1f1f;
+  --hl-comment:#6c664b; --hl-dim:#6c664b; --hl-section:#036a96;
+}
+/* The palette's background and text, on code surfaces only. */
+:root[data-code-theme] :is(.block,.call) {background:var(--code-bg)}
+:root[data-code-theme] :is(.block,.call) pre {color:var(--code-ink)}
+:root[data-code-theme] #editor :is(.cm-editor,.cm-gutters) {background:var(--code-bg);color:var(--code-ink)}
+:root[data-code-theme] #editor .cm-gutters {color:var(--hl-dim)}
+/* The picker in Settings and its sample. */
+.line.code-themes {display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:4px}
+.block.code-preview {border:1px solid var(--line)}
+.block.code-preview pre.hljs {padding:12px}

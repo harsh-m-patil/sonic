@@ -149,8 +149,9 @@ const SETTINGS_PAGES={
     settingsNote((termuxRuntime()?'Only Claude has Auto. Other agents use Accept edits instead. ':'')+
       'Change an open thread from its ⋯ menu. Threads you’ve already started keep their own setting.')]},
   usage:{title:()=>'Usage',render:()=>usagePage()},
-  appearance:{title:()=>'Appearance',render:()=>[settingsCaption('Theme'),appearanceOptions(),
-    settingsNote('System follows your phone’s light or dark theme.')]},
+  appearance:{title:()=>'Appearance',render:()=>[
+    settingsCaption('Theme'),appearanceOptions(),settingsNote('System follows your phone’s light or dark theme.'),
+    settingsCaption('Code'),codeThemeOptions(),codePreview(),settingsNote('Colors for the file editor and fenced code in chat.')]},
   privacy:{title:()=>'Privacy and access',render:()=>[
     settingsGroup(settingsLink('shield','App permissions','Opens Android settings','',()=>Device.settings(),'external')),
     settingsCaption('Project access'),settingsNote(accessNote),...(standalone()?[settingsNote(storageNote)]:[]),
@@ -168,12 +169,13 @@ const appVersion=()=>document.querySelector('.build-tag').textContent.replace(/^
 const notificationRow=()=>settingsLink('bellIcon','Notifications','Opens Android settings','',()=>Device.settings(),'external');
 function settingsHub() {
   const theme=appearance[0].toUpperCase()+appearance.slice(1);
+  const appearanceNote=codeTheme==='sonic'?theme:`${theme} · ${CODE_THEMES[codeTheme]}`;
   return [...settingsTodoCard(),
     settingsCaption('Workspace'),settingsGroup(
       settingsPageLink('runtime','terminal','',termuxRuntime()?'Termux':'Bundled tools'),
       ...(standalone()?[settingsLink('layers','Model provider','',provider || 'Not connected',manageProvider)]:[]),
       settingsPageLink('agents','promptIcon'),settingsPageLink('approvals','shield','',APPROVALS[defaultApprovals()][0]),settingsPageLink('usage','chartIcon')),
-    settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',theme),notificationRow()),
+    settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',appearanceNote),notificationRow()),
     settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),plainRow('help','Version','',appVersion()))];
 }
 // Each match opens the page that holds the setting.
@@ -185,6 +187,7 @@ function settingsMatches(query) {
     ['Approvals','permissions ask accept edits auto full access yolo commands',open('approvals')],
     ['Usage','tokens cost price spend stats sessions models',open('usage')],
     ['Theme','appearance dark light system color colour',open('appearance')],
+    ['Code theme','syntax highlight github vscode tokyo night one atom catppuccin dracula editor',open('appearance')],
     ['Notifications','alerts permissions',()=>Device.settings()],
     ['App permissions','privacy android notifications',open('privacy')],
     ['Project access','privacy files folders data',open('privacy')]];
