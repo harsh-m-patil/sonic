@@ -40,7 +40,9 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 - **Approvals:** **⋯ → Approvals**, or the button beside the context ring, sets what a thread does without asking: **Ask**, **Accept edits** (default), **Auto** (Claude only, using Claude's own safety check) or **Full access**. Subagents inherit it. Set the default for new threads in **Settings → Approvals**.
 - **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
 - **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
-- **Review:** **⋯ → Git changes** for diffs, **⋯ → Preview artifacts** for files.
+- **Review:** **⋯ → Git changes** shows each file against the last commit, staged or not. **⋯ → Files** browses the project.
+- **Comments:** tap a line to comment on it, then tap a line number to extend the selection. Comments wait in the composer and go with your next message.
+- **Editing:** tap **Edit** in any open file. Sonic warns before replacing a file that changed after you opened it. Files up to 512 KB, UTF-8 only.
 - **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev.
 - **Terminal:** the terminal button in the Inbox opens a Termux shell in your home folder, and **⋯ → Terminal** opens one in the thread's project. Shells keep running until you type `exit` or Sonic disconnects.
 
@@ -84,7 +86,7 @@ Sonic does not install the Claude CLI. `claude` must be in `$PREFIX/bin` or `~/.
 - **Approvals:** **⋯ → Approvals**, or the button beside the context ring, sets what a thread does without asking: **Ask**, **Accept edits** (default), **Auto** (Claude only, using Claude's own safety check) or **Full access**. Subagents inherit it. Set the default for new threads in **Settings → Approvals**.
 - **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
 - **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
-- **Review:** **⋯ → Git changes** for diffs, **⋯ → Preview artifacts** for files.
+- **Review:** **⋯ → Git changes** for diffs, **⋯ → Files** to browse and edit files.
 
 ## Security
 

@@ -315,21 +315,41 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   const name='new [a]\nfile.md';fs.writeFileSync(path.join(cwd,name),'# Hi\n');
   send({type:'changes',id:'list'});const changes=await next('changes');
   assert.equal(changes.files.length,2);
-  for(const [index,file] of changes.files.entries()) {
-    send({type:'diff',list:'list',index});const patch=await next('diff');
-    if(file.index==='?') {assert.equal(file.path,name);assert.match(patch.work,/\+# Hi/);}
-    else {assert.match(patch.work,/\+after/);assert.match(patch.index,/\+before/);}
-  }
+  // Before the first commit, everything is new.
+  send({type:'file',path:'test.txt'});let file=await next('file');
+  assert.equal(file.body,'after\n');assert.equal(file.base,'');
+  git('-c','user.name=t','-c','user.email=t@t','commit','-qm','one');
+  send({type:'file',path:path.join(cwd,'test.txt')});file=await next('file');
+  assert.equal(file.base,'before\n');assert.equal(file.path,'test.txt');assert.equal(file.locked,'');
+  fs.chmodSync(path.join(cwd,'test.txt'),0o755);
+  const save={type:'save_file',path:'test.txt',body:'mine\n',version:file.version};
+  fs.writeFileSync(path.join(cwd,'test.txt'),'agent\n');
+  send(save);assert((await next('save_file')).conflict);assert.equal(fs.readFileSync(path.join(cwd,'test.txt'),'utf8'),'agent\n');
+  send({...save,force:true});const saved=await next('save_file');
+  assert.equal(fs.readFileSync(path.join(cwd,'test.txt'),'utf8'),'mine\n');assert.equal(fs.statSync(path.join(cwd,'test.txt')).mode&0o777,0o755);
+  send({...save,body:'again\n',version:saved.version});assert(!(await next('save_file')).conflict);
+  assert(!fs.readdirSync(cwd).some(file=>file.endsWith('.sonic')));
+  fs.renameSync(path.join(cwd,'test.txt'),path.join(cwd,'moved.txt'));
+  send({type:'file',path:'moved.txt',old:'test.txt'});assert.equal((await next('file')).base,'before\n');
+  send({type:'file',path:'test.txt'});file=await next('file');assert(file.removed);assert.equal(file.body,'before\n');
+  fs.renameSync(path.join(cwd,'moved.txt'),path.join(cwd,'test.txt'));
+  fs.writeFileSync(path.join(cwd,'latin.txt'),Buffer.from([0xe9,10]));
+  send({type:'file',path:'latin.txt'});assert.match((await next('file')).locked,/UTF-8/);
+  fs.writeFileSync(path.join(cwd,'data.bin'),Buffer.from([0,1]));
+  send({type:'file',path:'data.bin'});await next('error');
+  fs.unlinkSync(path.join(cwd,'latin.txt'));fs.unlinkSync(path.join(cwd,'data.bin'));
   send({type:'artifacts'});assert.equal((await next('artifacts')).entries[0].name,name);
   send({type:'artifact',path:name});assert.equal((await next('artifact')).body,'# Hi\n');
   fs.writeFileSync(path.join(cwd,'app.js'),'const ok = true;\n');
-  send({type:'artifact',path:'app.js'});
-  const js=await next('artifact');
-  assert.equal(js.format,'source');assert.equal(js.language,'javascript');assert.match(js.body,/const ok/);
+  send({type:'file',path:'app.js'});assert.match((await next('file')).body,/const ok/);
   fs.writeFileSync(path.join(home,'outside.md'),'private');fs.symlinkSync('../outside.md',path.join(cwd,'link.md'));
   for(const file of ['../outside.md','link.md','test.txt']) {
     send({type:'artifact',path:file});await next('error');
+    if(file==='test.txt') continue;
+    send({type:'file',path:file});await next('error');
+    send({type:'save_file',path:file,body:'x',force:true});await next('error');
   }
+  assert.equal(fs.readFileSync(path.join(home,'outside.md'),'utf8'),'private');
   send({type:'bash',command:'pwd'});await next('error');
   send({type:'steer',message:'idle'});await next('error');
   send({...open,resume:true,epoch:2});await next('state');await next('history');await next('ready');

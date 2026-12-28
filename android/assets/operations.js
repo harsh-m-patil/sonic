@@ -98,8 +98,8 @@ function operationLog(log, add, previewFile) {
     if(result) card.append(codeBox(result.body || 'No output','output',name==='bash'?'':codeLanguage(name,label,result.body || '')));
     else if(!tasks) card.append(el('div','call-wait','Waiting for output…'));
     if(card.childElementCount) item.append(card);
-    if(result && !result.failed && ['write','edit','read'].includes(name) && isArtifact(label)) {
-      item.append(button('Preview file',()=>previewFile(label,()=>show(entry.group)),'preview-link'));
+    if(result && !result.failed && ['write','edit','read'].includes(name) && label) {
+      item.append(button(isPreview(label)?'Preview file':'Open file',()=>previewFile(label,()=>show(entry.group)),'preview-link'));
     }
     return item;
   }

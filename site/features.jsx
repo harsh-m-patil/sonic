@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react'
 import { AppView, Approvals, Delegation, Reasoning, Terminal, Usage } from './app/preview.jsx'
 import { composer } from './app/screens.js'
 
-// Same rows and colors as the app's native viewer (android/src/Review.java).
+// Same rows and colors as an earlier version of the app's diff view.
 const diff = [
   ['title', 'src/Navbar.tsx'],
   ['hunk', '@@ -1,4 +1,5 @@'],

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="onboarding.css">
 <link rel="stylesheet" href="terminal.css">
+<link rel="stylesheet" href="editor.css">
 <script src="vendor/marked.js" defer></script>
 <script src="vendor/highlight.js" defer></script>
 <script src="syntax.js" defer></script>
@@ -25,6 +26,7 @@
 <script src="settings.js" defer></script>
 <script src="usage.js" defer></script>
 <script src="terminal.js" defer></script>
+<script src="editor.js" defer></script>
 <script src="onboarding.js" defer></script>
 <script src="app.js" defer></script>
 <script src="context.js" defer></script>
@@ -65,6 +67,12 @@
 <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor" stroke="none"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></symbol>
 <symbol id="moreIcon" viewBox="0 0 24 24"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3.5"/></symbol>
 <symbol id="wrap" viewBox="0 0 24 24"><path d="M3 6h18M3 12h14a3 3 0 0 1 0 6h-4m3-3-3 3 3 3M3 18h4"/></symbol>
+<symbol id="diffIcon" viewBox="0 0 24 24"><path d="M12 4v10M7 9h10M7 19h10"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="2.800"/></symbol>
+<symbol id="undoIcon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+<symbol id="redoIcon" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+<symbol id="indentIcon" viewBox="0 0 24 24"><path d="M3 5h18M11 12h10M3 19h18M3 9l3.500 3L3 15"/></symbol>
+<symbol id="outdentIcon" viewBox="0 0 24 24"><path d="M3 5h18M11 12h10M3 19h18M6.500 9 3 12l3.500 3"/></symbol>
 <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
 <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
@@ -205,6 +213,36 @@
  <div id="shellScreen"></div>
  <div id="shellKeys" role="toolbar" aria-label="Terminal keys"></div>
 </section>
+<section id="editor" aria-label="Code editor" hidden>
+ <header>
+  <button id="editorBack" class="settings-back" aria-label="Close file"><svg><use href="#right"/></svg></button>
+  <div class="editor-name"><b id="editorTitle"></b><small id="editorNote"></small></div>
+  <button id="editorPreview" class="icon-btn" aria-label="Preview"><svg><use href="#eye"/></svg></button>
+  <button id="editorEdit">Edit</button>
+ </header>
+ <div id="editorBody"></div>
+ <div id="annotate" role="group" aria-labelledby="noteLines" hidden>
+  <div class="line"><b id="noteLines"></b><small id="noteHint">Tap a line number to select more</small>
+   <button id="noteDelete" class="danger">Delete</button>
+   <button id="noteClose" class="icon-btn" aria-label="Cancel comment"><svg><use href="#cross"/></svg></button></div>
+  <div class="note-entry"><textarea id="noteText" rows="2" maxlength="4000" placeholder="Add a comment…" aria-label="Comment"></textarea>
+   <button id="noteAdd">Add</button></div>
+ </div>
+ <div id="editorTools" role="toolbar" aria-label="Editor tools">
+  <button id="editorPrevious" class="icon-btn" aria-label="Previous file"><svg><use href="#right"/></svg></button>
+  <span id="editorPlace"></span>
+  <button id="editorNext" class="icon-btn" aria-label="Next file"><svg><use href="#right"/></svg></button>
+  <button id="editorUndo" class="icon-btn" aria-label="Undo"><svg><use href="#undoIcon"/></svg></button>
+  <button id="editorRedo" class="icon-btn" aria-label="Redo"><svg><use href="#redoIcon"/></svg></button>
+  <button id="editorOutdent" class="icon-btn" aria-label="Decrease indent"><svg><use href="#outdentIcon"/></svg></button>
+  <button id="editorIndent" class="icon-btn" aria-label="Increase indent"><svg><use href="#indentIcon"/></svg></button>
+  <span class="spacer"></span>
+  <button id="editorDiff" class="icon-btn" aria-label="Show changes"><svg><use href="#diffIcon"/></svg></button>
+  <button id="editorWrap" class="icon-btn" aria-label="Wrap lines"><svg><use href="#wrap"/></svg></button>
+  <button id="editorFind" class="icon-btn" aria-label="Find"><svg><use href="#search"/></svg></button>
+  <button id="editorComments"><svg><use href="#bubble"/></svg><span></span></button>
+ </div>
+</section>
 <section id="preferences" class="scroll" aria-label="Settings" hidden><div class="page"></div></section>
 <section id="onboard" aria-label="Get started" hidden>
  <div class="scene"><div class="hills"></div><div class="ground"></div>
@@ -232,7 +270,7 @@
  <div id="threadActions" hidden>
   <button class="row" id="new"><svg><use href="#edit"/></svg>New thread</button>
   <button class="row" id="newSubagent"><svg><use href="#branch"/></svg>New subagent</button>
-  <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Preview artifacts</button>
+  <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Files</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
   <button class="row" id="threadTerminal"><svg><use href="#terminal"/></svg>Terminal</button>
   <button class="row" id="threadState"><svg><use href="#pin"/></svg>Pin, snooze, settle or archive</button>

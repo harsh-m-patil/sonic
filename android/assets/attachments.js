@@ -29,9 +29,37 @@ function userMessage({body,images,imageCount,timestamp,history}) {
   wrap.append(time,node,copy);
   return wrap;
 }
+// Comments on lines of code, made in the editor and sent with the next message.
+let notes=[]; // {id, path, old, side, line, end, quote, body}. side 'old' is a removed line.
+function loadNotes() {
+  try {notes=JSON.parse(localStorage.getItem('notes:'+current.session) || '[]');} catch {notes=[];}
+}
+function setNotes(next) {
+  notes=next;if(current) store('notes:'+current.session,notes.length?JSON.stringify(notes):'');
+  setImages(images);
+}
+const notePlace=({path,line,end})=>`${path}:${line}${end>line?'-'+end:''}`;
+function noteChip(note) {
+  const box=el('div','note-chip'),place=base(notePlace(note));
+  const view=button('',()=>openEditor({path:note.path,old:note.old,line:note.line,diff:note.side==='old'}),'');
+  view.setAttribute('aria-label',`Comment on ${place}: ${note.body}`);
+  view.append(el('small','',place),el('span','',note.body));
+  const remove=button('',()=>setNotes(notes.filter(entry=>entry!==note)),'icon-btn');
+  remove.setAttribute('aria-label','Remove comment on '+place);remove.append(icon('cross'));
+  box.append(view,remove);return box;
+}
+function withNotes(message) {
+  if(!notes.length) return message;
+  const list=notes.map((note,i)=>{
+    const lines=note.quote.split('\n'),shown=lines.slice(0,8).map(line=>'> '+line.slice(0,200));
+    if(lines.length>8) shown.push('> …');
+    return `${i+1}. ${notePlace(note)}${note.side==='old'?' (removed, numbered as in the last commit)':''}\n${shown.join('\n')}\n${note.body}`;
+  });
+  return [message,'Address these review comments:',...list].filter(Boolean).join('\n\n');
+}
 function setImages(next) {
   images=next;
-  const tray=$('attachments');tray.replaceChildren(...images.map((image,i)=>photo(image,i,true)));
+  const tray=$('attachments');tray.replaceChildren(...images.map((image,i)=>photo(image,i,true)),...notes.map(noteChip));
   if(importing) tray.append(el('small','','Loading…'));
   resize();scroll();
 }

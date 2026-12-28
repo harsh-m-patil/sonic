@@ -1,0 +1,76 @@
+#editor {display:flex;flex-direction:column}
+#editor header {padding:0 8px;gap:0}
+.editor-name {flex:1;padding-inline:4px;line-height:1.25}
+.editor-name b {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1rem}
+.editor-name small {display:flex;gap:6px;overflow:hidden;white-space:nowrap;font-size:.75rem;font-variant-numeric:tabular-nums}
+.editor-name span {flex:none}
+.editor-name .editor-folder {flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+.editor-name .plus {color:var(--done)}
+#editorEdit {color:var(--accent);padding-inline:14px}
+#editorEdit.locked {color:var(--soft)}
+#editorBody {flex:1;min-height:0;overflow:hidden;border-top:1px solid var(--line)}
+#editorBody>p {margin:20px var(--gutter)}
+#editorTools {display:flex;align-items:center;padding:2px 6px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#editorTools svg {width:19px;height:19px}
+#editorPrevious svg {transform:rotate(180deg)}
+#editorPlace {font-size:.8125rem;color:var(--dim);font-variant-numeric:tabular-nums}
+#editorTools [aria-pressed=true] {color:var(--accent);background:radial-gradient(circle,var(--tint) 17.5px,transparent 18.5px)}
+#editorComments {min-height:36px;margin-left:4px;padding:4px 12px;gap:6px;border-radius:var(--pill);background:var(--primary);color:var(--on-primary);font-variant-numeric:tabular-nums}
+#editorComments svg {width:16px;height:16px}
+
+/* Comment */
+#annotate {padding:4px 8px 8px 16px;background:var(--bg-elevated);border-top:1px solid var(--line)}
+#annotate .line b {flex:none;font-size:.875rem}
+#annotate .line small {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
+#noteDelete,#noteDelete[hidden]+#noteClose {margin-left:auto}
+.note-entry {display:flex;align-items:flex-end;gap:8px;padding-right:8px}
+#noteText {flex:1;max-height:30vh;padding:8px 12px;border-radius:var(--radius);background:var(--panel)}
+#noteText:focus {box-shadow:inset 0 0 0 1px var(--accent)}
+#noteAdd {background:var(--primary);color:var(--on-primary);font-weight:600}
+.note-chip {display:flex;flex:none;align-items:center;max-width:min(260px,72vw);background:var(--panel);border-radius:var(--radius)}
+.note-chip>button:first-child {flex:1;flex-direction:column;align-items:flex-start;gap:0;padding:6px 0 6px 12px;text-align:left;font-weight:450}
+.note-chip :is(small,span) {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note-chip small {font:500 .75rem/1.4 var(--mono);color:var(--accent)}
+#composer .note-chip .icon-btn {background:none;color:var(--dim)}
+.note-chip .icon-btn svg {width:16px;height:16px}
+
+/* CodeMirror adds its own styles at run time, so these need the id to win. */
+#editor .cm-editor {height:100%;background:var(--bg);color:var(--ink);outline:none}
+#editor .cm-scroller {font:.8125rem/1.6 var(--mono);overscroll-behavior:contain;font-variant-ligatures:none}
+#editor .cm-content {padding:8px 0 40vh;caret-color:var(--accent);user-select:text;-webkit-user-select:text}
+#editor .cm-line {padding:0 16px 0 10px}
+#editor .cm-gutters {background:var(--bg);color:var(--soft);border:0}
+#editor .cm-lineNumbers .cm-gutterElement {min-width:36px;padding:0 6px 0 8px;font-variant-numeric:tabular-nums;cursor:pointer}
+#editor .cm-activeLine {background:var(--pressed)}
+#editor .cm-matchingBracket {background:var(--tint);outline:1px solid var(--accent)}
+#editor .cm-noted {box-shadow:inset 2px 0 var(--attention)}
+#editor .cm-picked {background:var(--tint)}
+#editor {--added:color-mix(in srgb,var(--done) 13%,transparent);--gone:color-mix(in srgb,var(--failed) 13%,transparent)}
+#editor .cm-changedLine:not(.cm-picked) {background:var(--added)}
+#editor .cm-changedText {background:color-mix(in srgb,var(--done) 20%,transparent)}
+#editor :is(.cm-removed,.cm-deletedChunk):not(.cm-picked) {background:var(--gone)}
+#editor .cm-deletedChunk {padding:0}
+#editor .cm-deletedLine {padding:0 16px 0 10px}
+#editor .cm-deletedLine del {text-decoration:none}
+#editor .cm-deletedChunk .cm-deletedText {background:color-mix(in srgb,var(--failed) 22%,transparent)}
+#editor .cm-changedLineGutter {background:var(--done)}
+#editor .cm-deletedLineGutter {background:var(--failed)}
+#editor .cm-collapsedLines {padding:8px 12px;background:var(--panel);color:var(--dim);font:.8125rem/1.4 Geist,system-ui,sans-serif}
+#editor .cm-collapsedLines::before,#editor .cm-collapsedLines::after {content:none}
+#editor .cm-note-box {padding:4px 0 8px 10px}
+#editor .cm-note {position:sticky;left:10px;display:block;width:min(420px,calc(100vw - 84px));min-height:0;margin:0;padding:8px 12px;border-radius:4px 12px 12px;background:var(--bg-elevated);box-shadow:inset 0 0 0 1px var(--line);
+  font:.875rem/1.45 Geist,system-ui,sans-serif;text-align:left;white-space:pre-wrap;color:var(--ink)}
+
+/* Find */
+#editor .cm-panels {background:var(--bg-elevated);color:var(--ink);border-bottom:1px solid var(--line)}
+#editor .cm-search {position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 48px 8px 12px;font:.8125rem Geist,system-ui,sans-serif}
+#editor .cm-search br {display:none}
+#editor .cm-search :is(input,button,label) {margin:0;font-size:.8125rem}
+#editor .cm-search .cm-textfield {flex:1 1 55%;width:auto;min-height:40px;font-size:1rem;color:var(--ink);background:var(--panel);border:0;border-radius:var(--small)}
+#editor .cm-search .cm-button {min-height:36px;padding:4px 10px;color:var(--ink);background:var(--raised);border:0;border-radius:var(--small)}
+#editor .cm-search label {display:flex;align-items:center;gap:6px;min-height:36px;color:var(--dim)}
+#editor .cm-search input[type=checkbox] {width:16px;min-height:16px;height:16px;padding:0}
+#editor .cm-search [name=select] {display:none}
+#editor .cm-search [name=close] {position:absolute;top:8px;right:4px;width:40px;min-height:40px;padding:0;font-size:1.375rem;color:var(--dim)}
+#editor .cm-searchMatch {background:color-mix(in srgb,var(--attention) 30%,transparent)}
+#editor .cm-searchMatch-selected {background:color-mix(in srgb,var(--attention) 60%,transparent)}

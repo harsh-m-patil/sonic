@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -21,10 +21,8 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     // The ring's background requests are kept apart from what the user asked for.
     send: line => {const request=JSON.parse(line);(request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
     notifications:()=>sent.push({type:'notifications'}),settings:()=>sent.push({type:'settings'}),
-    diff:(...args)=>sent.push({type:'nativeDiff',args}),
     html:(...args)=>sent.push({type:'nativeHTML',args}),
     diagram:(...args)=>sent.push({type:'nativeDiagram',args}),
-    source:(...args)=>sent.push({type:'nativeSource',args}),
     pickImage:epoch=>sent.push({type:'pickImage',epoch}),paste:epoch=>sent.push({type:'paste',epoch}),
     dictate:epoch=>sent.push({type:'dictate',epoch}),
     connect: () => sent.push({type:'connect'}), disconnect: () => sent.push({type:'disconnect'}),
@@ -790,18 +788,103 @@ test('scrolling up during a burst keeps the reading position until jump to lates
   assert.equal(list.scrollTop,list.scrollHeight);
 });
 
-test('Git requests one file, ignores stale responses and opens native review',()=>{
-  const {$,emit,start,sent}=app();start();$('changes').click();
-  const id=sent.at(-1).id;
-  emit('changes',{id,branch:'main',files:[{index:'A',work:'M',path:'<file>'}]});
-  assert.equal($('content').querySelector('.branch-name').textContent,'main');
+// Stands in for vendor/editor.js, which needs a real browser.
+function fakeEditor(window) {
+  const calls=[],made={};
+  window.SonicEditor={create:async options=>{
+    Object.assign(made,{options,text:options.body,places:[],destroyed:false});
+    const record=name=>value=>calls.push([name,value]);
+    return {text:()=>made.text,lines:(side,from,to)=>(side==='old' && !options.removed?options.base:made.text).split('\n').slice(from-1,to).join('\n'),
+      places:()=>made.places,stats:()=>({added:1,deleted:1}),scroll:0,destroy:()=>{made.destroyed=true;},
+      ...Object.fromEntries(['setNotes','pick','setEditable','setDiff','setWrap','focus','undo','redo','indent','outdent','find'].map(name=>[name,record(name)]))};
+  }};
+  made.type=text=>{made.text=text;made.options.onChange();};
+  return {made,calls};
+}
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+async function review(browser) {
+  const page=app([],false,null,{getSelection:()=>null,...browser}),{$,emit,start,sent,window}=page;start();
+  const editor=fakeEditor(window);
+  $('changes').click();
+  emit('changes',{id:sent.at(-1).id,branch:'main',files:[{index:' ',work:'M',path:'src/a.js'},{index:' ',work:'M',path:'logo.png'},{index:'R',work:' ',path:'b.js',old:'old.js'}]});
   $('content').querySelector('.row').click();
-  assert.equal(sent.at(-1).list,id);assert.equal(sent.at(-1).index,0);
-  emit('diff',{id:'stale'});assert.equal(sent.at(-1).type,'diff');
-  emit('diff',{id:sent.at(-1).id,path:'<file>',index:'+before',work:'+after'});
-  assert.deepEqual(sent.at(-1),{type:'nativeDiff',args:['<file>','+after','+before']});
-  $('close').click();$('changes').click();emit('changes',{id:sent.at(-1).id,branch:'main',files:[]});
-  assert.match($('content').textContent,/Working tree clean/);
+  const reply=async(props={})=>{emit('file',{id:sent.findLast(r=>r.type==='file').id,path:'src/a.js',base:'one\ntwo\n',body:'one\n2\n',version:'v1',locked:'',...props});await settle();};
+  return {...page,...editor,reply};
+}
+
+test('Git changes open in the editor as a diff, step through files and return to the list',async()=>{
+  const {$,emit,sent,made,reply,window}=await review();
+  assert.equal(sent.at(-1).path,'src/a.js');assert(!$('editor').hidden);assert.equal($('editorTitle').textContent,'a.js');
+  emit('file',{id:'stale',path:'x',body:'x'});await settle();assert.equal(made.options,undefined);
+  await reply();
+  assert.equal(made.options.base,'one\ntwo\n');assert(made.options.diff);assert(!made.options.editable);
+  assert.match($('editorNote').textContent,/\+1−1src/);assert.equal($('editorPlace').textContent,'1/2');
+  $('editorNext').click(); // Images aren't part of the walk.
+  assert.equal(sent.at(-1).path,'b.js');assert.equal(sent.at(-1).old,'old.js');assert(made.destroyed);
+  emit('error',{command:'file',id:sent.at(-1).id,error:'Binary files can’t be shown here.'});
+  assert.match($('editorBody').textContent,/Binary/);
+  assert(window.goBack());assert(!$('chat').hidden);assert.equal(sent.at(-1).type,'changes');
+});
+
+test('a comment on code joins the composer, can be changed, and is sent with the message',async()=>{
+  const {$,made,sent,reply,local,emit}=await review();await reply();
+  const say=text=>{$('noteText').value=text;$('noteText').oninput();$('noteAdd').click();};
+  made.options.onLine({side:'new',line:1},false);assert.equal($('noteLines').textContent,'Line 1');
+  made.options.onLine({side:'new',line:2},true);assert.equal($('noteLines').textContent,'Lines 1–2');
+  assert($('noteAdd').disabled);say('Use words');
+  assert($('annotate').hidden);assert.equal($('attachments').querySelectorAll('.note-chip').length,1);
+  made.options.onLine({side:'old',line:2},false);assert.match($('noteLines').textContent,/removed/);say('Why remove $this?');
+  const saved=JSON.parse([...local].find(([key])=>key.startsWith('notes:'))[1]);
+  assert.deepEqual(saved.map(n=>n.quote),['one\n2','two']);
+  made.options.onNote(saved[0].id);assert.equal($('noteText').value,'Use words');say('Spell it out');
+  assert.equal($('editorComments').textContent.trim(),'2');
+  $('editorComments').click();assert(!$('chat').hidden);assert(!$('send').hidden);
+  $('draft').value='Please fix';$('send').click();
+  const sentMessage=sent.findLast(r=>r.type==='prompt').message;
+  assert.equal(sentMessage,'Please fix\n\nAddress these review comments:\n\n1. src/a.js:1-2\n> one\n> 2\nSpell it out\n\n'+
+    '2. src/a.js:2 (removed, numbered as in the last commit)\n> two\nWhy remove $this?');
+  assert.equal($('attachments').childElementCount,0);
+  // A failed send keeps the comments, now as text.
+  emit('error',{command:'prompt',error:'Offline'});assert.equal($('draft').value,sentMessage);
+});
+
+test('a comment alone can be sent, removed from the composer, and follows its line',async()=>{
+  const {$,made,sent,reply}=await review();await reply();
+  made.options.onLine({side:'new',line:2},false);$('noteText').value='Name it';$('noteAdd').onclick();
+  $('editorComments').click();
+  $('attachments').querySelector('.note-chip button').click();
+  await reply({body:'zero\none\n2\n',version:'v2'});
+  $('editorComments').click();assert.match($('attachments').textContent,/a\.js:3/);
+  assert(!$('send').hidden);
+  $('attachments').querySelector('.icon-btn').click();
+  assert.equal($('attachments').childElementCount,0);assert($('send').hidden);
+  assert(!sent.some(r=>r.type==='prompt'));
+});
+
+test('editing saves with the original line endings and guards newer changes and unsaved text',async()=>{
+  const {$,made,sent,reply,emit,window,local,calls}=await review();await reply({body:'one\r\n2\r\n'});
+  assert.equal(made.options.body,'one\n2\n');
+  $('editorEdit').click();assert.equal($('editorEdit').textContent,'Save');made.type('one\nTWO\n');
+  assert(window.goBack());assert.match($('sheetTitle').textContent,/Save your changes/);assert(!$('editor').hidden);$('close').click();
+  $('editorEdit').click();
+  const {type,body,version,id}=sent.at(-1);assert.deepEqual([type,body,version],['save_file','one\r\nTWO\r\n','v1']);
+  emit('save_file',{id,conflict:true});assert.equal($('sheetTitle').textContent,'File changed');
+  $('content').querySelector('.primary').click();assert.equal(sent.at(-1).force,true);
+  emit('save_file',{id:sent.at(-1).id,version:'v3'});
+  assert.equal($('editorEdit').textContent,'Edit');assert.deepEqual(calls.findLast(c=>c[0]==='setEditable'),['setEditable',false]);
+  $('editorEdit').click();made.type('lost?\n');emit('offline',{error:'Gone'});
+  assert.equal(JSON.parse(local.get('unsaved')).body,'lost?\n');assert.equal(JSON.parse(local.get('unsaved')).version,'v3');
+});
+
+test('unsaved text returns when its file opens again; locked files stay read-only',async()=>{
+  const {$,made,sent,reply,local,emit}=await review();
+  local.set('unsaved',JSON.stringify({cwd:home,path:'src/a.js',version:'v0',body:'mine\n'}));
+  await reply();
+  assert.equal(made.options.body,'mine\n');assert(made.options.editable);
+  $('editorEdit').click();assert.equal(sent.at(-1).version,'v0');
+  emit('save_file',{id:sent.at(-1).id,version:'v2'});assert.equal(local.get('unsaved'),'');
+  $('editorNext').click();await reply({path:'b.js',body:'a\r\nb\n'});
+  $('editorEdit').click();assert.match($('toast').textContent,/mixes line endings/);assert.equal($('editorEdit').textContent,'Edit');
 });
 
 test('thinking measures only reported reasoning and freezes once above the live reply',()=>{
@@ -1196,15 +1279,13 @@ test('reattached WebView shows pending and running threads while viewing an idle
 
 test('artifact browser renders Markdown as text, delegates HTML and supports images',()=>{
   const {$,sent,emit,start}=app();start();
-  for(const [format,body,language] of [['markdown','# Title\n<script>bad</script>'],['image/png','iVBORw=='],['html','<script>bad</script>'],['source','const x = 1;\n','javascript']]) {
-    $('artifacts').click();emit('artifacts',{id:sent.at(-1).id,path:'',entries:[{name:'file',path:'file'}]});
-    const name=format==='source'?'app.js':'file';
-    $('content').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,name,format,body,...(language?{language}:{})});
+  for(const [format,body] of [['markdown','# Title\n<script>bad</script>'],['image/png','iVBORw=='],['html','<script>bad</script>']]) {
+    $('artifacts').click();emit('artifacts',{id:sent.at(-1).id,path:'',entries:[{name:'file.md',path:'file.md'}]});
+    $('content').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,path:'file.md',name:'file',format,body});
     assert.equal($('content').querySelector('script'),null);
     if(format==='markdown') assert.equal($('content').querySelector('h1').textContent,'Title');
     if(format==='image/png') assert.match($('content').querySelector('img').src,/^data:image\/png/);
     if(format==='html') assert(sent.some(e=>e.type==='nativeHTML'));
-    if(format==='source') assert.deepEqual(sent.find(e=>e.type==='nativeSource'),{type:'nativeSource',args:['app.js',body,language]});
     $('close').click();
   }
 });
