@@ -1,5 +1,5 @@
 'use strict';
-// Resolve @cursor/sdk from ~/sonic/cursor.
+// Resolve @cursor/sdk from ~/.sonic/cursor.
 const CURSOR_SDK_VERSION = '1.7.0';
 
 function cursorSdkEntry(subpath = 'index.js') {
@@ -21,6 +21,7 @@ async function ensureCursorSdkInstalled() {
     .map(dir => path.join(dir, 'bin', 'npm-cli.js')).find(file => fs.existsSync(file));
   if (!npmCli) throw Error('npm was not found. In Termux run `pkg install nodejs`, then try again.');
   const run = require('node:util').promisify(execFile);
+  setupProgress.send('cursor', {label: 'Downloading Cursor'});
   await run(process.execPath, [
     npmCli, 'install', '--prefix', base, '--ignore-scripts', '--save-exact',
     `@cursor/sdk@${CURSOR_SDK_VERSION}`,

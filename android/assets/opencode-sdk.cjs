@@ -1,5 +1,5 @@
 'use strict';
-// Resolve @opencode/client and the OpenCode 2 CLI from ~/sonic/opencode.
+// Resolve @opencode/client and the OpenCode 2 CLI from ~/.sonic/opencode.
 // OpenCode 1 used another package and API. Its CLI is skipped wherever it is found.
 const OPENCODE_VERSION = '2.6.7';
 
@@ -93,8 +93,6 @@ async function npmInstallPrefix(prefix, packages) {
     .map(dir => path.join(dir, 'bin', 'npm-cli.js')).find(file => fs.existsSync(file));
   if (!npmCli) throw Error('npm was not found. In Termux run `pkg install nodejs`, then try again.');
   const args = ['install', '--prefix', prefix, '--ignore-scripts'];
-  // Termux Node is os=android; OpenCode CLI packages are published for os=linux only.
-  if (process.platform === 'android') args.push('--os=linux', `--cpu=${process.arch}`);
   args.push('--save-exact', ...packages);
   await run(process.execPath, [npmCli, ...args], {env: process.env, cwd: prefix, maxBuffer: 64 * 1024 * 1024});
 }
@@ -103,6 +101,22 @@ async function ensureOpencodeCliInstalled() {
   if (await findOpencodeCli()) return;
   const base = opencodeInstallRoot();
   fs.mkdirSync(base, {recursive: true, mode: 0o700});
+  // npm refuses OpenCode's Linux builds on Android. Termux packages its own.
+  if (process.platform === 'android') {
+    const report = detail => setupProgress.send('opencode', {label: 'Installing OpenCode', detail});
+    report();
+    await termuxPackages(report, ['install', 'opencode']).catch(err => {
+      throw Error('Termux could not install OpenCode. '+err.message);
+    });
+    if (await findOpencodeCli()) return;
+    // It may need newer libraries than the ones installed.
+    setupProgress.send('opencode', {label: 'Upgrading Termux packages'});
+    await termuxPackages(detail => setupProgress.send('opencode', {label: 'Upgrading Termux packages', detail}), ['full-upgrade']).catch(err => {
+      throw Error('Termux could not upgrade its packages. '+err.message);
+    });
+    if (await findOpencodeCli()) return;
+    throw Error('OpenCode 2 did not start. Run `opencode --version` in Termux to see why, then try again.');
+  }
   let lastError;
   for (const name of opencodePlatformPackages()) {
     try {
@@ -122,6 +136,7 @@ async function ensureOpencodeSdkInstalled() {
   if (opencodeSdkInstalled()) return;
   const base = opencodeInstallRoot();
   fs.mkdirSync(base, {recursive: true, mode: 0o700});
+  setupProgress.send('opencode', {label: 'Connecting OpenCode to Sonic'});
   await npmInstallPrefix(base, [`@opencode/client@${OPENCODE_VERSION}`]);
   if (!opencodeSdkInstalled()) throw Error('OpenCode client install did not finish. Check network access, then try again.');
 }

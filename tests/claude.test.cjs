@@ -14,7 +14,7 @@ const models = [{value: 'default', displayName: 'Default', supportsEffort: true,
   {value: 'haiku', displayName: 'Haiku'}];
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 
-// Stands in for ~/sonic/claude: each query() is recorded and driven by the test.
+// Stands in for ~/.sonic/claude: each query() is recorded and driven by the test.
 const fakeSdk = `
 export const queries=[];export const history=[];
 export function query({prompt,options}) {
@@ -43,14 +43,14 @@ async function setup(t, {env = {}, install = true, platform = 'linux', fetch} = 
     fs.writeFileSync(file, body, {mode: 0o755});
     return file;
   };
-  const sdkDir = 'sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/';
+  const sdkDir = '.sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/';
   write(sdkDir+'package.json', JSON.stringify({version: read('claude-sdk.cjs').match(/VERSION = '([^']+)/)[1], type: 'module'}));
   const entry = write(sdkDir+'sdk.mjs', fakeSdk);
   if (install) write('usr/bin/claude', 'ELF');
   write('pocket/x', '');
   const process_ = {...process, env: {HOME: home, PREFIX: path.join(home, 'usr'), PATH: '', ...env}, platform, arch: 'arm64', argv: process.argv};
   const api = new Function('require', 'process', 'fetch', source+
-    ';return {openHarness,openClaude,listClaudeModels,claudeLaunch,claudeSetup,claudeCommand,claudeHistory,format:{message,text,tool,result,tokens,model}};')(require, process_, fetch);
+    ';return {openHarness,openClaude,listClaudeModels,claudeLaunch,moveSonicHome,resumeDownload,ensureOpencodeCliInstalled,claudeSetup,claudeCommand,claudeHistory,format:{message,text,tool,result,tokens,model}};')(require, process_, fetch);
   const sdk = await import(require('node:url').pathToFileURL(entry).href);
   const events = [];
   const dir = path.join(home, 'pocket'), opened = [];
@@ -285,15 +285,15 @@ test('Sonic installs Claude: verified, only its interpreter changed, resumable a
   const source = release(t), ui = await setup(t, {install: false, fetch: source.fetch}), {home, api} = ui;
   source.prepare(ui);
   assert.deepEqual(await api.claudeSetup({action: 'status'}), {installed: false});
-  ui.write('sonic/claude/cli/2.1.9.part', source.bytes.subarray(0, 10));
-  ui.write('sonic/claude/cli/2.1.1.part', 'old');
+  ui.write('.sonic/claude/cli/2.1.9.part', source.bytes.subarray(0, 10));
+  ui.write('.sonic/claude/cli/2.1.1.part', 'old');
   const stages = [];
   const status = await api.claudeSetup({action: 'install'}, stage => stages.push(stage));
   assert.deepEqual(status, {installed: true, managed: true, version: '2.1.9', signedIn: false});
   assert.deepEqual([...new Set(stages)], ['tools', 'download', 'check', 'fit', 'test']);
   assert.deepEqual(source.requests.at(-1), ['2.1.9/linux-arm64/claude', 'bytes=10-']);
   assert.match(fs.readFileSync(path.join(home, 'patched'), 'utf8'), /^--set-interpreter \S+ld-linux-aarch64\.so\.1 \S+claude\.new\n$/);
-  assert.deepEqual(fs.readdirSync(path.join(home, 'sonic/claude/cli')).sort(), ['claude', 'version']);
+  assert.deepEqual(fs.readdirSync(path.join(home, '.sonic/claude/cli')).sort(), ['claude', 'version']);
   assert.match(fs.readFileSync(path.join(home, 'usr/bin/claude'), 'utf8'), /unset LD_PRELOAD\n/);
   const before = source.requests.length;
   await api.claudeSetup({action: 'install'}, () => {}); // Already current: only the version is read.
@@ -305,7 +305,7 @@ test('a damaged or unusable Claude download is removed and nothing is installed'
     const source = release(t, options), ui = await setup(t, {install: false, fetch: source.fetch});
     source.prepare(ui);
     await assert.rejects(ui.api.claudeSetup({action: 'install'}, () => {}), error);
-    assert.deepEqual(fs.readdirSync(path.join(ui.home, 'sonic/claude/cli')), []);
+    assert.deepEqual(fs.readdirSync(path.join(ui.home, '.sonic/claude/cli')), []);
     assert(!fs.existsSync(path.join(ui.home, 'usr/bin/claude')));
   }
 });
@@ -322,4 +322,47 @@ test('Sonic leaves a Claude it did not install alone, and explains npm placehold
   assert.equal(npm.api.claudeCommand(), undefined);
   await assert.rejects(npm.api.claudeSetup({action: 'install'}, () => {}), /npm uninstall -g/);
   assert(fs.existsSync(path.join(npm.home, 'usr/bin/claude')));
+});
+
+test('a dropped download continues where it stopped and reports its size', async t => {
+  const ranges = [], body = Buffer.from('0123456789');
+  const fetch = async (url, {headers}) => {
+    ranges.push(headers.Range);
+    if (ranges.length > 1) return new Response(body.subarray(4), {status: 206, headers: {'content-length': '6'}});
+    let sent = false;
+    return new Response(new ReadableStream({async pull(c) { if (sent) {await new Promise(r => setTimeout(r, 100));c.error(Error('reset'));}else {sent = true;c.enqueue(body.subarray(0, 4));} }}, {highWaterMark: 0}), {headers: {'content-length': '10'}});
+  };
+  const {home, api} = await setup(t, {fetch}), seen = [];
+  await api.resumeDownload('https://example.test/x', path.join(home, 'x'), 'Test', (percent, detail) => seen.push([percent, detail]));
+  assert.equal(fs.readFileSync(path.join(home, 'x'), 'utf8'), '0123456789');
+  assert.deepEqual(ranges, [undefined, 'bytes=4-']);
+  assert.deepEqual(seen.at(-1)[0], 40);assert.match(seen[0][1], / of 0\.0 MB/);
+});
+
+test('OpenCode on Android is installed from Termux, upgrading packages only if it does not start', async t => {
+  for (const needs of ['install', 'full-upgrade']) {
+    const {home, write, api} = await setup(t, {platform: 'android'});
+    const sh = fs.existsSync('/bin/sh') ? '/bin/sh' : path.join(process.env.PREFIX, 'bin', 'sh');
+    write('usr/bin/opencode', `#!${sh}\n[ -f "${home}/ok" ] && echo 'opencode v2.6.7'\n`);
+    write('usr/bin/apt-get', `#!${sh}\necho "$@" >> "${home}/apt"\ncase "$*" in *${needs}*) : > "${home}/ok";; esac\n`);
+    await api.ensureOpencodeCliInstalled();
+    const calls = fs.readFileSync(path.join(home, 'apt'), 'utf8');
+    assert.match(calls, /install opencode/);assert.equal(/full-upgrade/.test(calls), needs === 'full-upgrade');
+  }
+});
+
+test('an older ~/sonic moves to ~/.sonic, but a project of that name stays', async t => {
+  const own = await setup(t, {install: false});
+  own.write('sonic/antigravity/profile/antigravity-acp/settings.json', '{}');own.write('sonic/node_modules/x', '');
+  own.write('sonic/claude/cli/claude', 'ELF');own.write('usr/bin/claude', '# Installed by Sonic.\nexec old');
+  fs.rmSync(path.join(own.home, '.sonic'), {recursive: true});
+  own.api.moveSonicHome();
+  assert(!fs.existsSync(path.join(own.home, 'sonic')));
+  assert(fs.existsSync(path.join(own.home, '.sonic/antigravity/profile/antigravity-acp/settings.json')));
+  assert(fs.readFileSync(path.join(own.home, 'usr/bin/claude'), 'utf8').includes(path.join(own.home, '.sonic/claude/cli/claude')));
+  const repo = await setup(t, {install: false});
+  repo.write('sonic/README.md', 'mine');repo.write('sonic/claude/package.json', '{}');repo.write('sonic/antigravity/profile/antigravity-acp/settings.json', '{}');
+  repo.api.moveSonicHome();
+  assert(fs.existsSync(path.join(repo.home, 'sonic/README.md')) && fs.existsSync(path.join(repo.home, 'sonic/claude/package.json')));
+  assert(fs.existsSync(path.join(repo.home, '.sonic/antigravity/profile')) && !fs.existsSync(path.join(repo.home, 'sonic/antigravity')));
 });

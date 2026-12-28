@@ -1468,10 +1468,10 @@ test('Sonic’s own commands run instead of being sent, and keep the rest of the
 
 // A phone whose Termux state the test controls. Timers run only when asked.
 function firstRun(state='missing',storage) {
-  const native={state,mode:'bundled',urls:[],asked:0,opened:0,signIns:[],timers:[]};
+  const native={state,mode:'bundled',urls:[],asked:0,opened:0,setups:0,signIns:[],timers:[]};
   const ui=app([],false,storage,{setTimeout:(fn,ms)=>native.timers.push({fn,ms}),clearTimeout:id=>{if(native.timers[id-1]) native.timers[id-1].fn=null;}},{
     embedded:()=>true,runtime:()=>native.mode,setRuntime:next=>{native.mode=next;},provider:()=>'',
-    termuxState:()=>native.state,allowTermux:()=>native.asked++,termux:()=>native.opened++,termuxSignIn:id=>native.signIns.push(id),
+    setupTermux:()=>native.setups++,termuxState:()=>native.state,allowTermux:()=>native.asked++,termux:()=>native.opened++,termuxSignIn:id=>native.signIns.push(id),
     openUrl:url=>native.urls.push(url)
   });
   const words=ui.$('rollWords');
@@ -1482,7 +1482,7 @@ function firstRun(state='missing',storage) {
 }
 function connectedRun() {
   const ui=firstRun('allowed');ui.tap('Let’s go');ui.tap('Copy and open');ui.back();
-  ui.emit('connected',{home});ui.timer(1150);return ui;
+  ui.emit('termux_setup',{done:true});ui.emit('connected',{home});ui.timer(1150);return ui;
 }
 
 test('first run walks from no Termux to connected without extra taps',()=>{
@@ -1497,11 +1497,15 @@ test('first run walks from no Termux to connected without extra taps',()=>{
   native.state='allowed';emit('termux_access',{ok:true});back();timer(1150);
   const connects=()=>sent.filter(e=>e.type==='connect').length,before=connects();
   tap('Copy and open');
-  assert.equal(native.mode,'termux');assert.equal(native.opened,1);assert.match(copied.at(-1),/allow-external-apps.*pkg install.*pi-durable.*am start/s);
-  emit('offline',{error:''});assert.match(words.textContent,/Termux is on it/);assert.equal(connects(),before);
-  back();assert.equal(connects(),before+1);
-  emit('offline',{error:'No reply'});assert.match(words.textContent,/Termux is on it/);
-  timer(15000);assert.equal(connects(),before+2);
+  assert.equal(native.mode,'termux');assert.equal(native.opened,1);assert.match(copied.at(-1),/allow-external-apps.*am start/);
+  assert.doesNotMatch(copied.at(-1),/pkg|npm/,'only the switch is pasted');
+  emit('offline',{error:''});assert.match(words.textContent,/Waiting for Termux/);assert.equal(native.setups,0);
+  back();assert.equal(native.setups,1);
+  emit('termux_setup',{silent:'No reply'});assert.match(words.textContent,/Waiting for Termux/);
+  timer(4000);assert.equal(native.setups,2);
+  emit('termux_setup',{stage:'upgrade'});emit('termux_setup',{line:'Unpacking openssl'});
+  assert.match(words.textContent,/Updating Termux.*Unpacking openssl/s);back();assert.equal(native.setups,2);
+  assert.equal(connects(),before);emit('termux_setup',{done:true});assert.equal(connects(),before+1);
   emit('connected',{home});assert.match(words.textContent,/Connected/);timer(1150);
   assert.match(words.textContent,/Who’s up first/);tap('Later');
   assert(!$('projects').hidden && $('onboard').hidden);assert.equal(local.get('onboarding'),'');
@@ -1510,9 +1514,13 @@ test('first run walks from no Termux to connected without extra taps',()=>{
 test('setup gives up politely, retries on request and resumes after a restart',()=>{
   const ui=firstRun('allowed'),{emit,words,tap,timer,back}=ui;
   tap('Let’s go');tap('Copy and open');back();
-  for(const wait of [15000,45000,90000]) {emit('offline',{error:'No reply'});timer(wait);}
-  emit('offline',{error:'No reply'});assert.match(words.textContent,/No answer yet/);
-  tap('Check again');emit('offline',{error:'No reply'});assert.match(words.textContent,/No answer yet/);
+  for(const wait of [4000,10000,20000]) {emit('termux_setup',{silent:'No reply'});timer(wait);}
+  emit('termux_setup',{silent:'No reply'});assert.match(words.textContent,/No answer yet/);
+  tap('Check again');emit('termux_setup',{silent:'No reply'});assert.match(words.textContent,/No answer yet/);
+  tap('Check again');emit('termux_setup',{stage:'node'});
+  emit('termux_setup',{error:'Node.js or Git does not start.\nlibrary "libcrypto.so.4" not found'});
+  assert.match(words.textContent,/hit a snag.*does not start.*libcrypto/s);
+  const setups=ui.native.setups;tap('Try again');assert.equal(ui.native.setups,setups+1);
   const again=firstRun('installed',ui.local);assert(!again.$('onboard').hidden);
 });
 
@@ -1540,4 +1548,16 @@ test('Claude is set up in one tap, with progress, failure and sign-in',()=>{
   emit('claude_setup',{action:'status',status:{installed:true,managed:true,version:'2.1.9',signedIn:true}});
   emit('harness_models',{harness:'claude',models:[{id:'default',name:'Default'}]});
   assert.match(words.textContent,/Claude is ready/);tap('Start building');assert(!$('projects').hidden);
+});
+
+test('installs show what they are doing instead of a silent wait',()=>{
+  const {emit,words,tap}=connectedRun();
+  tap('Antigravity');
+  emit('harness_progress',{harness:'antigravity',label:'Looking up the latest version'});
+  assert(words.querySelector('.setup-bar').classList.contains('busy'));
+  emit('harness_progress',{harness:'antigravity',label:'Downloading Antigravity',percent:3,detail:'2.7 of 89 MB · 3 KB/s · about 8 h left'});
+  assert.match(words.textContent,/Downloading Antigravity · 3%.*8 h left/s);
+  assert(!words.querySelector('.setup-bar').classList.contains('busy'));
+  emit('error',{command:'harness_models',harness:'antigravity',error:'Antigravity is not signed in.'});
+  assert(!words.querySelector('.setup-bar'));tap('Sign in to Antigravity');
 });

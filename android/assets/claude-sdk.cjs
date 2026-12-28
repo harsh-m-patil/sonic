@@ -1,5 +1,5 @@
 'use strict';
-// Termux only. Sonic installs the JavaScript Agent SDK in ~/sonic/claude and
+// Termux only. Sonic installs the JavaScript Agent SDK in ~/.sonic/claude and
 // drives the `claude` in Termux, with whatever sign-in it already has. If there
 // is none, Sonic can install Anthropic's Linux build and fit it to Termux.
 const CLAUDE_SDK_VERSION = '0.3.358';
@@ -78,6 +78,7 @@ async function ensureClaudeInstalled() {
     .map(dir => path.join(dir, 'bin', 'npm-cli.js')).find(file => fs.existsSync(file));
   if (!npm) throw Error('npm was not found in Termux. Run `pkg install nodejs`, then try again.');
   // The optional packages are 200 MB+ copies of the CLI built for glibc or musl.
+  setupProgress.send('claude', {label: 'Connecting Claude to Sonic'});
   await run(process.execPath, [npm, 'install', '--prefix', base, '--omit=optional', '--ignore-scripts', '--save-exact',
     `@anthropic-ai/claude-agent-sdk@${CLAUDE_SDK_VERSION}`], {env: process.env, cwd: base, maxBuffer: 16 * 1024 * 1024});
   if (!claudeSdkInstalled()) throw Error('Claude Agent SDK install did not finish. Check network access, then try again.');
@@ -117,21 +118,14 @@ async function claudeFetch(url) {
 }
 
 // Anthropic's Linux build needs glibc, which Termux packages beside Android's own libc.
-async function claudeTools() {
+async function claudeTools(report) {
   const prefix = process.env.PREFIX, glibc = path.join(prefix, 'glibc');
   const tools = {loader: path.join(glibc, 'lib', 'ld-linux-aarch64.so.1'), patchelf: path.join(glibc, 'bin', 'patchelf')};
   const ready = () => fs.existsSync(tools.loader) && fs.existsSync(tools.patchelf);
   if (!ready()) {
-    const apt = (...args) => run(path.join(prefix, 'bin', 'apt-get'), args, {
-      env: {...claudeEnv(), DEBIAN_FRONTEND: 'noninteractive'}, maxBuffer: 16 * 1024 * 1024}).catch(err => {
-      throw Error('Termux could not install the tools Claude needs. '+String(err.stderr || err.message).trim().slice(-300));
+    await termuxPackages(line => report('tools', undefined, line), ['install', 'glibc-repo'], ['install', 'glibc', 'patchelf-glibc']).catch(err => {
+      throw Error('Termux could not install the tools Claude needs. '+err.message);
     });
-    const install = ['install', '-y', '-o', 'Dpkg::Options::=--force-confold'];
-    // An unrelated repository that is down fails the update but not the install.
-    await apt('update').catch(() => {});
-    await apt(...install, 'glibc-repo');
-    await apt('update').catch(() => {});
-    await apt(...install, 'glibc', 'patchelf-glibc');
     if (!ready()) throw Error('Termux did not install the tools Claude needs. Try again.');
   }
   if (!fs.existsSync(path.join(glibc, 'etc', 'ld.so.cache'))) await run(path.join(glibc, 'bin', 'ldconfig'), [], {env: glibcEnv()});
@@ -141,6 +135,19 @@ async function claudeTools() {
 function glibcEnv() {
   const {LD_PRELOAD, LD_LIBRARY_PATH, ...env} = process.env;
   return env;
+}
+
+function writeClaudeLauncher() {
+  const launcher = claudeLauncher(), binary = path.join(claudeRoot(), 'claude');
+  const next = launcher+'.sonic';
+  fs.writeFileSync(next, `#!${path.join(process.env.PREFIX, 'bin', 'bash')}
+${CLAUDE_MARK} Runs Anthropic's Linux build through Termux's glibc.
+# Update it from Sonic: Settings, Agents, Claude.
+unset LD_PRELOAD
+export DISABLE_AUTOUPDATER="\${DISABLE_AUTOUPDATER:-1}"
+exec "${binary}" "$@"
+`, {mode: 0o755});
+  fs.renameSync(next, launcher);
 }
 
 // Installs or updates Sonic's copy. A `claude` the user set up is never touched.
@@ -155,7 +162,7 @@ async function claudeInstall(report) {
   const root = claudeRoot(), binary = path.join(root, 'claude'), fresh = path.join(root, 'claude.new');
   fs.mkdirSync(root, {recursive: true, mode: 0o700});
   report('tools');
-  const tools = await claudeTools();
+  const tools = await claudeTools(report);
   const version = (await (await claudeFetch(CLAUDE_RELEASES+'/stable')).text()).trim();
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Anthropic’s release list was not what Sonic expected.');
   let installed;
@@ -169,11 +176,8 @@ async function claudeInstall(report) {
     }
     const disk = fs.statfsSync(root), free = disk.bavail * disk.bsize, need = size-have()+64 * 1024 * 1024;
     if (free < need) throw Error(`Claude needs ${Math.ceil((need-free) / 1e6)} MB more free space.`);
-    const progress = () => report('download', Math.min(100, Math.floor(have() / size * 100)));
-    progress();
-    const timer = setInterval(progress, 1000);
-    try {await resumeDownload(`${CLAUDE_RELEASES}/${version}/linux-arm64/claude`, part, 'Claude');}
-    finally {clearInterval(timer);}
+    report('download', 0);
+    await resumeDownload(`${CLAUDE_RELEASES}/${version}/linux-arm64/claude`, part, 'Claude', (percent, detail) => report('download', percent, detail), size);
     report('check');
     const hash = createHash('sha256');
     for await (const chunk of fs.createReadStream(part)) hash.update(chunk);
@@ -195,15 +199,7 @@ async function claudeInstall(report) {
     fs.renameSync(fresh, binary);
     fs.writeFileSync(path.join(root, 'version'), version+'\n', {mode: 0o600});
   }
-  const next = launcher+'.sonic';
-  fs.writeFileSync(next, `#!${path.join(process.env.PREFIX, 'bin', 'bash')}
-${CLAUDE_MARK} Runs Anthropic's Linux build through Termux's glibc.
-# Update it from Sonic: Settings, Agents, Claude.
-unset LD_PRELOAD
-export DISABLE_AUTOUPDATER="\${DISABLE_AUTOUPDATER:-1}"
-exec "${binary}" "$@"
-`, {mode: 0o755});
-  fs.renameSync(next, launcher);
+  writeClaudeLauncher();
 }
 
 let claudeInstalling;

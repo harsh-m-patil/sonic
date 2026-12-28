@@ -151,6 +151,67 @@ public final class Pocket extends Application {
         if(ui!=null) ui.emit(line);
         else if(!running()) offline("");
     }
+    private static String secret() {
+        byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
+        StringBuilder out=new StringBuilder();
+        for(byte b:bytes) out.append(Integer.toHexString((b&255)+256).substring(1));
+        return out.toString();
+    }
+    private volatile boolean settingUp;
+    private String setupEvent; // Shown again if the activity restarts meanwhile.
+    void termuxSetup(MainActivity activity) {
+        ui=activity;
+        if(settingUp) {if(setupEvent!=null) ui.emit(setupEvent);return;}
+        settingUp=true;setupEvent=null;
+        new Thread(this::runSetup,"Termux setup").start();
+    }
+    private void setupEvent(String name,Object value) {
+        try {
+            String event=new JSONObject().put("kind","termux_setup").put(name,value).toString();
+            main.post(()->{setupEvent=event;if(ui!=null) ui.emit(event);});
+        } catch(JSONException ignored) { /* Names and values are never null. */ }
+    }
+    // The script reports line by line: "stage NAME", "line TEXT", "log TEXT", "fail REASON" or "done".
+    private void runSetup() {
+        boolean answered=false;String name="lost",value="Termux stopped answering.";
+        StringBuilder log=new StringBuilder();
+        try(ServerSocket server=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));InputStream asset=getAssets().open("termux-setup.sh")) {
+            String key=secret(),script=new String(asset.readAllBytes(),StandardCharsets.UTF_8);
+            Intent job=new Intent(COMMAND).setClassName("com.termux","com.termux.app.RunCommandService")
+                .putExtra(COMMAND+"_PATH",TERMUX+"usr/bin/bash")
+                .putExtra(COMMAND+"_ARGUMENTS",new String[]{"-c",script,"sonic-setup",Integer.toString(server.getLocalPort())})
+                .putExtra(COMMAND+"_WORKDIR",TERMUX+"home")
+                .putExtra(COMMAND+"_BACKGROUND",true)
+                .putExtra(COMMAND+"_STDIN",key+"\n")
+                .putExtra(COMMAND+"_COMMAND_LABEL",getString(R.string.app_name));
+            if(startService(job)==null) throw new IOException("Termux command service not found.");
+            long end=SystemClock.elapsedRealtime()+10000;
+            while(!answered) {
+                int left=(int)(end-SystemClock.elapsedRealtime());
+                if(left<=0) throw new SocketTimeoutException();
+                server.setSoTimeout(left);
+                try(Socket link=server.accept()) {
+                    link.setSoTimeout(5000);
+                    BufferedReader reader=new BufferedReader(new InputStreamReader(link.getInputStream(),StandardCharsets.UTF_8));
+                    if(!key.equals(reader.readLine())) continue;
+                    answered=true;link.setSoTimeout(60000);
+                    String line;
+                    while((line=reader.readLine())!=null) {
+                        int space=line.indexOf(' ');
+                        String word=space<0?line:line.substring(0,space),rest=space<0?"":line.substring(space+1);
+                        if(word.equals("done")) {name="done";value="";break;}
+                        if(word.equals("fail")) {name="error";value=rest+(log.length()==0?"":"\n"+log);break;}
+                        if(word.equals("log")) log.append(rest).append('\n');
+                        else if(word.equals("stage") || word.equals("line") && !rest.isEmpty()) setupEvent(word,rest);
+                    }
+                }
+            }
+        } catch(IOException | RuntimeException e) {
+            if(!answered) {name="silent";value="No reply from Termux.";}
+        }
+        settingUp=false;
+        setupEvent(name,name.equals("done")?Boolean.TRUE:value);
+    }
     boolean termuxSession(String command) {
         Intent job=new Intent(COMMAND).setClassName("com.termux","com.termux.app.RunCommandService")
             .putExtra(COMMAND+"_PATH",TERMUX+"usr/bin/bash")
@@ -202,12 +263,6 @@ public final class Pocket extends Application {
         volatile Socket socket;
         volatile BufferedWriter writer;
         volatile Process child;
-        String secret() {
-            byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);
-            StringBuilder out=new StringBuilder();
-            for(byte b:bytes) out.append(Integer.toHexString((b&255)+256).substring(1));
-            return out.toString();
-        }
         void close() {
             try {if(listener!=null) listener.close();} catch(IOException ignored){}
             try {if(socket!=null) socket.close();} catch(IOException ignored){}

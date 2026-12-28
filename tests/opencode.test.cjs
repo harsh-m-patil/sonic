@@ -64,7 +64,7 @@ test('OpenCode 1 is skipped in favor of an OpenCode 2 CLI', async t => {
   const find = () => new Function('require', 'process', read('runtime-prelude.cjs')+read('sonic-path.cjs')+
     "\nconst run=require('node:util').promisify(execFile);\n"+read('opencode-sdk.cjs')+'\n;return findOpencodeCli();')(
     require, {...process, env: {HOME: home, PREFIX: path.join(home, 'usr')}, platform: process.platform, arch: process.arch});
-  cli('sonic/opencode/bin/opencode', '1.19.6');
+  cli('.sonic/opencode/bin/opencode', '1.19.6');
   assert.equal(await find(), undefined);
   const current = cli('usr/bin/opencode', 'opencode v2.6.7');
   assert.equal(await find(), current);

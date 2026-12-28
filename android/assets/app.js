@@ -207,7 +207,7 @@ window.goBack=()=>{
 };
 $('install').onclick=()=>{
   modal('install','Install Pi');
-  panel.append(el('p','','Install Termux from F-Droid or GitHub. Run this line in Termux, then run pi and type /login.'),
+  panel.append(el('p','','Install Termux from F-Droid or GitHub. Run this line in Termux, answer any questions with Enter, then run pi and type /login.'),
     block('Termux',setupCommand),
     button('Open Termux',()=>Device.termux(),'primary'));
 };
@@ -386,6 +386,7 @@ function agyAuth(action,extra={}) {
   agyLogin={...agyLogin,busy:action};rpc('agy_auth',{action,...extra});refreshAgyViews();
 }
 function agyResult(e) {
+  delete harnessWork.antigravity;
   if(e.error) {agyLogin=agyLogin?.url && e.action!=='code'?{url:agyLogin.url}:null;toast(e.error);}
   else if(e.url) {
     agyLogin={url:e.url};Device.copy(e.url);if(Device.openUrl) Device.openUrl(e.url);
@@ -397,6 +398,7 @@ function agyResult(e) {
   refreshAgyViews();
 }
 function agySignIn() {
+  if(agyLogin?.busy && harnessWork.antigravity) return [progressBar('antigravity',harnessWork.antigravity),button('Cancel sign-in',()=>agyAuth('cancel'))];
   if(agyLogin?.busy) return [el('p','',agyLogin.busy==='start'?'Preparing sign-in… The first time, this downloads Antigravity.':'Working…')];
   if(!agyLogin?.url) return [button('Sign in to Antigravity',()=>agyAuth('start'),'primary')];
   const code=el('input');code.type='text';code.placeholder='Paste the code';code.setAttribute('aria-label','Sign-in code');
@@ -716,6 +718,7 @@ const showAllModels=()=>showPicker(null,harnessIds().length>1?'all':ownHarness()
 $('model').onclick=()=>phase==='ready'?showQuick():showPicker();
 function catalogResult(e) {
   if(!HARNESSES[e.harness]) return;
+  delete harnessWork[e.harness];
   if(!catalog[e.harness]?.live) catalog[e.harness]=e.error?{error:e.error}:{models:e.models};
   // Installing Cursor can change whether sign-in is the missing step.
   if(e.error && e.harness==='cursor') rpc('cursor_auth_status');
@@ -837,6 +840,7 @@ function harnessSetup(id) {
     return box;
   }
   if(!entry?.models) {
+    if(harnessWork[id]) {box.append(progressBar(id,harnessWork[id]));return box;}
     box.append(el('p','','Loading models…'));
     if(id!=='pi' && id!==ownHarness()) box.append(el('p','picker-note',`The first time, Sonic may need to download ${HARNESSES[id]}. This can take a few minutes.`));
     return box;
@@ -1225,6 +1229,8 @@ window.receive=e=>{
   if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
   if(e.kind==='claude_setup' || e.kind==='error' && e.command==='claude_setup') return claudeResult(e);
   if(e.kind==='termux_access') return rollAccess(e);
+  if(e.kind==='termux_setup') return rollSetup(e);
+  if(e.kind==='harness_progress') return harnessProgress(e);
   if(e.kind==='error' && e.command?.startsWith('cursor_')) {problem(e);return;}
   // Model lists belong to the harness, not to the thread that asked.
   if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e);
@@ -1249,7 +1255,8 @@ window.receive=e=>{
       $('connect').querySelector('span').textContent=standalone()?'Try again':(embedded?'Connect to Termux':'Connect to Termux');
       $('problem').textContent=e.error;$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
-      claudeWork=null; // Its setup ran in the bridge that just stopped.
+      claudeWork=null; // Installs ran in the bridge that just stopped.
+      for(const id of Object.keys(harnessWork)) delete harnessWork[id];
       rollLink(e);break;
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');

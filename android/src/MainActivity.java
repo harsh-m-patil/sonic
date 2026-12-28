@@ -243,6 +243,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void allowTermux() {
             runOnUiThread(()->requestPermissions(new String[]{PERMISSION},9));
         }
+        // Installs what Sonic needs in Termux, once Termux accepts commands from other apps.
+        @JavascriptInterface public void setupTermux() {runOnUiThread(()->{if(web!=null) pocket.termuxSetup(MainActivity.this);});}
         // Opens an agent's own sign-in in a Termux session. The page can't choose the command.
         @JavascriptInterface public void termuxSignIn(String agent) {
             String command="claude".equals(agent)?"claude auth login":"pi".equals(agent) || "opencode".equals(agent)?agent:null;

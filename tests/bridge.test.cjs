@@ -669,7 +669,7 @@ export const OpenCode={make:({headers})=>{
 function installHarnesses(home) {
   const write=(name,body)=>{const file=path.join(home,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,body,{mode:0o755});};
   const version=fs.readFileSync(path.join(__dirname,'../android/assets/claude-sdk.cjs'),'utf8').match(/VERSION = '([^']+)/)[1];
-  const claude='sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/',opencode='sonic/opencode/node_modules/@opencode/client/';
+  const claude='.sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/',opencode='.sonic/opencode/node_modules/@opencode/client/';
   write(claude+'package.json',JSON.stringify({version,type:'module'}));write(claude+'sdk.mjs',fakeClaude);
   const pinned=fs.readFileSync(path.join(__dirname,'../android/assets/opencode-sdk.cjs'),'utf8').match(/VERSION = '([^']+)/)[1];
   write(opencode+'package.json',JSON.stringify({version:pinned,type:'module'}));write(opencode+'dist/promise/index.js',fakeOpencode);
@@ -758,7 +758,7 @@ test('a restarted Pi parent reuses a finished Claude report and continues an unf
   }
   await bridge.kill();
   // The second run answers instead of hanging.
-  const sdk=path.join(home,'sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs');
+  const sdk=path.join(home,'.sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs');
   fs.writeFileSync(sdk,fakeClaude.replace("if(text.includes('hang')) continue;",'').replace("'Claude '","'Second run '"));
   bridge=await start();await bridge.until('connected');bridge.send({type:'open',cwd:home,session});
   await runParent(bridge,session);

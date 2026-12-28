@@ -129,11 +129,15 @@
 .roll-picks em.busy {background:var(--raised)}
 .roll-picks em.busy::after {content:'';width:12px;height:12px;border:2px solid var(--ink);border-right-color:transparent;border-radius:50%;animation:roll-spin 800ms linear infinite}
 
-/* Claude's setup, also shown in the model picker and Settings */
-.claude-bar {margin:16px 0 8px}
-.claude-bar .track {height:12px;border-radius:6px;background:var(--panel);overflow:hidden}
-.claude-bar .track i {display:block;height:100%;border-radius:6px;background:var(--c,var(--primary));transition:width 700ms var(--ease)}
-.claude-bar small {margin-top:8px}
+/* Install progress, also shown in the model picker and Settings */
+.setup-bar {margin:20px 0 8px}
+.setup-bar .track {height:12px;border-radius:6px;background:var(--panel);overflow:hidden}
+.setup-bar .track i {display:block;height:100%;border-radius:6px;background:var(--c,var(--primary));transition:width 700ms var(--ease)}
+.setup-bar.busy .track i {width:35%;animation:setup-slide 1.4s ease-in-out infinite alternate}
+@keyframes setup-slide {to {transform:translateX(186%)}}
+.setup-bar small {margin-top:8px;color:var(--ink)}
+.setup-bar .detail {min-height:1.5em;margin-top:2px;font-size:.75rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#rollWords .block {margin-top:14px;text-align:left}
 .claude-about summary {min-height:44px;line-height:44px;font-size:.875rem;color:var(--dim);cursor:pointer}
 .claude-about p,#rollWords .claude-about p {max-width:none;margin:0 0 12px;font-size:.875rem;text-align:left}
 @media (max-height:560px) {

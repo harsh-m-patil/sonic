@@ -240,6 +240,9 @@ const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.in
 const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level',
   'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout']);
 async function main() {
+  if(!embedded) {
+    try {moveSonicHome();} catch(err) {console.error(err.message);} // The old folder still works for Pi.
+  }
   const cursorAuth = createCursorAuth();
   const agyAuth = createAgyAuth();
   const timeout=setTimeout(()=>process.exit(1),15000);
@@ -348,6 +351,7 @@ async function main() {
       child.holds--;retire(child);
     }
   }
+  setupProgress.send=(harness,data)=>send({kind:'harness_progress',harness,...data});
   send({kind:'connected',home:projects,cursor:await cursorAuth.view().catch(()=>({phase:'idle',sdkReady:cursorSdkInstalled(),signedIn:false})),opencode:opencodeRuntimeStatus()});
   try {
     for await(const raw of input) {
@@ -371,7 +375,7 @@ async function main() {
         // Sign-in downloads agy the first time, then waits for Google.
         else if(type==='agy_auth') agyAuth(req).then(data=>respond({action:req.action,...data}),
           err=>send({kind:'error',command:type,action:req.action,error:err.message}));
-        else if(type==='claude_setup') claudeSetup(req,(stage,percent)=>send({kind:type,stage,percent})).then(
+        else if(type==='claude_setup') claudeSetup(req,(stage,percent,detail)=>send({kind:type,stage,percent,detail})).then(
           status=>respond({action:req.action,status}),err=>send({kind:'error',command:type,action:req.action,error:err.message}));
         else if(type==='cursor_auth_start') {
           // Sign-in waits minutes for the browser. Keep serving requests,
