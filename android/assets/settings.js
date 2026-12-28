@@ -27,6 +27,7 @@ function backSettings() {
 function showSettings(view) {
   settingsView=view;renderSettings();
   if((view==='agents' || view==='claude') && termuxRuntime() && !claudeWork?.stage) rpc('claude_setup',{action:'status'});
+  if(view==='usage') requestUsage();
   $('preferences').scrollTop=0;
   $('preferences').querySelector('button').focus({preventScroll:true});
 }
@@ -135,6 +136,7 @@ const SETTINGS_PAGES={
     return [...(state==='Signed in'?[el('p','','You’re signed in to Antigravity.')]:agySignIn()),
       ...(agyLogin || state==='Not signed in'?[]:[button('Sign out of Antigravity',()=>agyAuth('logout'),'secondary danger')])];
   }},
+  usage:{title:()=>'Usage',render:()=>usagePage()},
   appearance:{title:()=>'Appearance',render:()=>[settingsCaption('Theme'),appearanceOptions(),
     settingsNote('System follows your phone’s light or dark theme.')]},
   privacy:{title:()=>'Privacy and access',render:()=>[
@@ -158,7 +160,7 @@ function settingsHub() {
     settingsCaption('Workspace'),settingsGroup(
       settingsPageLink('runtime','terminal','',termuxRuntime()?'Termux':'Bundled tools'),
       ...(standalone()?[settingsLink('layers','Model provider','',provider || 'Not connected',manageProvider)]:[]),
-      settingsPageLink('agents','promptIcon')),
+      settingsPageLink('agents','promptIcon'),settingsPageLink('usage','chartIcon')),
     settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',theme),notificationRow()),
     settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),plainRow('help','Version','',appVersion()))];
 }
@@ -168,6 +170,7 @@ function settingsMatches(query) {
   const index=[[SETTINGS_PAGES.runtime.title(),'runtime bundled tools termux connection disconnect',open('runtime')],
     ...(standalone()?[['Model provider','api key account sign in out login',manageProvider]]:[]),
     ...Object.entries(HARNESSES).map(([id,name])=>[name,'agent harness account sign in out',open(termux && SETTINGS_PAGES[id]?id:'agents')]),
+    ['Usage','tokens cost price spend stats sessions models',open('usage')],
     ['Theme','appearance dark light system color colour',open('appearance')],
     ['Notifications','alerts permissions',()=>Device.settings()],
     ['App permissions','privacy android notifications',open('privacy')],

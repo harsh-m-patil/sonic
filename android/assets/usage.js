@@ -1,0 +1,151 @@
+'use strict';
+// Settings → Usage: tokens each agent used, and what they would cost at API prices.
+// Slots are fixed per agent, so a color never changes meaning between ranges.
+const USAGE_SLOTS={pi:1,claude:2,opencode:3,cursor:4,antigravity:5};
+const USAGE_DAYS=90,USAGE_PARTS=[['input','Input'],['output','Output'],['cacheRead','Cache reads'],['cacheWrite','Cache writes']];
+let usageData=null,usageError='',usageRequest='',usageStarts=[],usageRange=30,usageMetric='tokens',usageDay=null,usageFill=null;
+
+function requestUsage() {
+  // Midnights come from the phone's calendar, so days with a clock change still line up.
+  const now=new Date();
+  const starts=Array.from({length:USAGE_DAYS},(_,i)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()-USAGE_DAYS+1+i).getTime());
+  if(starts[0]!==usageStarts[0]) {usageData=null;usageDay=null;}
+  usageStarts=starts;usageError='';usageRequest=rpc('usage',{starts});
+}
+function usageResult(e) {
+  if(e.id!==usageRequest) return;
+  if(e.error) usageError=e.error;else {usageData=e;usageError='';}
+  if(settingsOpen() && settingsView==='usage') usageFill();
+}
+function usageTokens(count) {
+  const [size,unit]=[[1e9,'B'],[1e6,'M'],[1e3,'K']].find(([size])=>count>=size*.9995) || [1,''];
+  const value=count/size;
+  return (unit?value.toFixed(value<99.95?1:0).replace(/\.0$/,''):String(Math.round(value)))+unit;
+}
+function usageMoney(cost) {
+  if(cost>0 && cost<.01) return '<$0.01';
+  return '$'+cost.toLocaleString('en-US',{minimumFractionDigits:cost<1000?2:0,maximumFractionDigits:cost<1000?2:0});
+}
+const usageSum=row=>row.input+row.output+row.cacheRead+row.cacheWrite;
+const usageDate=day=>new Date(usageStarts[day]).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+const plural=(count,word)=>`${count.toLocaleString('en-US')} ${word}${count===1?'':'s'}`;
+// Adds rows up by one field, largest first.
+function usageBy(rows,name,value) {
+  const groups=new Map();
+  for(const row of rows) {
+    const group=groups.get(row[name]) || {id:row[name],harness:row.harness,tokens:0,cost:0,unpriced:0};
+    group.tokens+=usageSum(row);group.cost+=row.cost;group.unpriced+=row.unpriced;groups.set(row[name],group);
+  }
+  return [...groups.values()].sort((a,b)=>value(b)-value(a) || b.tokens-a.tokens);
+}
+function usageChoice(label,options,selected,choose) {
+  const wrap=el('div','usage-choice');wrap.setAttribute('role','group');wrap.setAttribute('aria-label',label);
+  for(const [id,text] of options) {
+    const option=button(text,()=>{
+      for(const b of wrap.children) b.setAttribute('aria-pressed',String(b===option));
+      choose(id);usageFill();
+    },'');
+    option.setAttribute('aria-pressed',String(id===selected));wrap.append(option);
+  }
+  return wrap;
+}
+function usagePage() {
+  const body=el('div','usage-body');
+  usageFill=()=>body.replaceChildren(...usageContent());usageFill();
+  return [usageChoice('Show',[['tokens','Tokens'],['cost','Cost']],usageMetric,id=>{usageMetric=id;}),
+    usageChoice('Range',[[7,'7 days'],[30,'30 days'],[90,'90 days']],usageRange,id=>{usageRange=id;usageDay=null;}),body];
+}
+function usageContent() {
+  if(!usageData) return usageError?[el('p','error',usageError),button('Try again',()=>{requestUsage();usageFill();},'secondary')]:[el('p','','Adding up usage…')];
+  const cost=usageMetric==='cost',from=USAGE_DAYS-usageRange,rows=usageData.rows.filter(row=>row.day>=from);
+  if(!rows.length) return [settingsNote(`No usage in the last ${usageRange} days.`),...usageNotes(rows)];
+  if(cost && !usageData.priced) return [settingsNote('Could not download prices from models.dev. Check your connection, then try again.'),
+    button('Try again',()=>{usageData=null;requestUsage();usageFill();},'secondary')];
+  const value=group=>cost?group.cost:group.tokens;
+  const show=group=>cost?group.unpriced && !group.cost?'No price':usageMoney(group.cost):usageTokens(group.tokens);
+  const other=group=>cost?usageTokens(group.tokens)+' tokens':!usageData.priced?'':group.unpriced && !group.cost?'No price':usageMoney(group.cost);
+  const sessions=harness=>Object.entries(usageData.sessions[harness] || {}).reduce((sum,[day,n])=>sum+(day>=from?n:0),0);
+  const agents=usageBy(rows,'harness',value),total=agents.reduce((sum,g)=>sum+value(g),0);
+  const line=(image,name,note,group)=>{
+    const item=plainRow(image,name,note,show(group)),end=item.lastElementChild,second=other(group);
+    if(second) end.append(el('small','',second));
+    return item;
+  };
+  const agentRows=agents.map(g=>{
+    const share=total?value(g)/total*100:0,percent=share>0 && share<1?'<1%':Math.round(share)+'%';
+    const item=line(harnessMark(g.id),HARNESSES[g.id],`${percent} · ${plural(sessions(g.id),'session')}`,g),dot=el('i');
+    dot.dataset.slot=USAGE_SLOTS[g.id];item.querySelector('small').prepend(dot);return item;
+  });
+  const models=usageBy(rows,'model',value),top=models.slice(0,5),rest=models.slice(5);
+  const modelRows=top.map(g=>line(harnessMark(g.harness),g.id,'',g));
+  if(rest.length) modelRows.push(line('layers',plural(rest.length,'other model'),'',
+    rest.reduce((sum,g)=>({tokens:sum.tokens+g.tokens,cost:sum.cost+g.cost,unpriced:sum.unpriced+g.unpriced}))));
+  const parts=el('dl','usage-parts');
+  for(const [id,label] of USAGE_PARTS) {
+    const part=el('div');part.append(el('dt','',label),el('dd','',usageTokens(rows.reduce((sum,row)=>sum+row[id],0))));parts.append(part);
+  }
+  return [usageChart(rows,from,agents,cost,sessions),settingsCaption('Agents'),settingsGroup(...agentRows),
+    settingsCaption('Models'),settingsGroup(...modelRows),settingsCaption('Token types'),parts,...usageNotes(rows)];
+}
+function usageNotes(rows) {
+  const notes=[],unpriced=rows.reduce((sum,row)=>sum+row.unpriced,0);
+  if(usageData.priced && rows.length) notes.push('Cost is what these tokens would be at API prices from models.dev. It isn’t your bill.'+
+    (unpriced?` ${usageTokens(unpriced)} tokens have no known price and are left out.`:''));
+  if(usageData.skipped) notes.push('Some history could not be read, so the real numbers are higher.');
+  if(termuxRuntime()) notes.push('Includes Claude, Pi and OpenCode sessions you ran in Termux, for as long as they keep their history. Claude deletes its own after 30 days unless you change that. Cursor and Antigravity count from Sonic only, starting with this version.');
+  return notes.map(settingsNote);
+}
+// Stacked bars, one per day. Drag, tap or use the arrow keys to read a day.
+function usageChart(rows,from,agents,cost,sessions) {
+  const card=el('section','usage-card'),hero=el('b'),note=el('p'),chart=el('div','usage-chart'),plot=el('div','usage-plot');
+  const amount=row=>cost?row.cost:usageSum(row),format=cost?usageMoney:usageTokens;
+  const order=Object.keys(USAGE_SLOTS),days=Array.from({length:usageRange},()=>({total:0}));
+  for(const row of rows) {
+    const day=days[row.day-from],n=amount(row);
+    day.total+=n;day[row.harness]=(day[row.harness] || 0)+n;
+  }
+  const max=Math.max(...days.map(d=>d.total)),count=agents.reduce((sum,g)=>sum+sessions(g.id),0);
+  const bars=days.map(day=>{
+    const slot=el('div'),bar=el('span');
+    if(day.total) {
+      bar.style.height=`${day.total/max*100}%`;
+      for(const id of order) if(day[id]) {const part=el('i');part.dataset.slot=USAGE_SLOTS[id];part.style.flexGrow=String(day[id]);bar.prepend(part);}
+      slot.append(bar);
+    }
+    return slot;
+  });
+  plot.append(...bars);
+  function paint() {
+    const day=usageDay===null?null:days[usageDay];
+    hero.textContent=format(day?day.total:days.reduce((sum,d)=>sum+d.total,0));
+    note.textContent=day?[usageDate(from+usageDay),...order.filter(id=>day[id]).map(id=>`${HARNESSES[id]} ${format(day[id])}`)].join(' · '):
+      `${cost?'API-equivalent cost':'Tokens'} · ${plural(count,'session')}`;
+    bars.forEach((slot,i)=>slot.classList.toggle('selected',i===usageDay));
+    plot.classList.toggle('reading',!!day);
+    plot.setAttribute('aria-valuenow',String((usageDay ?? usageRange-1)+1));
+    plot.setAttribute('aria-valuetext',day?`${note.textContent}. Total ${hero.textContent}`:`${hero.textContent}, last ${usageRange} days`);
+  }
+  plot.tabIndex=0;plot.setAttribute('role','slider');plot.setAttribute('aria-label','Usage by day');
+  plot.setAttribute('aria-valuemin','1');plot.setAttribute('aria-valuemax',String(usageRange));
+  const read=e=>{
+    const box=plot.getBoundingClientRect();
+    return Math.min(usageRange-1,Math.max(0,Math.floor((e.clientX-box.left)/box.width*usageRange)));
+  };
+  let before=null;
+  plot.onpointerdown=e=>{before=usageDay;usageDay=read(e);paint();};
+  plot.onpointermove=e=>{if(e.buttons || e.pointerType==='mouse') {usageDay=read(e);paint();}};
+  plot.onpointerleave=e=>{if(e.pointerType==='mouse') {usageDay=null;paint();}};
+  plot.onclick=e=>{if(before!==null && before===usageDay) {usageDay=null;paint();}before=null;}; // Tap a day again to go back to the total.
+  plot.onkeydown=e=>{
+    const step={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];
+    if(e.key==='Home') usageDay=0;
+    else if(e.key==='End') usageDay=usageRange-1;
+    else if(step) usageDay=usageDay===null?usageRange-1:Math.min(usageRange-1,Math.max(0,usageDay+step));
+    else return;
+    e.preventDefault();paint();
+  };
+  const top=el('div','usage-top'),axis=el('div','usage-axis');
+  top.append(el('span','',format(max)));axis.append(el('span','',usageDate(from)),el('span','','Today'));
+  chart.append(top,plot,axis);card.append(hero,note,chart);paint();
+  return card;
+}

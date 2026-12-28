@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -1560,4 +1560,31 @@ test('installs show what they are doing instead of a silent wait',()=>{
   assert(!words.querySelector('.setup-bar').classList.contains('busy'));
   emit('error',{command:'harness_models',harness:'antigravity',error:'Antigravity is not signed in.'});
   assert(!words.querySelector('.setup-bar'));tap('Sign in to Antigravity');
+});
+
+test('usage adds up a range, switches to cost and reads one day',()=>{
+  const {$,sent,emit,start}=app();start();$('menu').click();$('workspaceSettings').click();
+  prefs($,'Usage').click();
+  const request=sent.findLast(r=>r.type==='usage'),pref=$('preferences');
+  assert.equal(request.starts.length,90);assert.match(pref.textContent,/Adding up usage/);
+  const row=(day,harness,model,input,cost,unpriced=0)=>({day,harness,model,input,output:0,cacheRead:0,cacheWrite:0,cost,unpriced});
+  emit('usage',{id:'stale',rows:[],sessions:{}});assert.match(pref.textContent,/Adding up usage/);
+  emit('usage',{id:request.id,priced:true,skipped:0,sessions:{claude:{89:2},pi:{10:1}},
+    rows:[row(89,'claude','claude-opus-5-6',1500000,12.5),row(88,'cursor','auto',500000,0,500000),row(10,'pi','gpt-5.6',3000000,4)]});
+  const hero=()=>pref.querySelector('.usage-card b').textContent;
+  const press=text=>[...pref.querySelectorAll('.usage-choice button')].find(b=>b.textContent===text).click();
+  assert.equal(hero(),'2M');assert.match(pref.textContent,/75% · 2 sessions/);assert.match(pref.textContent,/500K tokens have no known price/);
+  press('90 days');assert.equal(hero(),'5M');
+  press('Cost');assert.equal(hero(),'$16.50');assert.match(pref.textContent,/No price/);
+  const plot=pref.querySelector('.usage-plot');
+  plot.onkeydown({key:'End',preventDefault(){}});
+  assert.equal(hero(),'$12.50');assert.match(plot.getAttribute('aria-valuetext'),/Claude \$12\.50/);
+});
+
+test('usage explains a failure and offers another try',()=>{
+  const {$,sent,emit,start}=app();start();$('menu').click();$('workspaceSettings').click();prefs($,'Usage').click();
+  emit('error',{command:'usage',id:sent.findLast(r=>r.type==='usage').id,error:'Disk problem'});
+  assert.match($('preferences').textContent,/Disk problem/);
+  const before=sent.length;[...$('preferences').querySelectorAll('button')].find(b=>b.textContent==='Try again').click();
+  assert.equal(sent.length,before+1);
 });

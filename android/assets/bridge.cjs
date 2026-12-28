@@ -372,6 +372,7 @@ async function main() {
           listHarnessModels(harness,pickerDeps).then(models=>respond({harness,models}),
             err=>send({kind:'error',command:type,id,epoch,session,harness,error:err.message}));
         }
+        else if(type==='usage') usageReport(req).then(respond,fail);
         // Sign-in downloads agy the first time, then waits for Google.
         else if(type==='agy_auth') agyAuth(req).then(data=>respond({action:req.action,...data}),
           err=>send({kind:'error',command:type,action:req.action,error:err.message}));

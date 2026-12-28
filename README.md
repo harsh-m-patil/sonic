@@ -40,6 +40,7 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 - **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
 - **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
 - **Review:** **⋯ → Git changes** for diffs, **⋯ → Preview artifacts** for files.
+- **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev.
 
 ## Security
 
