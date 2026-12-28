@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import css from './style.css?raw'
 import icons from './icons.svg?raw'
 import { effortControl } from './effort.js'
-import { familyNote, familyRow, inbox, lineage, messages, runs, thread } from './screens.js'
+import { approvals, familyNote, familyRow, inbox, lineage, messages, runs, terminal, thread, usage } from './screens.js'
 
 // The app's stylesheet uses broad selectors, so each preview renders in its own shadow root.
 const sheet = new CSSStyleSheet()
@@ -18,6 +18,17 @@ textarea { overflow: hidden }
 #lineage { max-width: 100% !important }
 #suggest { max-height: none !important; overflow: hidden }
 .inbox-strip, .threads .row { border-radius: 14px }
+.usage-card { height: auto; margin-top: 0 }
+.usage-body .settings-group { margin-top: 16px }
+.usage-body .row { display: flex; align-items: center }
+.composer-fit { container-type: inline-size }
+@container (max-width: 360px) { #access { display: none } } /* Narrow phones leave this button out too. */
+.access-list .row { padding-inline: 14px; border-radius: 14px }
+.access-list .row:not(.selected) > svg:last-child { visibility: hidden }
+#shellScreen pre { margin: 0; padding: 0; background: none; font: .75rem/1.4 var(--mono); white-space: pre-wrap; word-break: break-all }
+#shellScreen :is(b, u) { color: var(--done); text-decoration: none }
+#shellScreen i { width: auto; height: auto; color: var(--attention); font-style: normal; background: none }
+#shellScreen s { background: var(--accent); text-decoration: none }
 @media (prefers-reduced-motion: no-preference) {
   #messages .fresh { animation: arrive 260ms cubic-bezier(.23, 1, .32, 1) both }
   .threads .fresh { animation: changed 1.4s ease-out }
@@ -80,6 +91,22 @@ export function ThreadScreen({ state, setState }) {
     <button ref={again} className="again" aria-disabled={waiting} data-state={state} onClick={() => !waiting && setState('ask')}>{state === 'ask' ? <><b>Approve.</b> Try it: answer the request.</> : state === 'running' ? <><b>Approve.</b> Running…</> : <><b>Approve.</b> <u>Ask me again</u></>}</button>
   </>
 }
+
+// Pick a mode, as in a thread's Approvals sheet.
+export function Approvals() {
+  return <AppView html={approvals} onReady={root => {
+    const rows = [...root.querySelectorAll('[data-value]')]
+    const pick = id => rows.forEach(row => {
+      row.classList.toggle('selected', row.dataset.value === id)
+      row.setAttribute('aria-pressed', row.dataset.value === id)
+    })
+    rows.forEach(row => { row.onclick = () => pick(row.dataset.value) })
+    pick('edits') // The app's default.
+  }} />
+}
+
+export const Terminal = () => <AppView className="shell" html={terminal} aria-hidden="true" inert />
+export const Usage = () => <AppView html={usage} aria-hidden="true" inert />
 
 const levels = ['low', 'medium', 'high', 'xhigh', 'max']
 export function Reasoning() {

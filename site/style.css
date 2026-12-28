@@ -121,6 +121,9 @@ td > svg { display: block; color: var(--ink) }
 .tabs button::after { content: ''; position: absolute; inset: -5px 0 }
 .tabs button[aria-pressed=true] { color: var(--ink) }
 .cells article { position: relative }
+.cells .wide { grid-column: 1 / -1; flex-direction: row-reverse; align-items: center }
+.wide > * { flex: 1 }
+.art > .shell { height: 480px; border-radius: 20px; background: #141414; box-shadow: 0 0 0 1px #ffffff1f }
 .art > .replay { width: auto }
 .replay { position: absolute; top: 8px; right: 10px; min-height: 44px; padding: 0 12px; color: var(--dim); font-size: .8125rem; transition: opacity 200ms ease, color 150ms ease, visibility 200ms }
 .replay[data-hidden] { visibility: hidden; opacity: 0 }
@@ -201,6 +204,7 @@ footer { padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(
   .screens { border-inline: 0; border-radius: 0 }
   figure { padding: 32px 14px 12px }
   .art { padding: 28px 16px 12px }
+  .cells .wide { flex-direction: column; align-items: stretch }
   .tabs button { padding: 0 9px }
   .two { padding: 14px 20px 26px }
 }

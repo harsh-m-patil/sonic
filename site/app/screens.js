@@ -44,7 +44,7 @@ const row = (harness, title, note, state, depth = 0, fresh = '') => `<button cla
 
 // `state` is what the thread next to it is doing: Review, Running or Finished.
 export const inbox = (state, fresh) => `<section id="projects"><main><div class="page">
-  <header><button id="disconnect" class="settings-link">${icon('mark')}<span>Settings</span></button><span class="spacer"></span><button>${icon('search')}</button><button>${icon('addFolder')}</button></header>
+  <header><button id="disconnect" class="settings-link">${icon('mark')}<span>Settings</span></button><span class="spacer"></span><button>${icon('search')}</button><button>${icon('terminal')}</button><button>${icon('addFolder')}</button></header>
   <h1>Inbox</h1>
   <div class="inbox-strip">
     ${tile('attention', 'Attention', 'Fix the contact form', ['bellIcon', 'attention'], 1)}
@@ -79,10 +79,53 @@ const suggestions = {
   '$': [['starOn', 'code-review', 'Review the changes on this branch'], ['starOn', 'release-notes', 'Draft notes from merged work'], ['starOn', 'tdd', 'Write the failing test first'], ['starOn', 'writing', 'Edit copy to match the style guide']],
   '@': [['folder', 'src', 'portfolio'], ['file', 'Navbar.tsx', 'src'], ['file', 'theme.tsx', 'src'], ['file', 'package.json', 'portfolio']],
 }
-export const composer = sigil => `<div id="composer" data-mode="filled">
+export const composer = sigil => `<div class="composer-fit"><div id="composer" data-mode="filled">
   <div id="suggest">${suggestions[sigil].map((c, i) => option(...c, !i)).join('')}</div>
   <textarea id="draft" rows="1">${sigil}</textarea>
   <button id="attachMenu" class="icon-btn">${icon('plus')}</button>
   <button id="model">${logo('claude')}<span>Claude Opus 5.6</span>${icon('down')}</button>
+  <button id="access" class="icon-btn" data-mode="edits">${icon('edit')}</button>
   <button id="ring" class="icon-btn"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle id="ringFill" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="35 100"/></svg></button><button id="dictate" class="icon-btn">${icon('mic')}</button><button id="send" class="icon-btn">${icon('up')}</button>
+</div></div>`
+
+const modes = [
+  ['ask', 'help', 'Ask', 'Asks before edits and commands.'],
+  ['edits', 'edit', 'Accept edits', 'Edits files freely. Asks before commands.'],
+  ['auto', 'settledIcon', 'Auto', 'Claude checks each action itself and blocks risky ones. It seldom asks.'],
+  ['full', 'warningIcon', 'Full access', 'Never asks. Commands can reach everything Sonic can.'],
+]
+export const approvals = `<div class="access-list" role="group" aria-label="Example approval modes">${modes.map(([id, image, name, note]) => `<button class="row" data-value="${id}">${icon(image)}<span>${name}<small>${note}</small></span>${icon('check')}</button>`).join('')}</div>`
+
+const facts = [['OS', 'Android 14 aarch64'], ['Kernel', '4.19.191+'], ['Uptime', '9 days, 14 hours, 6 mins'], ['Packages', '247 (dpkg)'], ['Shell', 'bash 5.3.20'], ['Memory', '5.41 GiB / 7.27 GiB (<i>74%</i>)'], ['Disk', '84.66 GiB / 106.01 GiB (<i>80%</i>)']]
+const robot = String.raw`  ;,           ,;
+   ';,.-----.,;'
+  ,'           ',
+ /    O     O    \
+|                 |
+'-----------------'`
+const keys = ['Esc', '/', '-', 'Home', '↑', 'End', 'PgUp', 'Tab', 'Ctrl', 'Alt', '←', '↓', '→', 'PgDn']
+export const terminal = `<section id="shell">
+  <header><button id="shellBack" class="settings-back">${icon('right')}</button><b id="shellTitle">Home</b><button class="icon-btn">${icon('copy')}</button><button class="icon-btn">${icon('clipboard')}</button></header>
+  <div id="shellScreen"><pre><u>~</u> $ fastfetch
+<b>${robot}</b>
+${facts.map(([name, value]) => `<b>${name.padEnd(8)}</b> ${value}`).join('\n')}
+<u>~</u> $ <s> </s></pre></div>
+  <div id="shellKeys">${keys.map(key => `<button>${key}</button>`).join('')}</div>
+</section>`
+
+// Example: a real week of tokens, in millions, projected to 30 days at the same pace. Pi, Claude, OpenCode.
+const week = [[0, 0, 0], [0, 0, 0], [.4, 0, 0], [70.2, 0, 0], [.1, 22.7, 5.4], [0, 40, 0], [0, 68.8, 3.6]]
+const shape = [[2, 5, 0], [0, 8, 1], [6, 3, 0], [0, 0, 0], [1, 4, 0], [9, 5, 1], [3, 9, 0], [0, 12, 2], [5, 6, 0], [0, 7, 1], [0, 0, 0], [2, 1, 0], [8, 6, 0], [1, 11, 2], [0, 9, 0], [7, 7, 1], [4, 3, 0], [0, 1, 0], [0, 0, 0], [3, 10, 1], [10, 4, 0], [2, 11, 2], [1, 6, 0]]
+const sum = list => list.reduce((a, b) => a + b, 0)
+const of = (list, i) => sum(list.map(day => day[i]))
+const days = [...shape.map(day => day.map((n, i) => n / of(shape, i) * of(week, i) * 23 / 7)), ...week]
+const total = sum(days.map(sum)), peak = Math.max(...days.map(sum))
+const agents = [['claude', 'Claude', 1, 214, '$401.36'], ['pi', 'Pi Durable', 0, 129, '$254.26'], ['opencode', 'OpenCode', 2, 17, '$0.00']]
+export const usage = `<div class="settings-body usage-body">
+  <section class="usage-card"><b>${Math.round(total)}M</b><p>Tokens · 360 sessions</p>
+    <div class="usage-top"><span>${peak.toFixed(1)}M</span></div>
+    <div class="usage-plot">${days.map(day => `<div>${sum(day) ? `<span style="height:${sum(day) / peak * 100}%">${day.map((n, i) => n ? `<i data-slot="${i + 1}" style="flex-grow:${n}"></i>` : '').reverse().join('')}</span>` : ''}</div>`).join('')}</div>
+    <div class="usage-axis"><span>Nov 29</span><span>Today</span></div>
+  </section>
+  <div class="settings-group">${agents.map(([id, name, i, sessions, cost]) => `<div class="row">${logo(id)}<span>${name}<small><i data-slot="${i + 1}"></i>${Math.round(of(days, i) / total * 100)}% · ${sessions} sessions</small></span><span class="setting-value">${+of(days, i).toFixed(of(days, i) < 100 ? 1 : 0)}M<small>${cost}</small></span></div>`).join('')}</div>
 </div>`

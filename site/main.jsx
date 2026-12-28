@@ -15,7 +15,7 @@ function Hero() {
     <div className="intro">
       <h1>Your coding agents, <span>on your phone.</span></h1>
       <div>
-        <p>Run Claude, Cursor, Antigravity, OpenCode and Pi on Android. They work on local files and ask before running shell commands.</p>
+        <p>Run Claude, Cursor, Antigravity, OpenCode and Pi on Android. They work on local files, and you choose what they can do without asking.</p>
         <div className="actions"><a className="button" href="#install">Get Sonic</a><a className="button quiet" href={repo}>GitHub</a></div>
       </div>
     </div>
@@ -90,7 +90,7 @@ const questions = [
   ['Is Sonic a coding agent?', 'No. It runs agents made by others: Claude, Cursor, Antigravity, OpenCode and Pi. Sonic gives them one place on your phone for threads, approvals and diffs.'],
   ['Do I need Termux?', 'For Claude, Cursor, Antigravity and OpenCode, yes. Pi also works without it, using the tools that come with Sonic. You can switch in Settings.'],
   ['Does my code leave the phone?', 'Your files, thread history and tools stay on the phone. Prompts, relevant code and attachments go to the AI provider you choose.'],
-  ['What can the agents access?', 'By default they edit files without asking, and ask before shell commands. You can make each thread stricter or looser. Commands aren’t sandboxed: they can reach your other projects, and with Termux, everything Termux can. Claude also runs your Claude hooks, including a project’s, without asking. Only work with code you trust.'],
+  ['What can the agents access?', 'By default they edit files without asking, and ask before shell commands. Each thread has its own mode: Ask also stops at edits, Auto lets Claude judge each action, and Full access never asks. Commands aren’t sandboxed: they can reach your other projects, and with Termux, everything Termux can. Claude also runs your Claude hooks, including a project’s, without asking. Only work with code you trust.'],
   ['Will a task survive if I close the app?', 'Usually. Reopening Sonic reconnects you to the running task. Android can still stop the app, and a stopped task doesn’t continue by itself.'],
   ['What does it cost?', 'Sonic is free and open source under the MIT license. Your AI provider bills you for model use, and API usage can be charged separately from a subscription.'],
   ['What happens if I uninstall?', 'Projects and history kept inside Sonic are deleted, so export each project as a ZIP first. The ZIP leaves out Git history and node_modules. Projects in Termux stay in Termux.'],

@@ -5,7 +5,7 @@ const assets = new URL('../android/assets/', import.meta.url)
 const out = new URL('./app/', import.meta.url)
 const read = name => readFileSync(new URL(name, assets), 'utf8').replace(/\r\n/g, '\n')
 const write = (name, text) => writeFileSync(new URL(name, out), text)
-const css = read('style.css')
+const css = (read('style.css') + read('terminal.css'))
   .replace(/@font-face\s*\{[^}]*\}\s*/g, '') // The site already loads the same fonts.
   .replace(/^@media \((?:max|min)-(?:width|height)[^{]*\{\n[\s\S]*?^\}\n/gm, '') // These measure the browser, not the preview.
   .replace(/:root\[data-theme=light\]\s*\{[^}]*\}\s*/, '')
