@@ -282,22 +282,30 @@ function parentTitle(t) {
   return recent.find(row=>row.session===t.parent)?.title || 'Parent thread';
 }
 function childrenOf(t) {return activeThreads().filter(row=>row.parent===t.session);}
+// The badge beside the thread menu: a parent shows its subagents and how they're
+// doing, a subagent shows its own harness.
 function updateLineage() {
   if(!current) return;
   const children=childrenOf(current),count=children.length;
   const parts=[];
   if(current.parent) parts.push('Parent: '+parentTitle(current));
+  let tone='';
   if(count) {
     parts.push(count+' subagent'+(count===1?'':'s'));
     const waiting=children.filter(t=>runs.get(t.session)==='Review').length;
     const active=children.filter(t=>runs.has(t.session)).length;
     if(waiting) parts.push(waiting+' to review');else if(active) parts.push(active+' running');
+    tone=waiting?'review':active?'working':children.some(t=>t.result==='Failed')?'failed':'done';
   }
-  $('lineage').hidden=!parts.length;
-  $('lineage').querySelector('span').textContent=parts.join(' · ');
-  // Its own harness marks a subagent; a parent shows the harnesses it delegated to.
-  const marks=parts.length?agentStack(count?children:[current]):icon('branch');
-  $('lineage').firstElementChild.replaceWith(marks);
+  const badge=$('lineage'),stack=el('div','agent-stack');
+  stack.append(...(count?children:[current]).slice(0,3).map(t=>harnessMark(agentHarness(t))));
+  badge.replaceChildren(stack);
+  if(count>3) badge.append(el('small','','+'+(count-3)));
+  if(tone) {const dot=el('i');dot.dataset.tone=tone;badge.append(dot);}
+  badge.hidden=!parts.length;
+  badge.setAttribute('aria-label',parts.join(' · '));
+  if(!parts.length) closeFamily();
+  else if(!$('family').hidden) $('familyCard').firstElementChild.textContent=parts.join(' · ');
 }
 function familyTree() {
   const seen=new Set();
@@ -316,9 +324,21 @@ function familyTree() {
   }
   return branch(root);
 }
+function closeFamily() {
+  if($('family').hidden) return false;
+  $('family').hidden=true;$('familyCard').replaceChildren();
+  $('lineage').setAttribute('aria-expanded','false');
+  return true;
+}
 function showLineage() {
-  modal('lineage','Thread lineage');
-  const list=el('div');panel.append(list);historyRows(list,familyTree,{tree:true});
+  close();
+  const card=$('familyCard'),list=el('div');
+  // A root thread lists only what it started. A subagent also needs the way back.
+  const root=!current.parent;
+  card.replaceChildren(el('p','',$('lineage').getAttribute('aria-label') || 'Subagents'),list);
+  card.style.setProperty('--base',root?'1':'0');
+  $('family').hidden=false;$('lineage').setAttribute('aria-expanded','true');
+  historyRows(list,()=>familyTree().filter(t=>!root || t.session!==current.session),{tree:true});
 }
 // The harness and model for the next manual subagent, per parent. Empty means the parent's.
 const agentChoices=new Map();
@@ -499,7 +519,8 @@ function inboxDictation(e) {
   }
 }
 function setupInbox() {
-  $('lineage').onclick=showLineage;
+  $('lineage').onclick=()=>closeFamily() || showLineage();
+  $('familyShade').onclick=closeFamily;
   $('newSubagent').onclick=newSubagent;
   $('archived').onclick=showArchived;
   $('threadState').onclick=()=>{

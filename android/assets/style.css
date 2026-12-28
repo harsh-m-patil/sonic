@@ -267,17 +267,26 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 #menu svg {transform:rotate(180deg);width:26px;height:26px}
 #menu.waiting {position:relative}
 #menu.waiting::after {content:'';position:absolute;right:4px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
-#workspace {flex:1;padding:0 8px;display:grid;text-align:center}
+#workspace {flex:1;min-width:0;padding:0 4px;display:grid;text-align:left}
 #workspace b {font-size:1rem;letter-spacing:-.01em}
-.metadata {justify-content:center;font-size:.75rem;letter-spacing:0;gap:6px;color:var(--dim)}
+.metadata {justify-content:flex-start;font-size:.75rem;letter-spacing:0;gap:6px;color:var(--dim)}
 #chat #usage {width:auto;min-height:0;margin:-14px -12px;padding:14px 12px;gap:0;white-space:pre;font: .6875rem/1.5 var(--mono);color:var(--soft)}
 #usage:disabled {opacity:1}
 #usage::before {content:'·';margin-right:6px}
 #workspace[data-state=error] i {background:var(--red)}
-#lineage {align-self:center;flex:none;max-width:calc(100% - 32px);color:var(--accent);font-size:.8125rem;min-height:38px;background:var(--tint);border-radius:var(--pill);margin-bottom:6px}
-#lineage span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#lineage svg {width:16px;height:16px}
-[data-view=lineage] .row {padding-left:calc(var(--depth,0)*18px)}
+#chat header #lineage {position:relative;width:auto;min-width:44px;gap:3px;padding:0 6px;justify-content:center}
+#lineage small {font: .6875rem var(--mono);color:var(--soft)}
+#lineage i {position:absolute;right:1px;top:7px;width:10px;height:10px;box-shadow:0 0 0 2px var(--bg)}
+#lineage i[data-tone=working] {background:var(--working)}
+#lineage i[data-tone=review] {background:var(--attention)}
+#lineage i[data-tone=failed] {background:var(--failed)}
+#lineage i[data-tone=done] {background:var(--done)}
+#family {position:relative;height:0;z-index:20}
+#familyShade {position:fixed;inset:0;width:100%;background:none}
+#familyCard {position:absolute;top:0;right:8px;width:min(340px,calc(100% - 16px));max-height:min(60vh,420px);overflow-y:auto;overscroll-behavior:contain;padding:6px 6px;background:var(--sheet);border:1px solid var(--line);border-radius:18px;box-shadow:0 16px 40px #0008}
+#familyCard>p {padding:6px 8px 2px;font-size:.75rem;color:var(--soft);overflow-wrap:anywhere}
+#familyCard .row {padding:8px 8px 8px calc(8px + max(0,var(--depth,0) - var(--base,0))*18px);border-radius:12px}
+#familyCard .agent-mark>svg[data-tone] {background:var(--sheet)}
 
 /* Threads carry the logo of their harness, with the run status as a badge. */
 .agent-mark {width:26px;height:26px;border-radius:8px;position:relative}
@@ -702,7 +711,7 @@ button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
   #activity {font-size:.8125rem}
 }
 @media (max-height:260px) {
-  #chat header {display:none}
+  #chat header,#family {display:none}
   footer {max-height:100%;overflow:auto}
   #attachments img {width:40px}
   #attachments:not(:empty) {padding-block:4px}

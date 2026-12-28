@@ -141,6 +141,7 @@ function rpc(type, props={}) {
 }
 function page(id) {
   if(rolling) id='onboard'; // The app loads behind the first run.
+  closeFamily();
   for(const item of ['setup','projects','chat','shell','editor','preferences','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
 }
@@ -154,6 +155,7 @@ function backSheet() {
   if(sheet==='artifact' && reviewBack) reviewBack(); else if(sheet==='models' && pickFor) newSubagent(); else close();
 }
 function modal(id,title) {
+  closeFamily();
   if(sheet==='provider' && id!=='provider') endLogin();
   if(!sheet) trigger=document.activeElement;
   resetDrag();
@@ -182,7 +184,7 @@ shade.onclick=close;
 document.addEventListener('pointerdown',()=>document.documentElement.classList.remove('keyboard'),true);
 document.addEventListener('keydown',e=>{
   if(e.target!==draft) document.documentElement.classList.add('keyboard');
-  if(!sheet) return;
+  if(!sheet) {if(e.key==='Escape' && closeFamily()) e.preventDefault();return;}
   if(e.key==='Escape') {e.preventDefault();backSheet();}
   if(e.key==='Tab') {
     const items=[...drawer.querySelectorAll('button:enabled,input:enabled,summary,[tabindex="0"]')].filter(item=>!item.closest('[hidden]'));
@@ -240,6 +242,7 @@ grip.onpointerup=e=>{
 grip.onlostpointercapture=grip.onpointercancel=e=>{if(drag?.id===e.pointerId) resetDrag()};
 window.goBack=()=>{
   if(sheet){backSheet();return true;}
+  if(closeFamily()) return true;
   if(rolling) {
     if($('rollBack').hidden) return false;
     $('rollBack').click();return true;

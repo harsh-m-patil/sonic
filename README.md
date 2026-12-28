@@ -27,9 +27,9 @@ Pick a harness and model for each new thread. The harness is fixed once you send
 | Harness | Sign in | Notes |
 | --- | --- | --- |
 | Pi Durable | In Sonic | Works without Termux |
-| Cursor | Browser, or `CURSOR_API_KEY` | No subagents or reasoning levels |
+| Cursor | Browser, or `CURSOR_API_KEY` | No reasoning levels |
 | OpenCode | Configure providers in OpenCode | Version 2 only. No reasoning levels. `OPENCODE_SERVER_URL` uses your own server |
-| Claude | `claude auth login` | Uses your Claude settings, MCP servers and hooks. No subagents or plan mode |
+| Claude | `claude auth login` | Uses your Claude settings, MCP servers and hooks. No plan mode |
 | Antigravity | Google, paste the code back | Needs `agy` 1.5.1+. Separate profile from your terminal. No API keys or Vertex AI |
 
 Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build (about 350 MB) and patches it to run on Termux's glibc. Update it from **Settings → Agents → Claude**.
@@ -39,54 +39,13 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 - **Inbox:** running tasks, approvals and failures. Long-press a thread to pin, snooze, settle or archive it.
 - **Approvals:** **⋯ → Approvals**, or the button beside the context ring, sets what a thread does without asking: **Ask**, **Accept edits** (default), **Auto** (Claude only, using Claude's own safety check) or **Full access**. Subagents inherit it. Set the default for new threads in **Settings → Approvals**.
 - **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
-- **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
+- **Subagents:** ask an agent to delegate to any harness and model, or use **⋯ → New subagent**.
 - **Review:** **⋯ → Git changes** shows each file against the last commit, staged or not. **⋯ → Files** browses the project.
 - **Comments:** tap a line to comment on it, then tap a line number to extend the selection. Comments wait in the composer and go with your next message.
 - **Editing:** tap **Edit** in any open file. Sonic warns before replacing a file that changed after you opened it. Files up to 512 KB, UTF-8 only.
+- **Appearance:** **Settings → Appearance** sets light or dark, the code theme, and code size and wrapping.
 - **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev. The **Limits** tab shows how much of your Claude, Antigravity and OpenCode plans is used and when they reset. Cursor and Pi have no way to read theirs.
 - **Terminal:** the terminal button in the Inbox opens a Termux shell in your home folder, and **⋯ → Terminal** opens one in the thread's project. Shells keep running until you type `exit` or Sonic disconnects.
-
-## Security
-
-- **By default, edits run without approval** and shell commands ask first. **Full access** never asks. Commands are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.
-- Pi provider credentials are encrypted with Android Keystore. That does not protect them from malicious code running as Sonic.
-
-## Back up
-
-Uses your Termux home, tools and logins, and unlocks the other harnesses. Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid or GitHub, then run:
-
-```sh
-pkg install nodejs git
-npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
-npm install --prefix ~/sonic --ignore-scripts --save-exact \
-  @earendil-works/pi-coding-agent@1.11.0 \
-  @earendil-works/pi-durable@1.11.0
-pi
-```
-
-Run `/login` in Pi, then open **Settings → Runtime → Termux**, complete the setup steps and tap **Connect to Termux**.
-
-## Harnesses
-
-Pick a harness and model for each new thread. The harness is fixed once you send the first message. Sonic installs the SDKs it needs under `~/sonic`.
-
-| Harness | Sign in | Notes |
-| --- | --- | --- |
-| Pi Durable | In Sonic | Works without Termux |
-| Cursor | Browser, or `CURSOR_API_KEY` | No subagents or reasoning levels |
-| OpenCode | Configure providers in OpenCode | Version 2 only. No reasoning levels. `OPENCODE_SERVER_URL` uses your own server |
-| Claude | Run `claude` in Termux | Uses your Claude settings, MCP servers and hooks. No subagents or plan mode |
-| Antigravity | Google, paste the code back | Needs `agy` 1.5.1+. Separate profile from your terminal. No API keys or Vertex AI |
-
-Sonic does not install the Claude CLI. `claude` must be in `$PREFIX/bin` or `~/.local/bin`.
-
-## Using it
-
-- **Inbox:** running tasks, approvals and failures. Long-press a thread to pin, snooze, settle or archive it.
-- **Approvals:** **⋯ → Approvals**, or the button beside the context ring, sets what a thread does without asking: **Ask**, **Accept edits** (default), **Auto** (Claude only, using Claude's own safety check) or **Full access**. Subagents inherit it. Set the default for new threads in **Settings → Approvals**.
-- **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
-- **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
-- **Review:** **⋯ → Git changes** for diffs, **⋯ → Files** to browse and edit files.
 
 ## Security
 
