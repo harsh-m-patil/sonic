@@ -4,3 +4,4 @@ build/
 *.jks
 node_modules/
 .agents/skills/
+/antigravity/

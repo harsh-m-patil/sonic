@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import css from './style.css?raw'
 import icons from './icons.svg?raw'
-import { inbox, messages, thread } from './screens.js'
+import { effortControl } from './effort.js'
+import { familyNote, familyRow, inbox, lineage, messages, runs, thread } from './screens.js'
 
 // The app's stylesheet uses broad selectors, so each preview renders in its own shadow root.
 const sheet = new CSSStyleSheet()
@@ -9,10 +10,20 @@ sheet.replaceSync(`${css}
 :host { display: block; position: relative; overflow: hidden }
 [data-theme] { height: 100% }
 section { height: 100%; overflow: hidden }
-#chat, #projects { padding-top: 26px }
+#chat, #projects { padding-top: 8px }
+#projects > footer { flex: none }
+#chat #approval { height: auto; flex: none }
 main { overflow: hidden }
-#veil, #shade { position: absolute }
-textarea { overflow: hidden }`)
+textarea { overflow: hidden }
+#lineage { max-width: 100% !important }
+#suggest { max-height: none !important; overflow: hidden }
+.inbox-strip, .threads .row { border-radius: 14px }
+@media (prefers-reduced-motion: no-preference) {
+  #messages .fresh { animation: arrive 260ms cubic-bezier(.23, 1, .32, 1) both }
+  .threads .fresh { animation: changed 1.4s ease-out }
+}
+@keyframes arrive { from { opacity: 0; transform: translateY(6px) } }
+@keyframes changed { from { background: #ffffff1f } }`)
 
 export function AppView({ html, onReady, ...props }) {
   const host = useRef(null)
@@ -20,53 +31,99 @@ export function AppView({ html, onReady, ...props }) {
     const root = host.current.shadowRoot || host.current.attachShadow({ mode: 'open' })
     root.adoptedStyleSheets = [sheet]
     root.innerHTML = `${icons}<div data-theme="dark">${html}</div>`
-    onReady?.(root)
+    return onReady?.(root)
   }, [html])
   return <div ref={host} {...props} />
 }
 
-export function InboxPhone() {
-  return <div className="phone behind" aria-hidden="true" inert><AppView html={inbox} /></div>
+export const Icons = () => <div className="icons" dangerouslySetInnerHTML={{ __html: icons }} />
+export const Icon = ({ name }) => <svg aria-hidden="true"><use href={`#${name}`} /></svg>
+
+const status = { ask: 'Review', running: 'Running' }
+
+// The same thread, as the Inbox shows it.
+export function InboxScreen({ state }) {
+  const first = useRef(state)
+  if (state !== first.current) first.current = null
+  return <AppView className="screen" html={inbox(status[state] || 'Finished', first.current === null)} aria-hidden="true" inert />
 }
 
-const statuses = { ask: 'Review', closed: 'Review', running: 'Running' }
-
-export function ThreadPhone() {
-  const [state, setState] = useState('ask')
-  const root = useRef(null)
-  const again = useRef(null)
-  const timer = useRef(0)
+// A thread waiting on a command.
+export function ThreadScreen({ state, setState }) {
+  const root = useRef(null), again = useRef(null), timer = useRef(0)
 
   useLayoutEffect(() => {
     const $ = id => root.current.getElementById(id)
-    const asking = state === 'ask', active = state in statuses
+    const active = state in status
     $('messages').innerHTML = messages(state)
-    $('status').textContent = statuses[state] || 'Done'
+    $('status').textContent = status[state] || 'Done'
     $('activity').hidden = !active
-    $('activityLabel').textContent = state === 'running' ? 'Running command npm test' : 'Waiting for approval'
-    $('review').hidden = state !== 'closed'
+    $('activityLabel').textContent = state === 'ask' ? 'Waiting for approval' : 'Running the navbar tests'
+    $('approval').hidden = state !== 'ask'
     $('send').hidden = !active
     $('dictate').hidden = active
-    $('veil').classList.toggle('open', asking)
-    $('chat').inert = asking
+    $('transcript').scrollTop = 1e4
   }, [state])
   useEffect(() => () => clearTimeout(timer.current), [])
 
   const click = event => {
-    const button = event.nativeEvent.composedPath().find(node => node.tagName === 'BUTTON')
-    if (!button) return
-    if (button.id === 'close') setState('closed')
-    if (button.id === 'review') setState('ask')
-    const { value } = button.dataset
+    const value = event.nativeEvent.composedPath().find(node => node.dataset?.value)?.dataset.value
     if (!value) return
     again.current.focus({ preventScroll: true })
     if (value === 'deny') return setState(value)
     setState('running')
-    timer.current = setTimeout(() => setState(value), 1100)
+    timer.current = setTimeout(() => { setState(value) }, 1100)
   }
-  const waiting = state === 'ask' || state === 'closed'
-  return <div className="demo">
-    <div className="phone" role="group" aria-label="Working example of a Sonic thread"><AppView html={thread} onReady={r => { root.current = r }} onClick={click} /></div>
-    <button ref={again} className="again" aria-disabled={waiting} onClick={() => { clearTimeout(timer.current); setState('ask') }}>{waiting ? 'Answer the request to try it' : 'Ask me again'}</button>
-  </div>
+  const waiting = state in status
+  return <>
+    <div className="screen" role="group" aria-label="Working example of a Sonic thread"><AppView html={thread} onReady={r => { root.current = r }} onClick={click} /></div>
+    <button ref={again} className="again" aria-disabled={waiting} data-state={state} onClick={() => !waiting && setState('ask')}>{state === 'ask' ? <><b>Approve.</b> Try it: answer the request.</> : state === 'running' ? <><b>Approve.</b> Running…</> : <><b>Approve.</b> <u>Ask me again</u></>}</button>
+  </>
+}
+
+const levels = ['low', 'medium', 'high', 'xhigh', 'max']
+export function Reasoning() {
+  return <AppView className="reasoning" html="<div id='slot'></div>" onReady={root => {
+    let level = 'medium', seen = false
+    const visible = () => seen
+    const mount = () => root.getElementById('slot').replaceChildren(effortControl({ levels, get: () => level, change: l => { level = l }, commit() {}, visible }))
+    // The slider stops drawing for good when it's hidden, so start a new one each time it scrolls in.
+    const watch = new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) mount() })
+    mount()
+    watch.observe(root.host)
+    return () => watch.disconnect()
+  }} />
+}
+
+// Plays one delegation when it scrolls into view. Only rows that change are redrawn, so the others keep spinning.
+export function Delegation() {
+  const [step, setStep] = useState(0), [playing, setPlaying] = useState(false)
+  const root = useRef(null), drawn = useRef([])
+  useLayoutEffect(() => {
+    const list = root.current.querySelector('.threads'), now = runs[step]
+    now.forEach((state, i) => {
+      if (drawn.current[i] === state) return
+      const box = document.createElement('div')
+      box.innerHTML = familyRow(i, state)
+      if (list.children[i]) list.children[i].replaceWith(box.firstChild)
+      else list.append(box.firstChild)
+    })
+    drawn.current = now
+    root.current.querySelector('#lineage span').textContent = familyNote(now)
+  }, [step])
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setStep(2)
+    const watch = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { setPlaying(true); watch.disconnect() } }, { threshold: .6 })
+    watch.observe(root.current.host)
+    return () => watch.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!playing) return
+    const timer = setTimeout(() => step < runs.length - 1 ? setStep(step + 1) : setPlaying(false), 1500)
+    return () => clearTimeout(timer)
+  }, [playing, step])
+  return <>
+    <AppView className="lineage" html={lineage} onReady={r => { root.current = r }} aria-hidden="true" inert />
+    <button className="replay" data-hidden={playing || step === 0 || undefined} onClick={() => { setStep(0); setPlaying(true) }}>Replay</button>
+  </>
 }
