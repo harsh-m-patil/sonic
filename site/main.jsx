@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import Features, { DiffScreen } from './features.jsx'
-import { Icon, Icons, InboxScreen, ThreadScreen } from './app/preview.jsx'
+import Features from './features.jsx'
+import { EditorScreen, Icon, Icons, InboxScreen, ThreadScreen } from './app/preview.jsx'
 import Menu from './menu.jsx'
 import './style.css'
 
@@ -22,7 +22,7 @@ function Hero() {
     <div className="screens">
       <figure><ThreadScreen state={state} setState={setState} /></figure>
       <figure><InboxScreen state={state} /><figcaption><b>Triage.</b> Threads sorted by what needs you.</figcaption></figure>
-      <figure><DiffScreen /><figcaption><b>Review.</b> Staged and unstaged edits together.</figcaption></figure>
+      <figure><EditorScreen /><figcaption><b>Review.</b> Tap a line and tell the agent what to fix.</figcaption></figure>
     </div>
   </section>
 }
@@ -87,7 +87,7 @@ function Install() {
 }
 
 const questions = [
-  ['Is Sonic a coding agent?', 'No. It runs agents made by others: Claude, Cursor, Antigravity, OpenCode and Pi. Sonic gives them one place on your phone for threads, approvals and diffs.'],
+  ['Is Sonic a coding agent?', 'No. It runs agents made by others: Claude, Cursor, Antigravity, OpenCode and Pi. Sonic gives them one place on your phone for threads, approvals and code review.'],
   ['Do I need Termux?', 'For Claude, Cursor, Antigravity and OpenCode, yes. Pi also works without it, using the tools that come with Sonic. You can switch in Settings.'],
   ['Does my code leave the phone?', 'Your files, thread history and tools stay on the phone. Prompts, relevant code and attachments go to the AI provider you choose.'],
   ['What can the agents access?', 'By default they edit files without asking, and ask before shell commands. Each thread has its own mode: Ask also stops at edits, Auto lets Claude judge each action, and Full access never asks. Commands aren’t sandboxed: they can reach your other projects, and with Termux, everything Termux can. Claude also runs your Claude hooks, including a project’s, without asking. Only work with code you trust.'],

@@ -66,12 +66,21 @@ export const runs = [
   ['Finished', 'Finished', 'Finished', 'Finished'],
 ]
 const family = [['claude', 'Plan the release', 'Claude'], ['cursor', 'Check the layout', 'Cursor'], ['antigravity', 'Review the tests', 'Antigravity'], ['pi', 'Read the docs', 'Pi Durable']]
-export const familyRow = (i, state) => row(...family[i], state, i && 1)
+export const familyRow = (i, state) => row(...family[i + 1], state)
+const count = (states, state) => states.filter(s => s === state).length
 export function familyNote([, ...children]) {
-  const count = state => children.filter(s => s === state).length
-  return '3 subagents' + (count('Review') ? ` · ${count('Review')} to review` : count('Running') ? ` · ${count('Running')} running` : '')
+  return '3 subagents' + (count(children, 'Review') ? ` · ${count(children, 'Review')} to review` : count(children, 'Running') ? ` · ${count(children, 'Running')} running` : '')
 }
-export const lineage = `<div data-view="lineage"><button id="lineage"><div class="agent-stack">${logo('cursor')}${logo('antigravity')}${logo('pi')}</div><span></span>${icon('right')}</button><div class="threads"></div></div>`
+export const familyTone = ([, ...children]) => count(children, 'Review') ? 'review' : count(children, 'Running') ? 'working' : 'done'
+export const lineage = `<div id="chat">
+  <header>
+    <button id="menu">${icon('right')}</button>
+    <div id="workspace"><b id="projectTitle">${family[0][1]}</b><div class="metadata"><i></i><span id="status"></span></div></div>
+    <button id="lineage"><div class="agent-stack">${logo('cursor')}${logo('antigravity')}${logo('pi')}</div><i id="tone"></i></button>
+    <button id="more">${icon('moreIcon')}</button>
+  </header>
+  <div id="family"><div id="familyCard"><p></p><div class="threads"></div></div></div>
+</div>`
 
 const option = (image, title, note, first) => `<button class="row" aria-selected="${!!first}">${icon(image)}<span>${title}<small>${note}</small></span></button>`
 const suggestions = {
@@ -119,13 +128,76 @@ const shape = [[2, 5, 0], [0, 8, 1], [6, 3, 0], [0, 0, 0], [1, 4, 0], [9, 5, 1],
 const sum = list => list.reduce((a, b) => a + b, 0)
 const of = (list, i) => sum(list.map(day => day[i]))
 const days = [...shape.map(day => day.map((n, i) => n / of(shape, i) * of(week, i) * 23 / 7)), ...week]
-const total = sum(days.map(sum)), peak = Math.max(...days.map(sum))
-const agents = [['claude', 'Claude', 1, 214, '$401.36'], ['pi', 'Pi Durable', 0, 129, '$254.26'], ['opencode', 'OpenCode', 2, 17, '$0.00']]
-export const usage = `<div class="settings-body usage-body">
-  <section class="usage-card"><b>${Math.round(total)}M</b><p>Tokens · 360 sessions</p>
-    <div class="usage-top"><span>${peak.toFixed(1)}M</span></div>
-    <div class="usage-plot">${days.map(day => `<div>${sum(day) ? `<span style="height:${sum(day) / peak * 100}%">${day.map((n, i) => n ? `<i data-slot="${i + 1}" style="flex-grow:${n}"></i>` : '').reverse().join('')}</span>` : ''}</div>`).join('')}</div>
+const agents = [['claude', 'Claude', 1, 214, 401.36], ['pi', 'Pi Durable', 0, 129, 254.26], ['opencode', 'OpenCode', 2, 17, 0]]
+const tokens = n => `${+n.toFixed(n < 100 ? 1 : 0)}M`, money = n => `$${n.toFixed(2)}`
+function spend(cost) {
+  const show = cost ? money : tokens
+  const rate = [0, 1, 2].map(i => cost ? agents.find(agent => agent[2] === i)[4] / of(days, i) : 1)
+  const bars = days.map(day => day.map((n, i) => n * rate[i])), total = sum(bars.map(sum)), peak = Math.max(...bars.map(sum))
+  return `<section class="usage-card"><b>${cost ? money(total) : tokens(total)}</b><p>${cost ? 'API-equivalent cost' : 'Tokens'} · 360 sessions</p>
+    <div class="usage-top"><span>${show(peak)}</span></div>
+    <div class="usage-plot">${bars.map(day => `<div>${sum(day) ? `<span style="height:${sum(day) / peak * 100}%">${day.map((n, i) => n ? `<i data-slot="${i + 1}" style="flex-grow:${n}"></i>` : '').reverse().join('')}</span>` : ''}</div>`).join('')}</div>
     <div class="usage-axis"><span>Nov 29</span><span>Today</span></div>
   </section>
-  <div class="settings-group">${agents.map(([id, name, i, sessions, cost]) => `<div class="row">${logo(id)}<span>${name}<small><i data-slot="${i + 1}"></i>${Math.round(of(days, i) / total * 100)}% · ${sessions} sessions</small></span><span class="setting-value">${+of(days, i).toFixed(of(days, i) < 100 ? 1 : 0)}M<small>${cost}</small></span></div>`).join('')}</div>
+  <div class="settings-group">${agents.map(([id, name, i, sessions, price]) => {
+    const both = [tokens(of(days, i)), money(price)]
+    return `<div class="row">${logo(id)}<span>${name}<small><i data-slot="${i + 1}"></i>${Math.round(of(bars, i) / total * 100)}% · ${sessions} sessions</small></span><span class="setting-value">${both[+cost]}<small>${both[+!cost]}${cost ? ' tokens' : ''}</small></span></div>`
+  }).join('')}</div>`
+}
+// Example plans. Cursor and Pi can't report theirs.
+const plans = [
+  ['claude', 'Claude', 'Max', 2, [['5 hours', 34, 'Resets 6:40 PM'], ['7 days', 61, 'Resets Thu, Dec 31, 9:00 AM']]],
+  ['opencode', 'OpenCode', 'Go', 3, [['5 hours', 12, 'Resets 8:15 PM'], ['7 days', 48, 'Resets Fri, Jan 1, 5:30 AM']]],
+]
+const limits = `<div class="settings-group">${plans.map(([id, name, plan, slot, rows]) => `<div class="limit-agent"><div class="row line">${logo(id)}<span>${name}<small>${plan}</small></span></div>${rows.map(([title, used, resets]) => `<div class="limit"><p><span>${title}</span><b>${used}% used</b></p><div class="limit-bar"><i data-slot="${slot}" style="width:${used}%"></i></div><small>${resets}</small></div>`).join('')}</div>`).join('')}</div>
+  <p class="settings-note">Cursor and Pi Durable don’t share plan limits with Sonic.</p>`
+export const usage = `<div class="settings-body usage-body">
+  <div class="usage-choice" role="group" aria-label="Show">${['Tokens', 'Cost', 'Limits'].map(name => `<button data-value="${name}">${name}</button>`).join('')}</div>
+  <div class="usage-views"><div data-view="Tokens">${spend(false)}</div><div data-view="Cost">${spend(true)}</div><div data-view="Limits">${limits}</div></div>
 </div>`
+
+// Just enough highlighting for the samples below, with the app's color names.
+const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+const token = /(?<comment>\/\/.*)|(?<string>"[^"]*"|`[^`]*`)|\b(?<keyword>import|from|export|default|async|function|const|return)\b|\b(?<number>\d+)\b|(?<title>(?<=<\/?)\w+|\w+(?=\())|(?<attr>\w+(?==[{"]))/g
+function paint(text) {
+  let html = '', at = 0
+  for (const match of text.matchAll(token)) {
+    const [name] = Object.entries(match.groups).find(([, value]) => value)
+    html += `${escape(text.slice(at, match.index))}<span style="color:var(--hl-${name})">${escape(match[0])}</span>`
+    at = match.index + match[0].length
+  }
+  return html + escape(text.slice(at))
+}
+
+// The code editor with changes showing. A number skips unchanged lines, as the app does.
+const code = [
+  ' import { Links } from "./Links"', '+import { useTheme, Toggle } from "./theme"', ' ', ' // Shown on every page.', ' const links = [', 6, ' ]', ' ',
+  ' export function Navbar() {', '-  return <nav>', '+  const [dark, setDark] = useTheme()', '+', '+  return <nav className="bar">', '+    <Toggle on={dark} onChange={setDark} />',
+  '     <Links items={links} />', '   </nav>', ' }',
+]
+const noted = 18
+export const noteCard = text => `<div class="cm-note-box"><div class="cm-note">${escape(text)}</div></div>`
+let number = 0
+const lines = code.map(line => {
+  if (typeof line === 'number') { number += line; return `<div class="cm-collapsedLines">${line} unchanged lines</div>` }
+  const kind = line[0], text = paint(line.slice(1)) || ' '
+  if (kind === '-') return `<div class="cm-deletedChunk"><div class="code-row"><span class="line-number"></span><code>${text}</code></div></div>`
+  number++
+  return `<div class="code-row${kind === '+' ? ' cm-changedLine' : ''}${number === noted ? ' cm-noted' : ''}" data-line="${number}"><button class="line-number" aria-label="Line ${number}">${number}</button><code>${text}</code></div>${number === noted ? noteCard('Add a label for screen readers.') : ''}`
+}).join('')
+const total = kind => code.filter(line => line[0] === kind).length
+export const editor = `<section id="editor">
+  <header inert><button id="editorBack" class="settings-back" aria-label="Close file">${icon('right')}</button><div class="editor-name"><b>Navbar.tsx</b><small><span class="plus">+${total('+')}</span><span class="minus">−${total('-')}</span><span class="editor-folder">src</span></small></div><button id="editorEdit">Edit</button></header>
+  <div id="editorBody"><div class="code-rows">${lines}</div></div>
+  <div id="annotate" role="group" aria-labelledby="noteLines" hidden>
+    <div class="line"><b id="noteLines"></b><small>Tap a line number to select more</small><button id="noteClose" class="icon-btn" aria-label="Cancel comment">${icon('cross')}</button></div>
+    <div class="note-entry"><textarea id="noteText" rows="2" maxlength="4000" placeholder="Add a comment…" aria-label="Comment"></textarea><button id="noteAdd">Add</button></div>
+  </div>
+  <div id="editorTools" inert><button id="editorPrevious" class="icon-btn" disabled>${icon('right')}</button><span id="editorPlace">1/2</span><button class="icon-btn">${icon('right')}</button><span class="spacer"></span><button class="icon-btn" aria-pressed="true">${icon('diffIcon')}</button><button class="icon-btn">${icon('wrap')}</button><button class="icon-btn">${icon('search')}</button><button id="editorComments">${icon('bubble')}<span>1</span></button></div>
+</section>`
+
+// The sample and swatches from Settings → Appearance.
+const sample = ['// Ships the build', 'async function deploy(app) {', '  const port = 8080;', '  return app.start(`:${port}`);', '}', '', 'export default deploy;']
+const codeThemes = { sonic: 'Sonic', github: 'GitHub', vscode: 'VS Code', 'tokyo-night': 'Tokyo Night', one: 'One', catppuccin: 'Catppuccin', dracula: 'Dracula' }
+export const themes = `<div class="code-sample"><small class="sample-file">deploy.js</small>${sample.map((line, i) => `<div class="sample-line"><span class="sample-number">${i + 1}</span><span>${paint(line)}</span></div>`).join('')}</div>
+  <div class="code-themes" role="group" aria-label="Code theme">${Object.entries(codeThemes).map(([id, name]) => `<button data-value="${id}"><span class="theme-orb" data-code-theme="${id}"><i></i><i></i><i></i></span><small>${name}</small></button>`).join('')}</div>`

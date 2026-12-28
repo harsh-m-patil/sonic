@@ -1,36 +1,6 @@
 import React, { useRef, useState } from 'react'
-import { AppView, Approvals, Delegation, Reasoning, Terminal, Usage } from './app/preview.jsx'
+import { AppView, Approvals, Delegation, Reasoning, Terminal, Themes, Usage } from './app/preview.jsx'
 import { composer } from './app/screens.js'
-
-// Same rows and colors as an earlier version of the app's diff view.
-const diff = [
-  ['title', 'src/Navbar.tsx'],
-  ['hunk', '@@ -1,4 +1,5 @@'],
-  ['', '    1   import { Links } from "./Links"'],
-  ['plus', '    2  +import { useTheme, Toggle } from "./theme"'],
-  ['', '    3'],
-  ['hunk', '@@ -12,5 +13,8 @@'],
-  ['', '   13   export function Navbar() {'],
-  ['minus', '   14  -  return <nav className="bar">'],
-  ['plus', '   14  +  const [dark, setDark] = useTheme()'],
-  ['plus', '   15  +'],
-  ['plus', '   16  +  return <nav className="bar">'],
-  ['plus', '   17  +    <Toggle on={dark} onChange={setDark} />'],
-  ['', '   18       <Links />'],
-  ['', '   19     </nav>'],
-  ['', '   20   }'],
-  ['title', 'src/theme.tsx'],
-  ['hunk', '@@ -0,0 +1,8 @@'],
-  ['plus', '    1  +export function useTheme() {'],
-  ['plus', '    2  +  const [dark, setDark] = useState(read)'],
-  ['plus', '    3  +  useEffect(() => save(dark), [dark])'],
-  ['plus', '    4  +  return [dark, setDark]'],
-  ['plus', '    5  +}'],
-]
-export const DiffScreen = () => <div className="screen diff">
-  <div className="viewer-bar"><b>Working tree</b><span>Done</span></div>
-  <pre tabIndex="0" aria-label="Example diff">{diff.map(([kind, text], i) => <div key={i} data-kind={kind}>{text}</div>)}</pre>
-</div>
 
 // Titles and messages are the ones the app sends (android/src/Pocket.java).
 const notices = [
@@ -62,10 +32,11 @@ function Composer() {
 
 const cells = [
   ['You decide when they ask.', 'Set an approval mode for each thread. Auto works with Claude only.', Approvals],
-  ['Agents can delegate to each other.', 'One agent can start up to three at once, on another harness or model. Each gets its own thread.', Delegation],
+  ['Agents can delegate to each other.', 'One agent can start up to three at once, on another harness or model. Each gets its own thread, a tap away in the header.', Delegation],
   ['A terminal for Termux.', 'Open a shell from the Inbox, or in a thread’s project folder. Commands keep running when you go back to your threads.', Terminal, 'wide'],
   ['Everything from the composer.', 'Type / for commands, $ for skills and @ for files. Or dictate.', Composer],
-  ['See what you use.', 'Tokens or estimated cost over 7, 30 or 90 days, by agent and model.', Usage],
+  ['See what’s left.', 'How much of your Claude, Antigravity and OpenCode plans is used, and when they reset. Plus tokens and estimated cost by agent and model.', Usage],
+  ['Fix it yourself.', 'Open any text file in the project up to 512 KB, edit it and save. Pick one of seven code themes, and set the size and wrapping.', Themes, 'wide'],
   ['Reasoning, per thread.', 'Drag to set the level. Works with Pi, Claude and Antigravity models that support it.', Reasoning],
   ['Runs in the background.', 'You get a notification when a task finishes or needs an answer.', Notifications],
 ]
