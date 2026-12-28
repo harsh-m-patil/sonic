@@ -5,7 +5,7 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','antigravity-runtime.cjs','harness.cjs','usage.cjs','terminal.cjs','subagent.cjs','fuzzy.js','composer.cjs','cursor.cjs','opencode.cjs','claude.cjs','antigravity.cjs','durable.cjs','providers.cjs','bridge.cjs']
+const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','antigravity-runtime.cjs','harness.cjs','usage.cjs','terminal.cjs','subagent.cjs','fuzzy.js','composer.cjs','cursor.cjs','opencode.cjs','claude.cjs','antigravity.cjs','limits.cjs','durable.cjs','providers.cjs','bridge.cjs']
   .map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n')
   .replace(/^[ \t]*\/\/[^\n]*\n/gm,'').replace(/^[ \t]+/gm,'');
 

@@ -416,6 +416,7 @@ async function main() {
         }
         else if(!embedded && terminals.handles(type)) terminals.request(req);
         else if(type==='usage') usageReport(req).then(respond,fail);
+        else if(type==='limits') cursorAuth.view().catch(()=>({})).then(cursor=>reportLimits({login,cursor},respond)).catch(fail);
         // Sign-in downloads agy the first time, then waits for Google.
         else if(type==='agy_auth') agyAuth(req).then(data=>respond({action:req.action,...data}),
           err=>send({kind:'error',command:type,action:req.action,error:err.message}));

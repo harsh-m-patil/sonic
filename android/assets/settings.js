@@ -33,7 +33,7 @@ function backSettings() {
 function showSettings(view) {
   settingsView=view;renderSettings();
   if((view==='agents' || view==='claude') && termuxRuntime() && !claudeWork?.stage) rpc('claude_setup',{action:'status'});
-  if(view==='usage') requestUsage();
+  if(view==='usage') {requestUsage();requestLimits();}
   $('preferences').scrollTop=0;
   $('preferences').querySelector('button').focus({preventScroll:true});
 }
@@ -183,7 +183,7 @@ function settingsMatches(query) {
     ...(standalone()?[['Model provider','api key account sign in out login',manageProvider]]:[]),
     ...Object.entries(HARNESSES).map(([id,name])=>[name,'agent harness account sign in out',open(termux && SETTINGS_PAGES[id]?id:'agents')]),
     ['Approvals','permissions ask accept edits auto full access yolo commands',open('approvals')],
-    ['Usage','tokens cost price spend stats sessions models',open('usage')],
+    ['Usage','tokens cost price spend stats sessions models limits quota plan reset',open('usage')],
     ['Theme','appearance dark light system color colour',open('appearance')],
     ['Code theme','syntax highlight github vscode tokyo night one atom catppuccin dracula editor',open('appearance')],
     ['Code size and wrap','font text smaller bigger long lines editor',open('appearance')],
