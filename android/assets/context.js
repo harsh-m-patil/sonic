@@ -5,7 +5,7 @@ const CONTEXT_PARTS={
   system:'System prompt',tools:'Tool definitions',summary:'Summarized conversation',
   user:'Your messages',assistant:'Replies',results:'Tool calls and results'
 };
-let contextRequest='', ringRequest='';
+let contextRequest='', ringRequest='', ringAt=0;
 function contextTokens(count) {
   const [value,unit]=count>=999950?[count/1e6,'M']:count>=1000?[count/1000,'k']:[count,''];
   return (unit?value.toFixed(1).replace(/\.0$/,''):String(value))+unit;
@@ -29,7 +29,9 @@ function showContext() {
   requestContext();
 }
 // The composer ring. Passive requests never start a harness just to measure it.
-function requestRing() {ringRequest=rpc('context',{passive:true});}
+function requestRing() {ringAt=Date.now();ringRequest=rpc('context',{passive:true});}
+// Measuring can read the whole conversation. During a run, now and then is enough.
+function requestRingMidRun() {if(Date.now()-ringAt>=10000) requestRing();}
 function paintRing(e) {
   const rows=e?contextRows(e):[],used=e?.used || rows.reduce((sum,r)=>sum+r.tokens,0),max=e?.max || 0;
   const percent=max && used?Math.min(100,Math.max(1,Math.round(used/max*100))):0;

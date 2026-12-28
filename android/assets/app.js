@@ -1355,7 +1355,7 @@ window.receive=e=>{
       }
       if(e.body) renderAnswer(preview || answer(),e);
       else if(preview) preview.remove();
-      if(!e.history) {updateActivity('Working…');requestRing();}
+      if(!e.history) {updateActivity('Working…');requestRingMidRun();}
       preview=null;if(e.error) add(el('div','error',e.error));scroll();break;
     case 'notice':add(el('div','notice',e.body));updateActivity(e.body);break;
     case 'tool':tools.start(e);updateActivity();scroll();break;
