@@ -50,7 +50,7 @@ You can change harness until you send the first message. After that the thread k
 
 Cursor threads use the official `@cursor/sdk` (same integration model as [T3 Code](https://github.com/pingdotgg/t3code): browser sign-in with `FileCredentialStore`, `CURSOR_API_KEY` override, `onDelta` streaming, and `onToolApproval` for shell commands). It needs **Settings → Runtime → Termux**; Sonic installs the SDK in `~/sonic/cursor` the first time you open the Cursor tab in the picker.
 
-Sign in from the Cursor tab, or from **Settings** once the SDK is installed. Sonic opens your browser to the Cursor sign-in page (same as model-provider browser login). Alternatively set `CURSOR_API_KEY` in the environment; that overrides browser sign-in. Subagents and Pi-style reasoning levels are not available with Cursor yet.
+Sign in from the Cursor tab, or from **Settings → Agents → Cursor** once the SDK is installed. Sonic opens your browser to the Cursor sign-in page (same as model-provider browser login). Alternatively set `CURSOR_API_KEY` in the environment; that overrides browser sign-in. Subagents and Pi-style reasoning levels are not available with Cursor yet.
 
 ### Optional: OpenCode (Termux only)
 

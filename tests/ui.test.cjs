@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -80,6 +80,7 @@ test('setup supports retry and back, including automatic reconnect',()=>{
 });
 
 const projects='/data/user/0/dev.pipocket.app/files/Projects';
+const prefs=($,text)=>[...$('preferences').querySelectorAll('button.row')].find(b=>b.textContent.includes(text));
 function standalone(provider='') {
   const native={provider,dialogs:0,actions:[]};
   const ui=app([],false,null,{}, {
@@ -104,8 +105,8 @@ test('Termux runtime keeps setup steps and does not auto-connect',()=>{
   assert.deepEqual(sent,[]);
   assert(!$('steps').hidden);assert(!$('copySetup').hidden);
   assert.match($('connect').textContent,/Connect to Termux/);
-  $('disconnect').click();assert.match($('content').textContent,/Runtime/);
-  assert.match($('content').textContent,/Bundled tools/);
+  $('disconnect').click();assert.match(prefs($,'Runtime').textContent,/Termux/);
+  prefs($,'Runtime').click();assert(prefs($,'Bundled tools'));
 });
 
 test('standalone setup starts automatically, allows retry and guides key setup without blocking the inbox',()=>{
@@ -121,10 +122,10 @@ test('standalone setup starts automatically, allows retry and guides key setup w
   connect();assert(!$('projects').hidden && !$('providerIntro').hidden);
   assert.match($('addProvider').textContent,/Sign in.*API key/);
   $('addProvider').click();assert.equal(native.dialogs,2);
-  $('disconnect').click();assert.equal($('sheetTitle').textContent,'Settings');
-  assert.match($('content').textContent,/Shell commands.*file edits.*private.*uninstall/);
-  assert.doesNotMatch($('content').textContent,/Termux|Disconnect/);
-  $('content').querySelector('.row').click();assert.equal(native.dialogs,3);
+  $('disconnect').click();assert(!$('preferences').hidden);
+  assert.doesNotMatch($('preferences').textContent,/Termux|Disconnect/);
+  prefs($,'Model provider').click();assert.equal(native.dialogs,3);$('close').click();
+  prefs($,'Privacy').click();assert.match($('preferences').textContent,/Shell commands.*file edits.*private.*uninstall/);
 });
 
 test('Sonic provider sheet shows ChatGPT exchange errors and offers the separate Codex flow',()=>{
@@ -223,7 +224,7 @@ test('a dismissed clone pins on completion without interrupting another thread',
   const {$,sent,connect,emit,native,local}=standalone('openai');connect();
   $('newProject').click();$('projectName').value='Clone';$('projectURL').value='https://github.com/example/demo';
   $('projectURL').oninput();$('content').querySelector('.primary').click();const clone=sent.at(-1);
-  $('close').click();$('disconnect').click();$('content').querySelector('.row').click();assert.equal(native.dialogs,0);
+  $('close').click();$('disconnect').click();prefs($,'Model provider').click();assert.equal(native.dialogs,0);
   $('close').click();$('browse').click();emit('folders',{cwd:projects+'/existing',parent:projects,names:[]});
   $('content').querySelector('.path-open').click();emit('ready');
   $('draft').value='Continue here';$('draft').oninput();$('send').click();const prompt=sent.at(-1);
@@ -250,8 +251,8 @@ test('first quick draft can create a project, waits for a key and survives nativ
   connect();assert.equal(sent.at(-1).session,thread.session);emit('ready');
   assert.equal($('attachments').querySelector('img').src,'data:image/jpeg;base64,YQ==');
   assert($('chatProvider').hidden && !$('send').disabled);assert.equal($('draft').value,'Build a calculator');
-  $('menu').click();$('workspaceSettings').click();assert.match($('content').textContent,/openai.*sign out/);
-  $('content').querySelector('.row').click();assert.equal(native.dialogs,2);
+  $('menu').click();$('workspaceSettings').click();assert.match(prefs($,'Model provider').textContent,/openai/);
+  prefs($,'Model provider').click();assert.equal(native.dialogs,2);
   native.provider='';emit('offline');connect();emit('ready');
   assert.equal(sent.at(-1).session,thread.session);assert($('send').disabled && !$('chatProvider').hidden);
   assert(!sent.some(e=>['prompt','steer','subagent','disconnect'].includes(e.type)));
@@ -262,7 +263,7 @@ test('provider changes wait for all active tasks including background approvals'
   const {$,sent,connect,emit,native}=standalone('openai');
   connect({live:{cwd:projects+'/demo',session:'active'},runs:{other:true}});emit('ready');
   $('draft').value='test';$('draft').oninput();$('send').click();assert.equal(sent.at(-1).type,'prompt');
-  $('menu').click();$('workspaceSettings').click();const manage=$('content').querySelector('.row');
+  $('menu').click();$('workspaceSettings').click();const manage=prefs($,'Model provider');
   manage.click();assert.equal(native.dialogs,0);assert.match($('toast').textContent,/tasks/);
   emit('idle');manage.click();assert.equal(native.dialogs,0);
   emit('idle',{session:'other'});manage.click();assert.equal(native.dialogs,1);
@@ -281,12 +282,77 @@ test('appearance follows the system unless overridden and persists across screen
   assert.equal(b.document.documentElement.dataset.theme,'light');
   b.start();b.$('menu').click();
   assert(!b.$('workspaceSettings').hidden);b.$('workspaceSettings').click();
-  assert.equal(b.$('veil').dataset.view,'connection');assert(b.$('workspaceSettings').hidden);
-  assert.equal(b.$('content').querySelector('.appearance .selected').textContent,'Light');
-  b.$('content').querySelector('.appearance button').click();
+  assert(!b.$('preferences').hidden);assert.match(prefs(b.$,'Appearance').textContent,/Light/);
+  prefs(b.$,'Appearance').click();
+  assert.equal(b.$('preferences').querySelector('.appearance .selected').textContent,'Light');
+  b.$('preferences').querySelector('.appearance button').click();
   assert.equal(b.document.documentElement.dataset.theme,'dark');
-  [...b.$('content').querySelectorAll('.row')].find(r=>r.textContent.includes('Notification')).click();
+  b.window.goBack();assert.match(prefs(b.$,'Appearance').textContent,/System/);
+  prefs(b.$,'Notifications').click();
   assert.equal(b.sent.at(-1).type,'settings');
+});
+
+test('settings opens over a thread, steps back page by page and returns to it',()=>{
+  const {$,sent,emit,start,window,local}=app();start();
+  $('draft').value='Half a thought';$('draft').oninput();
+  $('menu').click();$('workspaceSettings').click();
+  assert($('chat').hidden && !$('preferences').hidden && !$('veil').classList.contains('open'));
+  assert.equal(sent.at(-1).type,'cursor_auth_status');assert.equal(local.get('inboxOpen'),'');
+  prefs($,'Agents').click();prefs($,'Cursor').click();
+  assert.equal($('preferences').querySelector('h1').textContent,'Cursor');
+  assert(window.goBack());assert.equal($('preferences').querySelector('h1').textContent,'Agents');
+  $('preferences').querySelector('.settings-back').click();
+  assert.equal($('preferences').querySelector('h1').textContent,'Settings');
+  assert(window.goBack());assert($('preferences').hidden && !$('chat').hidden);
+  assert.equal($('draft').value,'Half a thought');
+  // A connection lost while settings is open still shows the setup screen.
+  $('menu').click();$('workspaceSettings').click();emit('offline',{error:'Lost'});
+  assert($('preferences').hidden && !$('setup').hidden);
+});
+
+test('a task that finishes behind settings is not marked unread when you return',()=>{
+  const {$,emit,start,window,local}=app();start();
+  $('draft').value='Go';$('draft').oninput();$('send').click();
+  $('menu').click();$('workspaceSettings').click();emit('idle');
+  assert.equal(JSON.parse(local.get('threads'))[0].result,'Finished');
+  window.goBack();assert.equal(JSON.parse(local.get('threads'))[0].result,undefined);
+});
+
+test('settings search lists matches, opens their page and keeps the query on the way back',()=>{
+  const {$,emit,window}=app();emit('connected',{home});$('disconnect').click();
+  const type=text=>{const field=$('preferences').querySelector('input');field.value=text;field.oninput();};
+  const rows=()=>[...$('preferences').querySelectorAll('button.row')].map(b=>b.textContent);
+  type('dark');assert.deepEqual(rows(),['Theme']);
+  prefs($,'Theme').click();assert($('preferences').querySelector('.appearance'));
+  window.goBack();assert.equal($('preferences').querySelector('input').value,'dark');assert.deepEqual(rows(),['Theme']);
+  type('zzz');assert.match($('preferences').textContent,/No settings found/);
+  type('api key');assert.deepEqual(rows(),[]); // Termux uses its own logins.
+  type('runtime');assert.deepEqual(rows(),['Termux connection']);
+  type('');assert(prefs($,'Agents'));
+});
+
+test('switching runtime and disconnecting ask first',()=>{
+  let mode='termux';
+  const {$,sent,emit,local}=app([{session:'a',cwd:home,title:'Keep',time:1}],false,null,{},
+    {embedded:()=>true,runtime:()=>mode,setRuntime:next=>{mode=next;},provider:()=>''});
+  emit('connected',{home});$('disconnect').click();prefs($,'Runtime').click();
+  const pick=text=>[...$('content').querySelectorAll('button')].find(b=>b.textContent===text).click();
+  prefs($,'Bundled tools').click();assert.match($('content').textContent,/lists will be cleared/);
+  pick('Cancel');assert.equal(mode,'termux');assert.equal(JSON.parse(local.get('threads')).length,1);
+  prefs($,'Disconnect').click();assert(!sent.some(e=>e.type==='disconnect'));
+  pick('Disconnect');assert(sent.some(e=>e.type==='disconnect'));
+  prefs($,'Bundled tools').click();pick('Switch');
+  assert.equal(mode,'bundled');assert.equal(local.get('threads'),'[]');
+});
+
+test('settings asks for a missing provider and shows what the bundled runtime can run',()=>{
+  const {$,native,connect}=standalone();connect();$('disconnect').click();
+  assert.match($('preferences').textContent,/1 thing to finish/);
+  $('preferences').querySelector('.settings-todo button').click();assert.equal(native.dialogs,1);
+  $('close').click();prefs($,'Agents').click();
+  assert.match($('preferences').textContent,/Claude\s*Needs the Termux runtime/);assert(!prefs($,'Claude'));
+  const ready=standalone('openai');ready.connect();ready.$('disconnect').click();
+  assert.equal(ready.$('preferences').querySelector('.settings-todo'),null);
 });
 
 test('workspace drawer links to the current folder, folder picker and Inbox and keeps search live',()=>{
@@ -412,8 +478,8 @@ test('folder picker accepts 500 entries and keeps stale responses out of other s
   assert.equal(sent.at(-1).path,home+'/'+names[0]);
   $('close').click();$('disconnect').click();
   emit('error',{command:'browse',error:'Not a directory'});
-  assert.match($('content').textContent,/Disconnect/);
-  assert.equal($('veil').dataset.view,'connection');
+  assert(!$('preferences').hidden);
+  assert.doesNotMatch($('content').textContent,/Not a directory/);
 });
 
 test('draft, streaming, literal code, tool results, stop and copy',()=>{
@@ -1232,9 +1298,13 @@ test('Cursor tab signs in inside the picker without request loops, then lists mo
   assert.equal(count('harness_models'),2);
   emit('harness_models',{harness:'cursor',models:[auto]});assert.match($('content').textContent,/Composer 2/);
   $('close').click();$('disconnect').click();
+  const listed=text=>[...$('preferences').querySelectorAll('button')].find(b=>!b.hidden && b.textContent===text);
+  assert.match($('preferences').textContent,/1 thing to finishSign in to Cursor/);listed('Sign in').click();
+  assert(listed('Sign in to Cursor'));
   const before=sent.length;emit('cursor_auth_status',{cursor:{phase:'idle',sdkReady:true,signedIn:true,canSignOut:true}});
-  assert.equal(sent.length,before);assert(shown('Sign out of Cursor'));
-  assert.doesNotMatch($('content').textContent,/new threads use/i);
+  assert.equal(sent.length,before);assert(listed('Sign out of Cursor') && !listed('Sign in to Cursor'));
+  ui.window.goBack();assert.match(prefs($,'Cursor').textContent,/Signed in/);
+  ui.window.goBack();assert.doesNotMatch($('preferences').textContent,/to finish/);
 });
 
 test('every harness shows its embedded logo without a network request',()=>{
