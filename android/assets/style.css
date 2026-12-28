@@ -437,7 +437,8 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 [data-slot=reserve] {background:repeating-linear-gradient(135deg,var(--soft) 0 2px,var(--raised) 2px 5px)}
 .model-group {margin:4px 0 12px}
 .model-group>.caption {margin-top:8px}
-[data-view=models] #content {display:flex;flex-direction:column}
+/* Reach the sheet edges so the full-bleed tabs fit inside, or the whole panel scrolls sideways. */
+[data-view=models] #content {display:flex;flex-direction:column;margin-inline:calc(-1*var(--gutter));padding-inline:var(--gutter)}
 .harness-tabs {flex:none;display:flex;gap:6px;margin:8px calc(-1*var(--gutter)) 0;padding:0 var(--gutter);overflow-x:auto;scrollbar-width:none}
 .harness-tabs::-webkit-scrollbar {display:none}
 .harness-tab {flex:none;gap:8px;padding:6px 14px;border-radius:var(--pill);color:var(--dim);background:var(--panel)}
