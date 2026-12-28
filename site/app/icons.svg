@@ -33,6 +33,12 @@
 <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor" stroke="none"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></symbol>
 <symbol id="moreIcon" viewBox="0 0 24 24"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3.5"/></symbol>
 <symbol id="wrap" viewBox="0 0 24 24"><path d="M3 6h18M3 12h14a3 3 0 0 1 0 6h-4m3-3-3 3 3 3M3 18h4"/></symbol>
+<symbol id="diffIcon" viewBox="0 0 24 24"><path d="M12 4v10M7 9h10M7 19h10"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="2.800"/></symbol>
+<symbol id="undoIcon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+<symbol id="redoIcon" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+<symbol id="indentIcon" viewBox="0 0 24 24"><path d="M3 5h18M11 12h10M3 19h18M3 9l3.500 3L3 15"/></symbol>
+<symbol id="outdentIcon" viewBox="0 0 24 24"><path d="M3 5h18M11 12h10M3 19h18M6.500 9 3 12l3.500 3"/></symbol>
 <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
 <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>

@@ -81,16 +81,6 @@ figcaption, .again { display: flex; align-items: center; gap: .35em; min-height:
 .again u { color: var(--ink); text-underline-offset: .25em; text-decoration-color: #666 }
 .again[aria-disabled=true] { cursor: default }
 
-.diff { display: flex; flex-direction: column; color: #f2f0eb }
-.viewer-bar { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 60px; padding: 8px 20px 0 }
-.viewer-bar span { color: #94b9f6; font-size: .875rem; font-weight: 550 }
-.diff pre { flex: 1; overflow: auto; overscroll-behavior-x: contain; font-size: .75rem; line-height: 1.4; scrollbar-width: none }
-.diff pre div { width: max-content; min-width: 100%; min-height: 23px; padding: 3px 12px }
-.diff [data-kind=title] { padding-block: 9px; background: #212326; font: 600 .8125rem/1.35 Geist, sans-serif }
-.diff [data-kind=hunk] { background: #212326; color: #b5b7bd }
-.diff [data-kind=plus] { background: #24354e; color: #94b9f6 }
-.diff [data-kind=minus] { background: #372526; color: #f2a49f }
-
 /* Agents */
 .table { position: relative; margin: 56px -14px 0; padding-inline: 14px; overflow-x: auto }
 .glide { position: absolute; top: 0; left: 0; width: 100%; min-width: 808px; border-radius: 10px; background: #ffffff0a; opacity: 0; pointer-events: none; transition: transform 200ms var(--ease-out), opacity 150ms ease }
