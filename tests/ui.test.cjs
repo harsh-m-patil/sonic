@@ -329,6 +329,16 @@ test('settings search lists matches, opens their page and keeps the query on the
   type('');assert(prefs($,'Agents'));
 });
 
+test('appearance picks a code theme, size and wrap and keeps them',()=>{
+  const {$,emit,window,document,local}=app();emit('connected',{home});$('disconnect').click();prefs($,'Appearance').click();
+  const page=$('preferences'),find=text=>[...page.querySelectorAll('button')].find(b=>b.textContent===text),root=document.documentElement;
+  find('Dracula').click();assert.equal(root.dataset.codeTheme,'dracula');assert.equal(find('Dracula').getAttribute('aria-pressed'),'true');
+  find('A+').click();assert.equal(local.get('codeSize'),'14');assert.match(root.getAttribute('style'),/--code-size:0\.875rem/);
+  find('Wrap lines').click();assert.equal(local.get('wrapCode'),'1');assert('codeWrap' in root.dataset);
+  find('Diff').click();assert(page.querySelector('.sample-line.added'));
+  window.goBack();prefs($,'Appearance').click();assert(page.querySelector('.sample-line.added'));assert.equal(find('Dracula').getAttribute('aria-pressed'),'true');
+});
+
 test('switching runtime and disconnecting ask first',()=>{
   let mode='termux';
   const {$,sent,emit,local}=app([{session:'a',cwd:home,title:'Keep',time:1}],false,null,{},

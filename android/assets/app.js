@@ -92,6 +92,17 @@ function applyCodeTheme() {
   if(codeTheme==='sonic') delete document.documentElement.dataset.codeTheme;
   else document.documentElement.dataset.codeTheme=codeTheme;
 }
+// Code size in px at the default font scale. Wrap is shared with the editor's own button.
+const CODE_SIZES={min:11,base:13,max:17};
+let codeSize=Number(localStorage.getItem('codeSize')) || CODE_SIZES.base;
+codeSize=Math.min(CODE_SIZES.max,Math.max(CODE_SIZES.min,codeSize));
+function applyCodeStyle() {
+  const root=document.documentElement;
+  if(codeSize===CODE_SIZES.base) root.removeAttribute('style');
+  else root.setAttribute('style',`--code-size:${codeSize/16}rem`);
+  if(localStorage.getItem('wrapCode')==='1') root.dataset.codeWrap='';
+  else delete root.dataset.codeWrap;
+}
 window.systemThemeChanged=()=>{
   const dark=globalThis.Device?.systemDark?.() ?? systemTheme.matches;
   document.documentElement.dataset.theme=appearance==='system'?(dark?'dark':'light'):appearance;
@@ -101,7 +112,7 @@ window.systemThemeChanged=()=>{
   if(terminal) terminal.options.theme=terminalTheme();
 };
 systemTheme.addEventListener?.('change',window.systemThemeChanged);
-window.systemThemeChanged();
+window.systemThemeChanged();applyCodeStyle();
 function appearanceOptions() {
   const wrap=el('div','line levels appearance');
   wrap.setAttribute('role','group');wrap.setAttribute('aria-label','Appearance');
@@ -118,25 +129,6 @@ function appearanceOptions() {
     option.setAttribute('aria-pressed',String(mode===appearance));wrap.append(option);
   }
   return wrap;
-}
-function codeThemeOptions() {
-  const wrap=el('div','line levels appearance code-themes');
-  wrap.setAttribute('role','group');wrap.setAttribute('aria-label','Code theme');
-  for(const [id,label] of Object.entries(CODE_THEMES)) {
-    const option=button(label,()=>{
-      codeTheme=id;store('codeTheme',id);applyCodeTheme();
-      for(const b of wrap.children) {
-        b.classList.toggle('selected',b===option);b.setAttribute('aria-pressed',String(b===option));
-      }
-    },id===codeTheme?'selected':'');
-    option.setAttribute('aria-pressed',String(id===codeTheme));wrap.append(option);
-  }
-  return wrap;
-}
-function codePreview() {
-  const box=el('div','block code-preview'),pre=el('pre','code');
-  paintCode(pre,'// Ships the build\nasync function deploy(app) {\n  const port = 8080;\n  return app.start(`:${port}`);\n}','javascript');
-  box.append(pre);return box;
 }
 $('theme').onclick=()=>{modal('appearance','Appearance');panel.append(appearanceOptions());};
 function persistDraft() {if(current) store('draft:'+current.session,draft.value);}

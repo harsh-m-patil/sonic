@@ -265,7 +265,7 @@ function setupEditor() {
     dropChoice();opened.diff=!opened.diff;code.setDiff(opened.diff);paintEditor();
   };
   $('editorWrap').onclick=()=>{
-    const on=localStorage.getItem('wrapCode')!=='1';store('wrapCode',on?'1':'');code.setWrap(on);paintEditor();
+    const on=localStorage.getItem('wrapCode')!=='1';store('wrapCode',on?'1':'');applyCodeStyle();code.setWrap(on);paintEditor();
   };
   for(const [id,action] of [['editorFind','find'],['editorUndo','undo'],['editorRedo','redo'],['editorIndent','indent'],['editorOutdent','outdent']])
     $(id).onclick=()=>code?.[action]();
