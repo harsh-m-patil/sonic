@@ -52,7 +52,7 @@ public final class Smoke {
                 throw new IOException("Cache not reused");
             Path assets=Files.createDirectories(base.resolve("android/assets"));
             for(ZipEntry entry:Collections.list(apk.entries())) { // The tests read the bridge sources.
-                if(!entry.getName().matches("assets/[^/]+\\.cjs")) continue;
+                if(!entry.getName().matches("assets/([^/]+\\.cjs|fuzzy\\.js)")) continue;
                 try(InputStream in=apk.getInputStream(entry)) {Files.copy(in,base.resolve("android").resolve(entry.getName()));}
             }
         }

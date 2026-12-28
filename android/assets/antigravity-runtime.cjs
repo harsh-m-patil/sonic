@@ -76,7 +76,7 @@ function agyPrepareProfile() {
 }
 
 // Downloads are large. Continue a dropped one instead of starting over.
-async function agyDownload(url, file) {
+async function resumeDownload(url, file, name) {
   for (let attempt = 0; ; attempt++) {
     const have = fs.existsSync(file) ? fs.statSync(file).size : 0;
     try {
@@ -87,7 +87,7 @@ async function agyDownload(url, file) {
         fs.createWriteStream(file, {flags: response.status === 206 ? 'a' : 'w', mode: 0o600}));
       return;
     } catch (err) {
-      if (attempt >= 4) throw Error('Antigravity download failed. Check network access, then try again. '+err.message);
+      if (attempt >= 4) throw Error(name+' download failed. Check network access, then try again. '+err.message);
     }
   }
 }
@@ -102,7 +102,7 @@ async function agyInstall() {
   const stage = fs.mkdtempSync(path.join(base, 'install-'));
   try {
     const archive = path.join(stage, 'agy.tar.gz');
-    await agyDownload(manifest.url, archive);
+    await resumeDownload(manifest.url, archive, 'Antigravity');
     const hash = createHash('sha512');
     for await (const chunk of fs.createReadStream(archive)) hash.update(chunk);
     if (hash.digest('hex') !== manifest.sha512) throw Error('The Antigravity download was damaged. Try again.');

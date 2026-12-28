@@ -151,6 +151,16 @@ public final class Pocket extends Application {
         if(ui!=null) ui.emit(line);
         else if(!running()) offline("");
     }
+    boolean termuxSession(String command) {
+        Intent job=new Intent(COMMAND).setClassName("com.termux","com.termux.app.RunCommandService")
+            .putExtra(COMMAND+"_PATH",TERMUX+"usr/bin/bash")
+            .putExtra(COMMAND+"_ARGUMENTS",new String[]{"-lc",command})
+            .putExtra(COMMAND+"_WORKDIR",TERMUX+"home")
+            .putExtra(COMMAND+"_BACKGROUND",false)
+            .putExtra(COMMAND+"_SESSION_ACTION","0");
+        try {return startService(job)!=null;}
+        catch(RuntimeException e) {return false;}
+    }
     // Login responses are never routed through the WebView or task socket.
     boolean providerRequest(JSONObject request) {
         Link link=current;

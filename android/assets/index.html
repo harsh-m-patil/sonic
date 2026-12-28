@@ -7,6 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data:; connect-src https://api.svgl.app; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Sonic</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="onboarding.css">
 <script src="vendor/marked.js" defer></script>
 <script src="vendor/highlight.js" defer></script>
 <script src="syntax.js" defer></script>
@@ -21,6 +22,7 @@
 <script src="fuzzy.js" defer></script>
 <script src="suggest.js" defer></script>
 <script src="settings.js" defer></script>
+<script src="onboarding.js" defer></script>
 <script src="app.js" defer></script>
 <script src="context.js" defer></script>
 </head>
@@ -188,6 +190,22 @@
  </footer>
 </section>
 <section id="preferences" class="scroll" aria-label="Settings" hidden><div class="page"></div></section>
+<section id="onboard" aria-label="Get started" hidden>
+ <div class="scene"><div class="hills"></div><div class="ground"></div>
+  <div class="world" aria-hidden="true">
+   <div class="spot" style="left:0"></div>
+   <div class="spot" style="left:100%"><div class="fall"><div class="sway"><svg class="chute" viewBox="0 0 124 76"><path fill="#fff" d="M3 40C3 -10 121 -10 121 40Q111 31 101 40Q91 31 81.500 40Q72 31 62 40Q52 31 42.500 40Q33 31 23 40Q13 31 3 40Z"/><path d="M3 40 36 75M42 40 52 75M82 40 72 75M121 40 88 75"/></svg><div class="tx"><span>&gt;<u>_</u></span></div></div></div></div>
+   <div class="spot" style="left:200%"><div class="tx far"><span>&gt;<u>_</u></span></div><div class="post"></div><div class="arm"></div></div>
+   <div class="spot" style="left:300%"><div class="screen">~ $<div class="typed"></div><div class="finger"></div><div class="chip">Paste</div><div class="log"><b></b><b></b><b></b></div><div class="huh">?</div><div class="yay"><svg><use href="#check"/></svg></div></div></div>
+   <div class="spot" style="left:400%"><div class="tx buddy"><span>^_^</span></div></div>
+   <div class="spot" style="left:500%"><div class="block"><svg><use href="#harness-claude"/></svg></div></div>
+  </div>
+  <button id="rollBall" aria-label="Make Sonic hop"><span class="hop"><span class="roll"><svg><use href="#mark"/></svg></span></span></button>
+  <div class="roll-nav"><button id="rollBack" aria-label="Back"><svg><use href="#right"/></svg></button><div id="rollPips" role="img"></div></div>
+  <div class="confetti" aria-hidden="true"></div>
+ </div>
+ <main id="rollWords" aria-live="polite"></main>
+</section>
 <div id="veil" aria-hidden="true" inert><div id="shade"></div>
 <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
  <header id="grip">

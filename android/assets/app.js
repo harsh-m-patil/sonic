@@ -95,7 +95,8 @@ function rpc(type, props={}) {
   Device.send(JSON.stringify({type,epoch,id,session:current?.session,...props}));return id;
 }
 function page(id) {
-  for(const item of ['setup','projects','chat','preferences']) $(item).hidden=item!==id;
+  if(rolling) id='onboard'; // The app loads behind the first run.
+  for(const item of ['setup','projects','chat','preferences','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
 }
 function toast(text) {
@@ -194,17 +195,20 @@ grip.onpointerup=e=>{
 grip.onlostpointercapture=grip.onpointercancel=e=>{if(drag?.id===e.pointerId) resetDrag()};
 window.goBack=()=>{
   if(sheet){backSheet();return true;}
+  if(rolling) {
+    if($('rollBack').hidden) return false;
+    $('rollBack').click();return true;
+  }
   if(settingsOpen()){backSettings();return true;}
   if(!$('suggest').hidden){dismissed=suggestion.start;hideSuggest();return true;}
   if(editing){draft.blur();return true;}
   if(!$('chat').hidden){projects();return true;}
   return false;
 };
-const setupCommand=`mkdir -p ~/.termux && (grep -Eq '^allow-external-apps[[:space:]]*=[[:space:]]*true' ~/.termux/termux.properties 2>/dev/null || printf '\\nallow-external-apps = true\\n' >> ~/.termux/termux.properties) && termux-reload-settings`;
 $('install').onclick=()=>{
   modal('install','Install Pi');
-  panel.append(el('p','','Install Termux from F-Droid or GitHub. Run these commands in Termux, then type /login in Pi.'),
-    block('Termux','pkg install nodejs git\nnpm i -g --ignore-scripts @earendil-works/pi-coding-agent\npi'),
+  panel.append(el('p','','Install Termux from F-Droid or GitHub. Run this line in Termux, then run pi and type /login.'),
+    block('Termux',setupCommand),
     button('Open Termux',()=>Device.termux(),'primary'));
 };
 function copied(control,label) {
@@ -245,12 +249,18 @@ function chooseRuntime(next) {
     'Your thread and project lists will be cleared, because each runtime uses its own folders. Your files stay on this phone.',
     'Switch',()=>switchRuntime(next),'primary');
 }
-function switchRuntime(next) {
+function switchRuntime(next,quiet=false) {
   Device.setRuntime(next);provider='';
   // Saved threads point into the other runtime's folders, which this one can't open.
   recent=[];store('threads','[]');pinned.clear();store('projects','[]');store('inboxOpen','');current=null;
   disconnect();applyRuntimeUI();
-  toast(next==='termux'?'Switched to Termux. Finish setup, then connect.':'Switched to bundled tools.');
+  if(next==='termux' && !quiet && canOnboard()) {
+    // Termux may already be set up from before, so try it before asking for anything.
+    const at=rollNext(),probe=at==='run';
+    startRolling(at,{probe});if(probe) rollTry();
+    return;
+  }
+  if(!quiet) toast(next==='termux'?'Switched to Termux. Finish setup, then connect.':'Switched to bundled tools.');
   if(next==='bundled') $('connect').click();
 }
 function applyRuntimeUI() {
@@ -315,7 +325,7 @@ function openCursorSignIn(url) {
 }
 function refreshCursorViews() {
   refreshSettings('cursor');
-  if(pickerShows('cursor')) {if(!catalog.cursor && (pickerTab==='cursor' || ownHarness()==='cursor')) loadHarness('cursor');renderPicker();}
+  if(pickerShows('cursor')) {if(!catalog.cursor && harnessWanted('cursor')) loadHarness('cursor');renderPicker();}
 }
 function deliverCursorEvent(e) {
   applyCursorSnapshot(e.kind==='cursor_auth'?e:e.cursor);
@@ -382,7 +392,7 @@ function agyResult(e) {
   } else {
     agyLogin=null;delete catalog.antigravity;
     if(e.action!=='cancel') toast(e.signedIn?'Signed in to Antigravity.':'Signed out of Antigravity.');
-    if(pickerShows('antigravity') && (pickerTab==='antigravity' || ownHarness()==='antigravity')) loadHarness('antigravity');
+    if(pickerShows('antigravity') && harnessWanted('antigravity')) loadHarness('antigravity');
   }
   refreshAgyViews();
 }
@@ -667,7 +677,8 @@ function loadHarness(id) {
 }
 const pickerOpen=()=>sheet==='models' || sheet==='quick';
 // Whether the picker is listing this harness's models, alone or among all.
-const pickerShows=id=>sheet==='models' && (pickerTab===id || pickerTab==='all');
+const pickerShows=id=>sheet==='models' && (pickerTab===id || pickerTab==='all') || rollShows(id);
+const harnessWanted=id=>pickerTab===id || ownHarness()===id || rollShows(id);
 function refreshPicker() {
   if(sheet==='models') renderPicker();else if(sheet==='quick') renderQuick();
 }
@@ -813,6 +824,8 @@ function harnessSetup(id) {
     box.append(el('p','','Connect a model provider to use Pi Durable.'),button('Sign in or add API key',manageProvider,'primary'));
     return box;
   }
+  const claude=id==='claude' && claudeSteps();
+  if(claude) {box.append(...claude);return box;}
   if(entry?.error) {
     const cursor=id==='cursor' && cursorAuthSnapshot?.sdkReady && !cursorAuthSnapshot.signedIn;
     if(cursor) {
@@ -846,6 +859,7 @@ function harnessHeading(id) {
   return heading;
 }
 function renderPicker() {
+  if(rolling?.at==='pick') drawRoll();
   if(sheet!=='models') return;
   const own=ownHarness(),tab=pickerTab,all=tab==='all',favorites=tab==='favorites',ids=harnessIds();
   const old=panel.querySelector('.model-list'),top=old?.dataset.tab===tab?old.scrollTop:0;
@@ -1209,6 +1223,8 @@ window.receive=e=>{
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
   if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
+  if(e.kind==='claude_setup' || e.kind==='error' && e.command==='claude_setup') return claudeResult(e);
+  if(e.kind==='termux_access') return rollAccess(e);
   if(e.kind==='error' && e.command?.startsWith('cursor_')) {problem(e);return;}
   // Model lists belong to the harness, not to the thread that asked.
   if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e);
@@ -1233,7 +1249,8 @@ window.receive=e=>{
       $('connect').querySelector('span').textContent=standalone()?'Try again':(embedded?'Connect to Termux':'Connect to Termux');
       $('problem').textContent=e.error;$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
-      break;
+      claudeWork=null; // Its setup ran in the bridge that just stopped.
+      rollLink(e);break;
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');
       if(e.cursor) applyCursorSnapshot(e.cursor);
@@ -1261,7 +1278,7 @@ window.receive=e=>{
         open(target,!!e.live && !waiting);
         if(reconnectImages && reconnectImages.session===target.session) setImages(reconnectImages.images);
       } else projects();
-      reconnectImages=null;break;
+      reconnectImages=null;rollLink(e);break;
     }
     case 'folders':showFolders(e);break;
     case 'changes':case 'artifacts':case 'artifact':reviewResult(e);break;
@@ -1338,6 +1355,10 @@ window.receive=e=>{
   }
 };
 $('setup').hidden=false;
+setupRolling();
+// New installs start here, and an unfinished first run picks up where it was.
+if(canOnboard() && (localStorage.getItem('onboarding')==='1' || standalone() && localStorage.getItem('configured')==null && !recent.length))
+  startRolling(standalone()?'hello':rollNext());
 try { setupInbox(); }
 catch(err) {
   $('problem').textContent=err?.message || String(err);

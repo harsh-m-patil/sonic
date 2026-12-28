@@ -23,18 +23,13 @@ Sonic uses the bundled Pi runtime's provider catalog and `ModelRuntime.login()` 
 
 Open **Settings → Runtime → Termux** to use an existing Termux environment instead of bundled tools. Finish active tasks before switching.
 
-Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid or GitHub, then run:
+The first launch offers to set this up, and so does switching to Termux in Settings. It takes three steps, and Sonic moves on by itself when each is done:
 
-```sh
-pkg install nodejs git
-npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
-npm install --prefix ~/sonic --ignore-scripts --save-exact \
-  @earendil-works/pi-coding-agent@1.11.0 \
-  @earendil-works/pi-durable@1.11.0
-pi
-```
+1. Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid or GitHub.
+2. Allow **Run commands in Termux** when Android asks.
+3. Paste one line in Termux. Sonic copies it for you. It allows external commands, installs Node.js, Git, Pi and Pi Durable, then reopens Sonic.
 
-Run `/login` in Pi before connecting in Sonic. Complete Sonic’s Termux setup steps, tap **Connect to Termux**, and grant **Run commands in Termux** when asked. Sonic then uses your Termux home, tools and Pi login. Switch back to **Bundled tools** in **Settings → Runtime** anytime.
+Then pick an agent to sign in. **Just use Pi for now** skips Termux. Sonic uses your Termux home, tools and logins. Switch back to **Bundled tools** in **Settings → Runtime** anytime.
 
 **Back up work before uninstalling.** Projects and history are private to this installation. Choose **⋯ → Export project ZIP** in a thread to save the current folder with Android’s file picker. ZIP transfers are source snapshots (128 MiB unpacked, 10,000 entries), not full backups: no `.git` or `node_modules`; export skips symbolic links and can include hidden secrets such as `.env`. Imports start a new Git repository. GitHub clones are shallow and do not support private credentials.
 
@@ -62,7 +57,9 @@ Install payloads live under `~/sonic/opencode` in Termux. The npm `@opencode/cli
 
 Pick **Claude** to run a thread through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), following the same pattern as [T3 Code](https://github.com/pingdotgg/t3code): one streaming session per open thread, resumed by session ID, with `canUseTool` approvals. It needs **Settings → Runtime → Termux**.
 
-Sonic runs the `claude` you installed and never downloads or signs in to one. Anthropic’s current builds target glibc and musl, so making `claude` start in Termux is up to you. It must be a command in `$PREFIX/bin` or `~/.local/bin`: Sonic does not read shell aliases or variables exported in `.bashrc`. Sign in by running `claude` in Termux first. The first time you open the Claude tab, Sonic installs the JavaScript SDK (without its CLI binaries) in `~/sonic/claude`.
+If Termux has no working `claude`, tap **Set up Claude** in the Claude tab. Anthropic publishes no Android build, so Sonic adds Termux's glibc packages, downloads Anthropic's Linux build (about 350 MB), checks it against Anthropic's SHA-256 and points its ELF interpreter at Termux's glibc. It starts the result once before keeping it in `~/sonic/claude/cli`, with a launcher at `$PREFIX/bin/claude`. Claude can't update itself this way: use **Settings → Agents → Claude → Check for updates**. The launcher removes `LD_PRELOAD`, so scripts that start with `#!/usr/bin/env` may fail inside Claude.
+
+A `claude` you installed yourself is used as it is and never changed. It must be a command in `$PREFIX/bin` or `~/.local/bin`: Sonic does not read shell aliases or variables exported in `.bashrc`. **Sign in to Claude** opens `claude auth login` in Termux. The first time you open the Claude tab, Sonic installs the JavaScript SDK (without its CLI binaries) in `~/sonic/claude`.
 
 Claude reads your user and project Claude settings, including `CLAUDE.md`, MCP servers and hooks. Hooks in a project run without asking, so only open projects you trust. Sonic asks before every shell command, even one those settings allow; edits inside the project need no approval. Reasoning levels, images and steering work. Sonic subagents, questions and plan mode are not available with Claude yet.
 

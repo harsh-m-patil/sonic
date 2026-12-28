@@ -5,6 +5,7 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
@@ -83,7 +84,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","vendor/marked.js","vendor/highlight.js","syntax.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","app.js","context.js","style.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                for(String asset:new String[]{"index.html","vendor/marked.js","vendor/highlight.js","syntax.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","onboarding.js","app.js","context.js","style.css","onboarding.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -166,8 +167,10 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int id,String[] names,int[] grants) {
         super.onRequestPermissionsResult(id,names,grants);
+        boolean granted=grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED;
+        if(id==9) emit("{\"kind\":\"termux_access\",\"ok\":"+granted+"}");
         if(id!=7) return;
-        if(grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED) startLink();
+        if(granted) startLink();
         else problem("Allow ‘Run commands in Termux’ in App info → Permissions → Additional permissions.");
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
@@ -232,6 +235,22 @@ public final class MainActivity extends Activity {
                     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},8);
             });
         }
+        // What setup still needs: Termux itself, then permission to use it.
+        @JavascriptInterface public String termuxState() {
+            if(getPackageManager().getLaunchIntentForPackage("com.termux")==null) return "missing";
+            return checkSelfPermission(PERMISSION)==PackageManager.PERMISSION_GRANTED?"allowed":"installed";
+        }
+        @JavascriptInterface public void allowTermux() {
+            runOnUiThread(()->requestPermissions(new String[]{PERMISSION},9));
+        }
+        // Opens an agent's own sign-in in a Termux session. The page can't choose the command.
+        @JavascriptInterface public void termuxSignIn(String agent) {
+            String command="claude".equals(agent)?"claude auth login":"pi".equals(agent) || "opencode".equals(agent)?agent:null;
+            if(command!=null) runOnUiThread(()->{
+                if(!bundledRuntime() && pocket.termuxSession(command)) termux();
+                else Toast.makeText(MainActivity.this,"Could not open Termux.",Toast.LENGTH_LONG).show();
+            });
+        }
         @JavascriptInterface public void termux() {
             runOnUiThread(()->{
                 Intent intent=getPackageManager().getLaunchIntentForPackage("com.termux");
@@ -265,6 +284,11 @@ public final class MainActivity extends Activity {
         }
     }
     @Override protected void onStart() {super.onStart();visible=true;pocket.visible(true);}
+    // Setup continues when the user comes back from Termux, the browser or a permission dialog.
+    @Override protected void onResume() {
+        super.onResume();
+        if(web!=null) web.evaluateJavascript("window.resumed?.()",null);
+    }
     @Override protected void onStop() {visible=false;pocket.visible(false);super.onStop();}
     @Override public void onBackPressed() {
         web.evaluateJavascript("window.goBack && window.goBack()",result->{if(!"true".equals(result)) moveTaskToBack(true);});

@@ -371,6 +371,8 @@ async function main() {
         // Sign-in downloads agy the first time, then waits for Google.
         else if(type==='agy_auth') agyAuth(req).then(data=>respond({action:req.action,...data}),
           err=>send({kind:'error',command:type,action:req.action,error:err.message}));
+        else if(type==='claude_setup') claudeSetup(req,(stage,percent)=>send({kind:type,stage,percent})).then(
+          status=>respond({action:req.action,status}),err=>send({kind:'error',command:type,action:req.action,error:err.message}));
         else if(type==='cursor_auth_start') {
           // Sign-in waits minutes for the browser. Keep serving requests,
           // including the one that cancels it.
