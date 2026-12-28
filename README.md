@@ -12,6 +12,42 @@ Needs an ARM64 phone with Android 8.0+.
 
 ## Termux runtime (optional)
 
+Uses your Termux home, tools and logins, and unlocks the other harnesses. Open **Settings → Runtime → Termux**:
+
+1. Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid or GitHub.
+2. Allow **Run commands in Termux**.
+3. Paste the line Sonic copies into Termux.
+
+Sonic then sets up Node.js, Git and Pi, upgrading all Termux packages if Node.js or Git is broken. Log: `~/.sonic/setup.log`.
+
+## Harnesses
+
+Pick a harness and model for each new thread. The harness is fixed once you send the first message. Sonic installs what each one needs under `~/.sonic`.
+
+| Harness | Sign in | Notes |
+| --- | --- | --- |
+| Pi Durable | In Sonic | Works without Termux |
+| Cursor | Browser, or `CURSOR_API_KEY` | No subagents or reasoning levels |
+| OpenCode | Configure providers in OpenCode | Version 2 only. No reasoning levels. `OPENCODE_SERVER_URL` uses your own server |
+| Claude | `claude auth login` | Uses your Claude settings, MCP servers and hooks. No subagents or plan mode |
+| Antigravity | Google, paste the code back | Needs `agy` 1.5.1+. Separate profile from your terminal. No API keys or Vertex AI |
+
+Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build (about 350 MB) and patches it to run on Termux's glibc. Update it from **Settings → Agents → Claude**.
+
+## Using it
+
+- **Inbox:** running tasks, approvals and failures. Long-press a thread to pin, snooze, settle or archive it.
+- **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
+- **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
+- **Review:** **⋯ → Git changes** for diffs, **⋯ → Preview artifacts** for files.
+
+## Security
+
+- **Edits run without approval.** Shell commands ask first, but are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.
+- Pi provider credentials are encrypted with Android Keystore. That does not protect them from malicious code running as Sonic.
+
+## Back up
+
 Uses your Termux home, tools and logins, and unlocks the other harnesses. Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid or GitHub, then run:
 
 ```sh

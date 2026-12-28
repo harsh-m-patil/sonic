@@ -1,0 +1,150 @@
+/* First run. A small world the Sonic mark rolls through; the scene colours are the same in both themes. */
+#onboard {--c:#4a9bf5;--i:0;--bx:50%;position:relative;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+#onboard.roll-get {--c:#f2b134;--i:1;--bx:24%}
+#onboard.roll-allow {--c:#f07aa8;--i:2;--bx:24%}
+#onboard.roll-run {--c:#a394f5;--i:3;--bx:20%}
+#onboard.roll-end {--c:#2fc49a;--i:4;--bx:34%}
+#onboard.roll-tune {--c:#f59a6b;--i:5;--bx:24%}
+
+/* the world */
+#onboard .scene {position:relative;flex:1 1 0;min-height:216px;overflow:hidden;background:var(--c);color:#141414;transition:background-color 800ms}
+#onboard .hills {position:absolute;left:0;bottom:44px;width:300%;height:84px;opacity:.13;background:radial-gradient(ellipse 50% 100% at 50% 100%,#000 99%,transparent) 0 0/210px 84px repeat-x;transform:translateX(calc(var(--i)*-11%));transition:transform 1000ms cubic-bezier(.6,0,.2,1)}
+#onboard .ground {position:absolute;inset:auto 0 0;height:44px;background:#00000038}
+#onboard .world {position:absolute;inset:0;transform:translateX(calc(var(--i)*-100%));transition:transform 1000ms cubic-bezier(.6,0,.2,1)}
+#onboard .spot {position:absolute;top:0;bottom:44px;width:100%}
+#onboard .spot>* {position:absolute}
+#rollBall {position:absolute;z-index:2;bottom:44px;left:var(--bx);width:88px;height:88px;min-height:0;margin-left:-44px;padding:0;border-radius:50%;transition:left 1000ms cubic-bezier(.6,0,.2,1)}
+#rollBall span {display:block;width:100%;height:100%;border-radius:50%;transform-origin:50% 100%}
+#rollBall .hop {animation:roll-breathe 2.4s ease-in-out infinite}
+#rollBall .roll {transform-origin:50% 50%;padding:15px;background:#fff;transform:rotate(var(--turn,0deg));transition:transform 1000ms cubic-bezier(.6,0,.2,1)}
+#rollBall svg {display:block;width:58px;height:58px}
+#rollBall .hop.up {animation:roll-hop 620ms ease-out,roll-breathe 2.4s 620ms ease-in-out infinite}
+#onboard.waiting #rollBall .roll {animation:roll-spin 700ms linear infinite}
+#onboard.stuck #rollBall .hop {animation:roll-dizzy 1.6s ease-in-out infinite}
+@keyframes roll-breathe {50%{transform:scale(1.04,.95)}}
+@keyframes roll-hop {0%{transform:scale(1.14,.82)}40%{transform:translateY(-74px) scale(.95,1.06)}78%{transform:none}88%{transform:scale(1.1,.88)}}
+@keyframes roll-spin {to{transform:rotate(1turn)}}
+@keyframes roll-dizzy {25%{transform:rotate(-9deg)}75%{transform:rotate(9deg)}}
+
+/* agents above the ball */
+#onboard .pal {display:grid;place-items:center;width:46px;height:46px;margin-left:-23px;border-radius:50%;background:#1d1d1d;animation:roll-bob 2.6s ease-in-out infinite}
+#onboard .pal svg {width:24px;height:24px}
+@keyframes roll-bob {50%{transform:translateY(-9px)}}
+
+/* Termux, a small black box with a prompt for a face */
+#onboard .tx {width:104px;height:84px;margin-left:-52px;bottom:8px;border-radius:24px;background:#141414;color:#fff;display:grid;place-items:center;font:600 1.875rem/1 var(--mono)}
+#onboard .tx::before,#onboard .tx::after {content:'';position:absolute;bottom:-8px;width:16px;height:12px;border-radius:0 0 7px 7px;background:#141414}
+#onboard .tx::before {left:24px}
+#onboard .tx::after {right:24px}
+#onboard .tx u {text-decoration:none;animation:roll-blink 1.2s steps(1) infinite}
+@keyframes roll-blink {50%{opacity:0}}
+#onboard .fall {left:68%;bottom:0;transform:translateY(-34px);transition:transform 380ms cubic-bezier(.6,0,1,.7)}
+#onboard .fall .sway {transform-origin:0 -90px;animation:roll-sway 3s ease-in-out infinite}
+#onboard .fall .tx {position:absolute}
+@keyframes roll-sway {0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
+#onboard .fall .chute {position:absolute;left:-62px;bottom:86px;width:124px;height:76px;stroke:#141414;stroke-width:2.5;transition:transform 500ms,opacity 400ms}
+#onboard.landed .fall {transform:none}
+#onboard.landed .fall .sway {animation:none}
+#onboard.landed .chute {opacity:0;transform:translateY(-70px)}
+#onboard.landed .fall .tx {animation:roll-land 420ms 360ms ease-out;transform-origin:50% 100%}
+@keyframes roll-land {30%{transform:scale(1.18,.72)}65%{transform:scale(.94,1.08)}}
+
+/* the gate */
+#onboard .post {left:74%;bottom:0;width:18px;height:86px;border-radius:9px 9px 0 0;background:#141414}
+#onboard .arm {right:calc(26% - 18px);bottom:56px;width:128px;height:18px;border-radius:9px;background:repeating-linear-gradient(115deg,#fff 0 16px,#141414 16px 32px);transform-origin:calc(100% - 9px) 50%;transition:transform 600ms cubic-bezier(.3,1.5,.5,1)}
+#onboard.gate-open .arm {transform:rotate(72deg)}
+#onboard.denied .arm {animation:roll-shake 420ms}
+@keyframes roll-shake {25%,75%{transform:translateY(-5px)}50%{transform:translateY(4px)}}
+#onboard .far {left:92%}
+
+/* the big screen, which shows how to paste */
+#onboard .screen {left:64%;bottom:14px;width:196px;height:126px;margin-left:-98px;padding:14px;border-radius:22px;background:#141414;color:#fff;font:.8125rem/1.6 var(--mono)}
+#onboard .screen::after {content:'';position:absolute;left:50%;bottom:-14px;width:70px;height:14px;margin-left:-35px;border-radius:0 0 8px 8px;background:#141414}
+#onboard .screen>* {position:absolute}
+#onboard .finger {left:78px;top:54px;width:40px;height:40px;border-radius:50%;background:#ffffff40;border:2px solid #fff;animation:roll-press 5s infinite}
+#onboard .chip {left:56px;top:50px;padding:7px 18px;border-radius:10px;background:#fff;color:#141414;font:600 .875rem/1.3 Geist;animation:roll-chip 5s infinite}
+#onboard .typed {left:46px;top:21px;height:9px;border-radius:5px;background:var(--c);width:126px;transform-origin:0 50%;animation:roll-typed 5s infinite}
+@keyframes roll-press {0%,4%{opacity:0;transform:scale(1.5)}12%{opacity:1;transform:none}30%{opacity:1;transform:scale(.8)}36%,100%{opacity:0;transform:scale(.8)}}
+@keyframes roll-chip {0%,32%{opacity:0;transform:scale(.6)}38%,56%{opacity:1;transform:none}60%{opacity:1;transform:scale(.9)}65%,100%{opacity:0;transform:scale(.9)}}
+@keyframes roll-typed {0%,64%{transform:scaleX(0)}78%,96%{transform:none}100%{transform:scaleX(0)}}
+#onboard .log {inset:46px 14px 14px;display:none}
+#onboard .log b {display:block;height:9px;margin-bottom:9px;border-radius:5px;background:#ffffff45;transform-origin:0 50%;animation:roll-log 1.5s infinite}
+#onboard .log b:nth-child(2) {width:70%;animation-delay:.25s}
+#onboard .log b:nth-child(3) {width:85%;animation-delay:.5s}
+@keyframes roll-log {0%{transform:scaleX(0)}60%,100%{transform:none}}
+#onboard.waiting .finger,#onboard.waiting .chip,#onboard.stuck .finger,#onboard.stuck .chip,#onboard.linked .finger,#onboard.linked .chip {display:none}
+#onboard.waiting .log {display:block}
+#onboard.waiting .typed,#onboard.linked .typed {animation:none}
+#onboard.stuck .typed {display:none}
+#onboard .huh,#onboard .yay {display:none;inset:36px 0 0;text-align:center;font-size:2rem}
+#onboard.stuck .huh,#onboard.linked .yay {display:block}
+#onboard .yay svg {width:52px;height:52px;stroke-width:2.6;color:var(--c)}
+
+/* finish */
+#onboard.roll-end .buddy {animation:roll-cheer 700ms ease-in-out 1s 3}
+@keyframes roll-cheer {40%{transform:translateY(-26px) rotate(-6deg)}}
+#onboard .buddy {left:68%}
+#onboard .confetti {position:absolute;inset:0;pointer-events:none}
+#onboard .confetti span {position:absolute;top:-16px;width:10px;height:16px;border-radius:3px;animation:roll-bit 2.4s ease-in both}
+@keyframes roll-bit {to{transform:translateY(460px) rotate(600deg)}}
+
+/* Claude arrives as a square block and is rounded off until it rolls */
+#onboard .block {left:67%;bottom:0;width:112px;height:112px;margin-left:-56px;display:grid;place-items:center;border-radius:var(--fit,12%);background:#141414;transition:border-radius 700ms var(--ease)}
+#onboard .block svg {width:56px;height:56px}
+#onboard.tuning .block {animation:roll-knock 900ms ease-in-out infinite}
+@keyframes roll-knock {0%,60%,100%{transform:none}20%{transform:rotate(-7deg) translateY(-5px)}40%{transform:rotate(6deg) translateY(-3px)}}
+
+/* Progress and way back */
+#onboard .roll-nav {position:absolute;z-index:3;inset:8px 8px auto;display:grid;grid-template-columns:44px 1fr 44px;align-items:center;color:#141414}
+#rollBack {width:44px;padding:0}
+#rollBack svg {transform:rotate(180deg);stroke-width:2.4}
+#rollPips {grid-column:2;grid-row:1;display:flex;justify-content:center;gap:8px}
+#rollPips i {width:12px;height:12px;border-radius:6px;background:#0000002e}
+#rollPips i.now {width:34px;background:#141414}
+#rollPips i.did {background:#141414}
+
+/* Words */
+#rollWords {flex:none;width:100%;max-width:480px;max-height:72%;margin:0 auto;overflow:auto;overscroll-behavior:contain;padding:24px 24px max(16px,env(safe-area-inset-bottom));text-align:center}
+#rollWords>* {animation:roll-pop 420ms var(--ease) both}
+#rollWords>:nth-child(2) {animation-delay:50ms}
+#rollWords>:nth-child(n+3) {animation-delay:100ms}
+#rollWords.still>* {animation:none}
+@keyframes roll-pop {from {opacity:0;transform:translateY(14px)}}
+#rollWords h1 {font-size:1.875rem;font-weight:650;line-height:1.15}
+#rollWords p {max-width:34ch;margin:10px auto 0;font-size:1rem;text-wrap:pretty}
+#rollWords .error {max-width:none}
+#rollWords .roll-main,#rollWords .primary {width:100%;min-height:56px;margin-top:22px;border-radius:18px;background:var(--c);color:#141414;font-size:1.0625rem;font-weight:650;box-shadow:0 5px 0 color-mix(in srgb,var(--c) 62%,#000);transition:transform 90ms,box-shadow 90ms}
+#rollWords :is(.roll-main,.primary):active {transform:translateY(5px);box-shadow:0 0 0 transparent}
+#rollWords .roll-alt {width:100%;min-height:48px;margin-top:12px;color:var(--dim);font-size:.9375rem}
+#rollWords .picker-setup {padding:0}
+#rollWords .picker-setup .secondary {margin-top:14px}
+.roll-picks {display:flex;gap:4px;margin:18px -12px 0}
+.roll-picks button {flex:1;flex-direction:column;gap:6px;padding:4px 0;font-size:.6875rem;font-weight:500;color:var(--dim)}
+.roll-picks span {position:relative;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:var(--panel);border:3px solid transparent;transition:transform 260ms cubic-bezier(.3,1.7,.5,1)}
+.roll-picks svg {width:28px;height:28px}
+.roll-picks [aria-pressed=true] {color:var(--ink)}
+.roll-picks [aria-pressed=true] span {border-color:var(--c);transform:translateY(-6px)}
+.roll-picks em {position:absolute;right:-5px;bottom:-5px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--c);color:#141414}
+.roll-picks em svg {width:14px;height:14px;stroke-width:2.6}
+.roll-picks em.busy {background:var(--raised)}
+.roll-picks em.busy::after {content:'';width:12px;height:12px;border:2px solid var(--ink);border-right-color:transparent;border-radius:50%;animation:roll-spin 800ms linear infinite}
+
+/* Install progress, also shown in the model picker and Settings */
+.setup-bar {margin:20px 0 8px}
+.setup-bar .track {height:12px;border-radius:6px;background:var(--panel);overflow:hidden}
+.setup-bar .track i {display:block;height:100%;border-radius:6px;background:var(--c,var(--primary));transition:width 700ms var(--ease)}
+.setup-bar.busy .track i {width:35%;animation:setup-slide 1.4s ease-in-out infinite alternate}
+@keyframes setup-slide {to {transform:translateX(186%)}}
+.setup-bar small {margin-top:8px;color:var(--ink)}
+.setup-bar .detail {min-height:1.5em;margin-top:2px;font-size:.75rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#rollWords .block {margin-top:14px;text-align:left}
+.claude-about summary {min-height:44px;line-height:44px;font-size:.875rem;color:var(--dim);cursor:pointer}
+.claude-about p,#rollWords .claude-about p {max-width:none;margin:0 0 12px;font-size:.875rem;text-align:left}
+@media (max-height:560px) {
+  #onboard .scene {min-height:150px}
+  #onboard .pal {display:none}
+}
+@media (prefers-reduced-motion:reduce) {
+  #onboard *,#onboard *::before,#onboard *::after {animation:none!important;transition:none!important}
+  #onboard :is(.finger,.confetti) {display:none}
+}

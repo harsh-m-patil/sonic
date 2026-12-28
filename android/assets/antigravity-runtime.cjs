@@ -75,40 +75,36 @@ function agyPrepareProfile() {
   }
 }
 
-// Downloads are large. Continue a dropped one instead of starting over.
-async function agyDownload(url, file) {
-  for (let attempt = 0; ; attempt++) {
-    const have = fs.existsSync(file) ? fs.statSync(file).size : 0;
-    try {
-      const response = await fetch(url, {headers: have ? {Range: `bytes=${have}-`} : {}});
-      if (response.status === 416) return;
-      if (!response.ok) throw Error(`HTTP ${response.status}`);
-      await require('node:stream/promises').pipeline(response.body,
-        fs.createWriteStream(file, {flags: response.status === 206 ? 'a' : 'w', mode: 0o600}));
-      return;
-    } catch (err) {
-      if (attempt >= 4) throw Error('Antigravity download failed. Check network access, then try again. '+err.message);
-    }
-  }
-}
-
 async function agyInstall() {
-  const base = agyRoot();
+  const base = agyRoot(), report = data => setupProgress.send('antigravity', data);
   fs.mkdirSync(path.join(base, 'bin'), {recursive: true, mode: 0o700});
-  const manifest = await (await fetch(AGY_MANIFEST)).json();
+  report({label: 'Looking up the latest version'});
+  const manifest = await fetch(AGY_MANIFEST, {signal: AbortSignal.timeout(30_000)}).then(response => response.json()).catch(err => {
+    throw Error('Could not reach Antigravity’s downloads. Check network access, then try again. '+err.message);
+  });
   if (!manifest.url?.startsWith(AGY_DOWNLOADS) || !/^[0-9a-f]{128}$/.test(manifest.sha512)) {
     throw Error('Antigravity’s release list was not what Sonic expected.');
   }
+  // Named after its contents, so a later try continues the same download.
+  const archive = path.join(base, manifest.sha512.slice(0, 16)+'.part');
+  for (const name of fs.readdirSync(base)) {
+    if (name.endsWith('.part') && path.join(base, name) !== archive) fs.rmSync(path.join(base, name));
+  }
+  await resumeDownload(manifest.url, archive, 'Antigravity', (percent, detail) => report({label: 'Downloading Antigravity', percent, detail}));
+  report({label: 'Checking the download'});
+  const hash = createHash('sha512');
+  for await (const chunk of fs.createReadStream(archive)) hash.update(chunk);
+  if (hash.digest('hex') !== manifest.sha512) {
+    fs.rmSync(archive);
+    throw Error('The Antigravity download was damaged. Try again.');
+  }
+  report({label: 'Unpacking Antigravity'});
   const stage = fs.mkdtempSync(path.join(base, 'install-'));
   try {
-    const archive = path.join(stage, 'agy.tar.gz');
-    await agyDownload(manifest.url, archive);
-    const hash = createHash('sha512');
-    for await (const chunk of fs.createReadStream(archive)) hash.update(chunk);
-    if (hash.digest('hex') !== manifest.sha512) throw Error('The Antigravity download was damaged. Try again.');
     await run(path.join(process.env.PREFIX, 'bin', 'tar'), ['-xzf', archive, '-C', stage, 'antigravity']);
     fs.chmodSync(path.join(stage, 'antigravity'), 0o700);
     fs.renameSync(path.join(stage, 'antigravity'), path.join(base, 'bin', 'agy'));
+    fs.rmSync(archive);
   } finally {
     fs.rmSync(stage, {recursive: true, force: true});
   }

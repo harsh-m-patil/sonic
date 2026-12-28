@@ -26,6 +26,7 @@ function backSettings() {
 }
 function showSettings(view) {
   settingsView=view;renderSettings();
+  if((view==='agents' || view==='claude') && termuxRuntime() && !claudeWork?.stage) rpc('claude_setup',{action:'status'});
   $('preferences').scrollTop=0;
   $('preferences').querySelector('button').focus({preventScroll:true});
 }
@@ -58,6 +59,7 @@ function cursorState() {
   if(!s?.sdkReady) return 'Not set up';
   return s.usesApiKey?'Uses an API key':s.inFlow?'Signing in…':s.signedIn?'Signed in':'Not signed in';
 }
+const claudeLabel=()=>claudeWork?.stage?'Setting up…':!claudeState?'':!claudeState.installed?'Not set up':claudeState.signedIn===false?'Not signed in':'Ready';
 // The bridge doesn't report Antigravity's account, so use what its model list showed.
 function antigravityState() {
   if(agyLogin) return 'Signing in…';
@@ -113,9 +115,18 @@ const SETTINGS_PAGES={
         plainRow(mark,name,'Uses your Pi login in Termux');
       if(!termux) return plainRow(mark,name,'Needs the Termux runtime');
       if(!SETTINGS_PAGES[id]) return plainRow(mark,name,harnessNotes[id]);
-      return settingsPageLink(id,mark,'',id==='cursor'?cursorState():antigravityState());
+      return settingsPageLink(id,mark,'',id==='cursor'?cursorState():id==='claude'?claudeLabel():antigravityState());
     });
     return [settingsGroup(...rows),settingsNote(termux?'Choose an agent when you start a thread.':'To use more agents, switch to Termux in Runtime.')];
+  }},
+  claude:{title:()=>'Claude',parent:'agents',render() {
+    const steps=claudeSteps();
+    if(steps) return steps;
+    if(!claudeState) return [el('p','','Checking Claude…')];
+    const nodes=[settingsGroup(plainRow(harnessMark('claude'),'Claude','Signed in through Termux',claudeState.version || ''))];
+    // One you installed yourself updates its own way.
+    if(claudeState.managed) nodes.push(button('Check for updates',setUpClaude),settingsNote('Claude can’t update itself in Termux, so Sonic does it.'));
+    return nodes;
   }},
   cursor:{title:()=>'Cursor',parent:'agents',render:()=>cursorAuthSnapshot?.sdkReady?[cursorAuthNote(),...cursorAuthActions()]:
     [el('p','','To set up Cursor, choose it when you start a thread.')]},
