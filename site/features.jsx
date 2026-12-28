@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { AppView, Delegation, Reasoning } from './app/preview.jsx'
+import { AppView, Approvals, Delegation, Reasoning, Terminal, Usage } from './app/preview.jsx'
 import { composer } from './app/screens.js'
 
 // Same rows and colors as the app's native viewer (android/src/Review.java).
@@ -61,14 +61,17 @@ function Composer() {
 }
 
 const cells = [
+  ['You decide when they ask.', 'Set an approval mode for each thread. Auto works with Claude only.', Approvals],
   ['Agents can delegate to each other.', 'One agent can start up to three at once, on another harness or model. Each gets its own thread.', Delegation],
+  ['A terminal for Termux.', 'Open a shell from the Inbox, or in a thread’s project folder. Commands keep running when you go back to your threads.', Terminal, 'wide'],
   ['Everything from the composer.', 'Type / for commands, $ for skills and @ for files. Or dictate.', Composer],
+  ['See what you use.', 'Tokens or estimated cost over 7, 30 or 90 days, by agent and model.', Usage],
   ['Reasoning, per thread.', 'Drag to set the level. Works with Pi, Claude and Antigravity models that support it.', Reasoning],
   ['Runs in the background.', 'You get a notification when a task finishes or needs an answer.', Notifications],
 ]
 
 export default function Features() {
-  return <div className="cells">{cells.map(([title, text, Art]) => <article key={title}>
+  return <div className="cells">{cells.map(([title, text, Art, size]) => <article key={title} className={size}>
     <div className="art"><Art /></div>
     <p className="two"><b>{title}</b> {text}</p>
   </article>)}</div>

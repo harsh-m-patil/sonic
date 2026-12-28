@@ -203,6 +203,28 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .settings-todo .line {margin-top:12px;font-size:.9375rem}
 .settings-todo .line span {flex:1}
 .settings-todo button {flex:none;background:var(--primary);color:var(--on-primary)}
+.usage-choice {display:flex;gap:2px;margin-bottom:10px;padding:3px;border-radius:var(--pill);background:var(--panel)}
+.usage-choice button {flex:1;padding:0 8px;border-radius:var(--pill);font-size:.875rem;font-weight:500;color:var(--dim)}
+.usage-choice button[aria-pressed=true] {background:var(--raised);color:var(--ink)}
+.usage-card {margin-top:16px;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--bg-elevated)}
+.usage-card>b {display:block;font-size:2rem;line-height:1.15;letter-spacing:-.04em}
+/* Two lines are reserved, so reading a day never moves the chart under your finger. */
+.usage-card>p {min-height:2.8em;margin:4px 0 8px;font-size:.875rem;line-height:1.4}
+.usage-top,.usage-axis {display:flex;justify-content:space-between;color:var(--soft);font-size:.75rem;font-variant-numeric:tabular-nums}
+.usage-top {justify-content:flex-end;border-bottom:1px solid var(--line)}
+.usage-axis {margin-top:6px}
+.usage-plot {display:flex;height:150px;border-bottom:1px solid var(--line);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.usage-plot>div {flex:1;display:flex;align-items:flex-end;justify-content:center;padding:0 min(1px,.15vw)}
+.usage-plot span {display:flex;flex-direction:column;gap:1px;width:100%;max-width:24px;min-height:2px;border-radius:min(4px,1vw) min(4px,1vw) 0 0;overflow:hidden}
+.usage-plot i {flex:1 1 0;width:auto;height:auto;min-height:0;border-radius:0}
+.usage-plot.reading>div:not(.selected) {opacity:.35}
+.usage-plot>.selected {background:var(--pressed)}
+.settings-body .row small i {display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%}
+.usage-body .setting-value {color:var(--ink);font-variant-numeric:tabular-nums}
+.usage-parts {display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:0;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--bg-elevated)}
+.usage-parts dt {font-size:.8125rem;color:var(--dim)}
+.usage-parts dd {margin:2px 0 0;font-size:1.125rem;font-weight:550;font-variant-numeric:tabular-nums}
+.usage-parts+.settings-note {margin-top:16px}
 @media (prefers-reduced-motion:no-preference) {
   .settings-body {animation:settings-in 180ms var(--ease)}
 }
@@ -371,7 +393,7 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
   position:relative;
   --surface:var(--bg-elevated);--action:var(--raised);--action-ink:var(--dim);
   --grip:0px;--editor:clamp(48px,18vh,94px);
-  display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto auto;align-items:center;
+  display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto auto auto;align-items:center;
   grid-template-rows:var(--grip) auto var(--editor) minmax(44px,auto);
   border-radius:28px;padding:6px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)
 }
@@ -413,15 +435,19 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #model:disabled {opacity:1}
 #model>em {flex:none;font-style:normal;color:var(--accent)}
 #model>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#ring {grid-column:3}
+/* Leave the model's name room. The narrowest phones choose approvals from the thread's menu. */
+#access {grid-column:3}
+#access svg {width:18px;height:18px}
+#access[data-mode=full] {--action-ink:var(--red)}
+#ring {grid-column:4}
 #ring svg {width:19px;height:19px;stroke-width:2.6;transform:rotate(-90deg)}
 #ring circle {stroke:var(--line)}
 #ring #ringFill {stroke:var(--action-ink);stroke-linecap:butt}
 #ring[data-level=high] #ringFill {stroke:var(--accent)}
 #ring[data-level=full] #ringFill {stroke:var(--red)}
-#steer {grid-area:4/4}
-#dictate {grid-column:5}
-#send {grid-column:6;--action:var(--ink);--action-ink:var(--bg)}
+#steer {grid-area:4/5}
+#dictate {grid-column:6}
+#send {grid-column:7;--action:var(--ink);--action-ink:var(--bg)}
 #send svg {stroke-width:2.2}
 #steer,#review {flex:none;color:var(--accent);padding-inline:12px}
 .photos {display:flex;flex-wrap:wrap;gap:8px}
@@ -608,3 +634,12 @@ button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
   :host {--line:var(--soft);--soft:var(--dim);--dim:var(--ink)}
 }
 html.keyboard *,html.keyboard *::before {transition:none!important}
+#shell {display:flex;flex-direction:column}
+#shell header {padding:0 8px;gap:0}
+#shell header b {flex:1;padding-inline:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shellScreen {flex:1;min-height:0;padding-left:12px;overflow:hidden;touch-action:none}
+#shellKeys {display:grid;grid-template-columns:repeat(7,1fr);padding:4px 4px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#shellKeys button {min-height:40px;padding:0;font:500 .8125rem var(--mono);color:var(--dim);border-radius:var(--small)}
+#shellKeys button:active {background:var(--pressed)}
+#shellKeys button[aria-pressed=true] {color:var(--accent);background:var(--tint)}
+.terminal-text {font:.8125rem/1.5 var(--mono);white-space:pre-wrap;user-select:text;-webkit-user-select:text}
