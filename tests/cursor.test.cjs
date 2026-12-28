@@ -12,8 +12,8 @@ const source = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cj
   .replace(/async function openCursor[\s\S]*$/m, '');
 
 const sandbox = {exports: {}, Buffer, console, require, path, fs, pathToFileURL: require('node:url').pathToFileURL};
-vm.runInNewContext(`${prelude}\n${source}\nexports.cursorTextDelta=cursorTextDelta;exports.cursorFinalAnswerText=cursorFinalAnswerText;exports.sdkUserContent=sdkUserContent;exports.mergeInterruptedPrompt=mergeInterruptedPrompt;exports.isActiveRunConflict=isActiveRunConflict;exports.isAbortError=isAbortError;exports.cursorContext=cursorContext;`, sandbox);
-const {cursorTextDelta, cursorFinalAnswerText, sdkUserContent, mergeInterruptedPrompt, isActiveRunConflict, isAbortError, cursorContext} = sandbox.exports;
+vm.runInNewContext(`${prelude}\n${source}\nexports.cursorTextDelta=cursorTextDelta;exports.cursorFinalAnswerText=cursorFinalAnswerText;exports.sdkUserContent=sdkUserContent;exports.mergeInterruptedPrompt=mergeInterruptedPrompt;exports.isActiveRunConflict=isActiveRunConflict;exports.isAbortError=isAbortError;exports.cursorContext=cursorContext;exports.cursorUsage=cursorUsage;`, sandbox);
+const {cursorTextDelta, cursorFinalAnswerText, sdkUserContent, mergeInterruptedPrompt, isActiveRunConflict, isAbortError, cursorContext, cursorUsage} = sandbox.exports;
 const sampleImage = {type: 'image', mimeType: 'image/png', data: 'aGVsbG8='};
 
 function streamChunks(chunks) {
@@ -106,4 +106,33 @@ test('context usage reads the checkpoint breakdown and falls back to the last mo
     rows: [{id: 'rules', name: 'Rules', tokens: 22000}, {id: 'chat', name: 'Conversation', tokens: 134400}]});
   assert.deepEqual(plain(cursorContext(undefined, 7)), {used: 7, rows: []});
   assert.deepEqual(plain(cursorContext(Uint8Array.from([255, 255, 3]), 7)), {used: 7, rows: []});
+});
+
+test('cached tokens are counted once: Cursor includes them in the prompt', () => {
+  const plain = v => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(plain(cursorUsage({inputTokens: 1000, outputTokens: 50, cacheReadTokens: 800, cacheWriteTokens: 100})),
+    {input: 100, output: 50, cacheRead: 800, cacheWrite: 100});
+  assert.deepEqual(plain(cursorUsage({})), {input: 0, output: 0, cacheRead: 0, cacheWrite: 0});
+});
+
+// Run the real turn code with a stand-in run.
+test('each turn reports only its own tokens, and a stopped reply keeps its text', async () => {
+  const full = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cjs'), 'utf8');
+  const turn = full.slice(full.indexOf('  function unsentTokens()'), full.indexOf('  async function startSend('));
+  const events = [];
+  const api = vm.runInNewContext(`(() => {
+    let turnTokens=0,activeRun,busy,granted,pending,shown,stopping=false,partial='',lastOutboundPrompt=null;
+    const clearInterruptedPrompt=()=>{},cursorFinalAnswerText=(p,r)=>r.result;
+    ${turn}
+    return {use:n=>{turnTokens+=n;},runToIdle};
+  })()`, {emit: e => events.push(e)});
+  const run = async (tokens, result) => {
+    events.length = 0;
+    await api.runToIdle({wait: async () => {api.use(tokens);return result;}});
+    return events.filter(e => e.kind === 'answer').map(e => [e.body, e.tokens]);
+  };
+  assert.deepEqual(await run(10, {status: 'finished', result: 'one'}), [['one', 10]]);
+  assert.deepEqual(await run(5, {status: 'finished', result: 'two'}), [['two', 5]]);
+  assert.deepEqual(await run(3, {status: 'cancelled'}), []);
+  assert.deepEqual(await run(4, {status: 'error', error: {message: 'No'}}), [['', 7]]);
 });

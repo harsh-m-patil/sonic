@@ -1228,6 +1228,7 @@ window.receive=e=>{
   if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
   if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
   if(e.kind==='claude_setup' || e.kind==='error' && e.command==='claude_setup') return claudeResult(e);
+  if(e.kind==='usage' || e.kind==='error' && e.command==='usage') return usageResult(e);
   if(e.kind==='termux_access') return rollAccess(e);
   if(e.kind==='termux_setup') return rollSetup(e);
   if(e.kind==='harness_progress') return harnessProgress(e);

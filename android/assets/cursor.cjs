@@ -152,6 +152,11 @@ function protoFields(bytes = []) {
   return out;
 }
 
+// Cursor's inputTokens is the whole prompt, cache included.
+function cursorUsage({inputTokens = 0, outputTokens: output = 0, cacheReadTokens: cacheRead = 0, cacheWriteTokens: cacheWrite = 0}) {
+  return {input: Math.max(0, inputTokens-cacheRead-cacheWrite), output, cacheRead, cacheWrite};
+}
+
 // The checkpoint's token_details (5): used (1), max (2), breakdown (3) > categories (3) > id, label, tokens.
 // The SDK has no public type for it. Without it, use the last model call.
 function cursorContext(bytes, lastCall) {
@@ -196,7 +201,7 @@ async function openCursor(dir, thread, emit, deps) {
   /** @type {{ id: string, body: string, resolve: (d: object)=>void } | null} */
   let pending = null;
   let shown = null;
-  let threadTokens = 0;
+  let threadTokens = 0, turnTokens = 0;
   let lastCall = 0;
   let closing = false;
   /** @type {{ message: string, images?: object[] } | null} */
@@ -296,8 +301,10 @@ async function openCursor(dir, thread, emit, deps) {
       case 'turn-ended': {
         const u = update.usage;
         if (u) {
-          const count = (u.inputTokens || 0)+(u.outputTokens || 0)+(u.cacheReadTokens || 0)+(u.cacheWriteTokens || 0);
-          if (count > 0) threadTokens += count;
+          const used = cursorUsage(u), count = used.input+used.output+used.cacheRead+used.cacheWrite;
+          threadTokens += count;
+          turnTokens += count;
+          if (count) recordUsage({harness: 'cursor', session, model: modelId, ...used});
         }
         break;
       }
@@ -328,6 +335,13 @@ async function openCursor(dir, thread, emit, deps) {
     question.resolve({kind: 'rejected', reason: 'Command not approved. Do not retry it.'});
   }
 
+  // The app adds these to the thread's total, so send each token once.
+  function unsentTokens() {
+    const tokens = turnTokens;
+    turnTokens = 0;
+    return tokens;
+  }
+
   async function runToIdle(run) {
     activeRun = run;
     busy = true;
@@ -338,10 +352,10 @@ async function openCursor(dir, thread, emit, deps) {
       aborted = stopping || result?.status === 'cancelled';
       if (result?.status === 'error' && result.error && !aborted) {
         turnFailed = true;
-        emit({kind: 'answer', body: '', error: result.error.message || String(result.error)});
+        emit({kind: 'answer', body: '', error: result.error.message || String(result.error), tokens: unsentTokens()});
       } else if (!aborted) {
         const text = cursorFinalAnswerText(partial, result);
-        if (text) emit({kind: 'answer', body: text, tokens: threadTokens});
+        if (text || turnTokens) emit({kind: 'answer', body: text || '', tokens: unsentTokens()});
       }
     } finally {
       activeRun = undefined;
@@ -453,6 +467,7 @@ async function openCursor(dir, thread, emit, deps) {
 
     async function replay() {
       state();
+      unsentTokens(); // The total below includes them.
       emit({kind: 'history', partial: false, tokens: threadTokens});
       try {
         const messages = await Agent.messages.list(agent.agentId, {cwd});

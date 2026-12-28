@@ -249,6 +249,11 @@ async function openAntigravity(dir, thread, emit, deps) {
       const u = result.usage;
       const tokens = u ? u.totalTokens || (u.inputTokens || 0)+(u.outputTokens || 0)+(u.cachedReadTokens || 0) : 0;
       flush();
+      if (tokens) {
+        const input = u.inputTokens || 0, cacheRead = u.cachedReadTokens || 0, cacheWrite = u.cachedWriteTokens || 0;
+        recordUsage({harness: 'antigravity', session, model: modelId, input, cacheRead, cacheWrite,
+          output: Math.max(u.outputTokens || 0, tokens-input-cacheRead-cacheWrite)}); // Includes thinking.
+      }
       if (tokens) record({kind: 'answer', body: '', tokens});
       if (--inFlight > 0 && !stopping) return;
       const reason = result.stopReason;
