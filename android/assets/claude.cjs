@@ -14,6 +14,7 @@ function claudeTool(format, block) {
   const label = {Glob: 'find', MultiEdit: 'edit'}[name] || name.toLowerCase();
   return format.tool(block.id, label, {
     command: input.command,
+    description: input.description,
     pattern: input.pattern,
     path: input.file_path || input.notebook_path || input.path || input.description || input.url || input.query || input.skill,
     tasks: input.tasks,

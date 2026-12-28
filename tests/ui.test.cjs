@@ -749,7 +749,7 @@ test('agent only, live activity, parallel groups, errors and turn boundaries',()
   assert.match($('activity').textContent,/Reading file0/);
   for(let id=7;id>=0;id--) emit('result',{id,body:`result ${id}`,failed:id===1});
   const group=$('messages').querySelector('.operations');
-  assert.match(group.textContent,/8 operations completed/);assert.match(group.textContent,/1 failed/);
+  assert.match(group.textContent,/Explored 8 files/);assert.match(group.textContent,/1 failed/);
   group.click();assert.equal($('veil').dataset.view,'operations');
   const list=$('content');
   assert.equal(list.querySelectorAll('.tool')[5].querySelector('pre').textContent,'result 5');
@@ -770,12 +770,36 @@ test('live operations sheet keeps command and output copyable without line numbe
   emit('result',{id:'1',body:'a\n<b>'});
   const output=list.querySelectorAll('.output')[1];
   assert.equal(output.querySelector('pre').dataset.lines,'1\n2');
+  assert(output.querySelector('pre.wrapped'),'terminal output wraps by default');
   output.querySelector('[aria-label="Wrap lines"]').click();
   emit('result',{id:'2',body:'js'});
   assert.match($('sheetTitle').textContent,/Ran 1 command, 1 search/);
-  assert(list.querySelector('pre.wrapped'));
+  assert(!output.querySelector('pre.wrapped'),'another result keeps the wrap choice');
   output.querySelector('[aria-label="Copy output"]').click();assert.equal(copied[1],'a\n<b>');
   assert.equal(list.querySelector('b'),null);
+});
+
+test('tool rows show titles, hide the project cd and open what needs attention',()=>{
+  const {$,start,emit,copied}=app();start();
+  const exact=`cd ${home}; npm test`;
+  emit('tool',{id:'1',name:'bash',label:exact,title:'Run the tests'});
+  emit('tool',{id:'2',name:'read',label:'src/a/file.js'});
+  emit('tool',{id:'3',name:'bash',label:'cd /elsewhere && ls'});
+  const group=$('messages').querySelector('.operations'),list=$('content'),rows=()=>[...list.querySelectorAll('.tool')];
+  assert.match(group.textContent,/Running 3 operations/);assert.match($('activity').textContent,/Run the tests \+ 2 more/);
+  group.click();
+  assert.equal(rows()[0].querySelector('.tool-title').textContent,'Run the tests');
+  assert.equal(rows()[0].querySelector('.tool-command').textContent,'npm test');
+  assert.equal(rows()[2].querySelector('.tool-command').textContent,'cd /elsewhere && ls','other folders stay visible');
+  assert(rows().every(r=>r.open),'running calls are open');
+  rows()[0].querySelector('[aria-label="Copy command"]').click();assert.equal(copied[0],exact);
+  rows()[0].open=rows()[1].open=false;
+  emit('result',{id:'1',body:'bad',failed:true});emit('result',{id:'2',body:'x'});
+  assert.match($('sheetTitle').textContent,/Running 1 command · 2 done · 1 failed/);
+  assert(rows()[0].open,'a failure opens');assert(!rows()[1].open,'a closed row stays closed');
+  assert.match(rows()[1].textContent,/Read file\.js/);assert.equal(rows()[1].querySelector('.call-path').textContent,'src/a/file.js');
+  emit('result',{id:'3',body:'y'});$('close').click();group.click();
+  assert.deepEqual(rows().map(r=>!!r.open),[true,false,false]);
 });
 
 test('steering preserves stop and failed directions, approvals can be reopened',()=>{

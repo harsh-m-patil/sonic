@@ -205,6 +205,16 @@ test('the subagent tool is recognized under each harness’s name for it', async
   }
 });
 
+test('commands carry their description as a title', async t => {
+  const {api} = await setup(t), {tool} = api.format;
+  const {rows} = api.claudeHistory([{type: 'assistant', message: {content: [
+    {type: 'tool_use', id: '1', name: 'Bash', input: {command: 'npm test', description: 'Run the tests'}}]}}], api.format);
+  const row = rows.find(r => r.kind === 'tool');
+  assert.equal(row.title, 'Run the tests');assert.equal(row.label, 'npm test');
+  assert(!('title' in tool('2', 'bash', {command: 'ls'})));
+  assert(!('title' in tool('3', 'task', {path: 'x', description: 'Not a command'})));
+});
+
 test('saved transcripts keep tools and count each reply once', async t => {
   const {api} = await setup(t);
   const usage = {input_tokens: 10, output_tokens: 1};

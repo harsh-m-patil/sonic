@@ -305,23 +305,40 @@ pre.hljs,pre.hljs>code {display:block;background:transparent;color:inherit;paddi
 #messages :is(.tool,.operations) svg {width:16px;height:16px;color:var(--soft)}
 #messages .minus {white-space:nowrap;flex:none}
 #messages .minus:empty {display:none}
-#content .tool {color:var(--dim);padding:4px 0;font-size:1rem}
-.tool-label {overflow-wrap:anywhere}
-.tool summary {list-style:none;cursor:pointer;min-height:36px}
+#messages .outcome {display:flex;flex:none}
+#messages [data-state=running]>.outcome svg,.tool[data-state=running] .outcome svg {color:var(--working);animation:working 1s linear infinite}
+#messages [data-state=fail]>.outcome svg,.tool[data-state=fail] .outcome svg {color:var(--failed)}
+/* A rail joins the calls, running through their icons. */
+#content .tool {position:relative;padding-left:30px;color:var(--dim)}
+#content .tool:not(:last-child)::before {content:'';position:absolute;left:8px;top:38px;bottom:-8px;width:2px;border-radius:1px;background:var(--line)}
+.tool summary {list-style:none;cursor:pointer;min-height:48px;padding:6px 0;gap:10px;touch-action:manipulation}
 .tool summary::-webkit-details-marker {display:none}
-.tool summary>svg {width:16px;height:16px;margin-left:auto}
-.tool[open] summary>svg {transform:rotate(180deg)}
-.tool:not([open]) summary .tool-label {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tool[data-state=fail]>.line {color:var(--red)}
-.tool .outcome {display:flex;flex:none}
-.outcome svg {width:16px;height:16px}
+.tool summary>svg {width:16px;height:16px;color:var(--soft);transition:transform 160ms var(--ease)}
+.tool[open] summary>svg {transform:rotate(90deg)}
+.tool summary .outcome {position:absolute;left:0;top:15px;display:flex}
+.tool summary .outcome svg {width:18px;height:18px}
+.tool-label {flex:1;color:var(--ink);font-size:.9375rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tool-command {display:block;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);font-size:.8125rem;letter-spacing:0}
+.tool-title+.tool-command {font-size:.75rem;color:var(--soft)}
+.tool-time {flex:none;font-size:.8125rem;color:var(--soft);font-variant-numeric:tabular-nums}
+.tool-time:empty {display:none}
+.call {margin:2px 0 14px;border:1px solid var(--line);border-radius:14px;background:var(--code);overflow:hidden}
+.call .output {margin:0;border:0;border-radius:0}
+.call>:not(:first-child) {border-top:1px solid var(--line)}
+.call-path,.call-wait {padding:10px 14px;font-size:.8125rem;overflow-wrap:anywhere}
+.call-path {font-family:var(--mono);color:var(--ink)}
+.call-wait {color:var(--soft)}
+.command-line {display:flex;align-items:flex-start;padding:2px 4px 2px 0}
+.command-line button {flex:none}
+.command-line .code {flex:1;padding-block:10px}
 .command {max-height:40vh}
 .output {margin:8px 0 16px;border-radius:16px;border:1px solid var(--line);overflow:hidden}
-.output .line {justify-content:flex-end;gap:0;padding:0 4px}
+.output .line {gap:0;padding:0 4px 0 14px}
+.output .line small {flex:1}
 .output button {width:36px;min-height:36px;height:36px;padding:0;color:var(--dim)}
 .output button[aria-pressed=true] {color:var(--accent)}
 .output svg {width:15px;height:15px}
-.output pre {background:none;color:inherit;white-space:pre;line-height:1.3;padding:0 12px 12px;max-height:42vh;display:flex;overscroll-behavior-y:auto}
+.output pre {background:none;color:inherit;white-space:pre;line-height:1.3;padding:0 14px 12px;max-height:42vh;display:flex;overscroll-behavior-y:auto}
 .output pre:not(.wrapped)::before {content:attr(data-lines);flex:none;text-align:right;padding-right:10px;margin-right:10px;border-right:1px solid var(--line);color:var(--soft);user-select:none}
 .output pre.wrapped {display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 
@@ -392,7 +409,7 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #latest {position:absolute;bottom:calc(100% + 8px);left:calc(50% - 22px);border-radius:50%;width:44px;background:var(--raised);box-shadow:0 2px 10px #0002}
 #latest svg {transform:rotate(180deg)}
 #activity {padding:2px 8px 14px;flex:1;font-size:.9375rem;color:var(--dim)}
-#activity i,.outcome i {animation:pulse 900ms ease-in-out infinite alternate}
+#activity i {animation:pulse 900ms ease-in-out infinite alternate}
 @keyframes pulse {to {opacity:.35}}
 
 /* Sheets */
@@ -604,7 +621,7 @@ button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
   footer {padding-bottom:min(3vh,20px)}
 }
 @media (prefers-reduced-motion:reduce) {
-  #activity i,.outcome i {animation:none}
+  #activity i,#messages .outcome svg,.tool .outcome svg {animation:none!important}
   #sheet,.open #sheet {transform:none;transition:opacity 120ms var(--ease);opacity:0}
   .open #sheet {opacity:1}
   #toast {transform:translate(-50%,0);transition-property:opacity}

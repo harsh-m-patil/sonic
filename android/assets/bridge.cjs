@@ -195,7 +195,9 @@ function tool(id,name,args) {
   const tasks=name==='subagent' && Array.isArray(args?.tasks) ? args.tasks.map(t=>({title:subagentTitle(t?.task ?? t),harness:t?.harness})) : undefined;
   const label=tasks ? tasks.map(t=>t.title).join(' · ') :
     args?.command || (args?.pattern ? args.pattern+(args.path?' in '+args.path:'') : args?.path || args?.harness);
-  return {kind:'tool',id,name,label:String(label || '').slice(0,2000),tasks};
+  // Some harnesses describe a command in a few plain words.
+  const title=args?.command && typeof args.description==='string' ? args.description.trim().slice(0,200) : '';
+  return {kind:'tool',id,name,label:String(label || '').slice(0,2000),tasks,...(title && {title})};
 }
 function result(id,r,failed) {
   return {kind:'result',id,failed,body:text(r?.content).slice(0,32000)};
