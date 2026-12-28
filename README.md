@@ -40,7 +40,9 @@ Run `/login` in Pi before connecting in Sonic. Complete Sonic’s Termux setup s
 
 ### Choosing a harness
 
-The bundled tools include **Pi Durable** only, so new threads use it. With the Termux runtime, every new thread asks which harness to use: **Pi Durable**, **Cursor**, **OpenCode**, **Claude** or **Antigravity**. There is no default. Tap the model button in the composer, pick a harness from the side rail, then pick one of its models. Star a model to keep it under **Favorites**, across harnesses.
+The bundled tools include **Pi Durable** only, so new threads use it. With the Termux runtime, every new thread asks which harness to use: **Pi Durable**, **Cursor**, **OpenCode**, **Claude** or **Antigravity**. There is no default. Pick a harness, then one of its models. Star a model to keep it under **Favorites**, across harnesses.
+
+Later, tap the model name in the composer for a quick menu with your favorites and a **Reasoning** slider, for models that support it. A favorite remembers its reasoning level. **All models** opens the full list; other harnesses load their models only when you open them.
 
 You can change harness until you send the first message. After that the thread keeps its harness, because each one stores its own history. Picking a model from another harness then starts a new thread in the same folder.
 

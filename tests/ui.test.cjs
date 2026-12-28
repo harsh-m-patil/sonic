@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -388,7 +388,7 @@ test('recent threads and models filter long labels, paths and providers',()=>{
   $('content').querySelector('.row').click();
   assert.equal(sent.at(-1).session,'7');
   emit('ready');
-  $('model').click();
+  $('model').click();$('content').querySelector('.quick-all').click();
   emit('levels',{levels:['off','low','high']});
   emit('models',{models:Array.from({length:7},(_,i)=>({id:`model${i}`,name:'m'.repeat(120),provider:`provider${i}`}))});
   const search=$('content').querySelector('input');
@@ -1078,7 +1078,7 @@ const gpt={id:'gpt',name:'GPT',provider:'openai'},auto={id:'composer-2',name:'Co
 test('a new thread has no harness until the user picks one, even with an old saved default',()=>{
   const ui=app([],false,new Map([['defaultHarness','pi']])),{$,sent,emit,window}=ui;newThread(ui);
   assert(!sent.some(e=>e.type==='open' || e.type==='harness_models'));
-  assert.equal($('veil').dataset.view,'models');assert.equal($('content').querySelector('.harness-side.selected'),null);
+  assert.equal($('veil').dataset.view,'models');assert.equal($('content').querySelector('.harness-tab.selected'),null);
   assert.match($('content').textContent,/Pi Durable.*Cursor.*OpenCode/);
   assert(window.goBack());assert(!$('model').hidden && !$('model').disabled);
   assert.match($('model').textContent,/Choose harness/);assert.equal($('status').textContent,'Choose a harness');
@@ -1106,13 +1106,13 @@ test('a thread waiting for its harness is restored to the choice, not to the pre
 test('harness can change until the first message; afterwards another harness starts a new thread',()=>{
   const ui=app(),{$,sent,emit}=ui;newThread(ui);
   const first=ui.choose('pi',[gpt]);emit('ready');
-  $('model').click();emit('levels',{levels:[]});emit('models',{models:[gpt]});
+  $('model').click();$('content').querySelector('.quick-all').click();emit('levels',{levels:[]});emit('models',{models:[gpt]});
   const swapped=ui.choose('cursor',[auto]);
   assert.equal(swapped.session,first.session);assert.equal(swapped.harness,'cursor');emit('ready');
   $('draft').value='Go';$('draft').oninput();$('send').click();emit('idle');
-  $('model').click();emit('levels',{levels:[]});emit('models',{models:[auto]});
-  assert.doesNotMatch($('content').textContent,/new thread/);
-  tab(ui,'pi').click();assert.match($('content').textContent,/stays on Cursor.*new thread/);
+  $('model').click();$('content').querySelector('.quick-all').click();emit('levels',{levels:[]});emit('models',{models:[auto]});
+  assert.match($('content').textContent,/CursorThis thread.*Pi DurableStarts a new thread/);
+  tab(ui,'pi').click();assert.match($('content').textContent,/Starts a new thread/);
   $('content').querySelector('.model-row').click();
   assert.equal(sent.at(-1).type,'open');assert.equal(sent.at(-1).harness,'pi');
   assert.notEqual(sent.at(-1).session,first.session);assert.equal(sent.at(-1).cwd,home);
@@ -1170,7 +1170,7 @@ test('Cursor tab signs in inside the picker without request loops, then lists mo
 test('every harness shows its embedded logo without a network request',()=>{
   let fetched=0;
   const ui=app([],false,null,{fetch:async()=>{fetched++;return {ok:false};}}),{$,document}=ui;newThread(ui);
-  const logos=[...$('content').querySelectorAll('.harness-side .harness-logo use')].map(u=>u.getAttribute('href'));
+  const logos=[...$('content').querySelectorAll('.harness-tab .harness-logo use')].map(u=>u.getAttribute('href'));
   assert.deepEqual(logos,['#harness-pi','#harness-cursor','#harness-opencode','#harness-claude','#harness-antigravity']);
   for(const href of logos) assert(document.querySelector(href),href);
   assert.equal(fetched,0);
@@ -1184,8 +1184,75 @@ test('bundled tools offer Pi only; the Termux runtime offers every harness',()=>
   assert(tab(termux,'claude'));tab(termux,'favorites').click();assert.match(termux.$('content').textContent,/Opus/);
   const bundled=app([],false,new Map(favorite),{},{embedded:()=>true,runtime:()=>'bundled',provider:()=>'openai'});
   bundled.emit('connected',{home,live:{cwd:home,session:'s',epoch:1}});bundled.emit('ready');
-  bundled.$('model').click();
+  bundled.$('model').click();assert.doesNotMatch(bundled.$('content').textContent,/Opus/);
+  bundled.$('content').querySelector('.quick-all').click();
   assert(tab(bundled,'pi'));
   for(const id of ['cursor','opencode','claude']) assert.equal(tab(bundled,id),null,id);
   tab(bundled,'favorites').click();assert.doesNotMatch(bundled.$('content').textContent,/Opus/);
+});
+
+const claudeModels=[{id:'opus',name:'Opus',provider:'claude'},{id:'haiku',name:'Haiku',provider:'claude'}];
+function claudeThread(favorites) {
+  const ui=app([],false,new Map([['favoriteModels',JSON.stringify(favorites || [])]]));newThread(ui);
+  ui.choose('claude',claudeModels);
+  ui.emit('state',{harness:'claude',model:claudeModels[0],level:'low'});ui.emit('ready');return ui;
+}
+function drag(ui,...points) {
+  const track=ui.$('content').querySelector('.effort-track');
+  track.getBoundingClientRect=()=>({left:0,width:400});
+  const [first,...rest]=points;
+  track.onpointerdown({button:0,clientX:first,pointerId:1});
+  for(const x of rest) track.onpointermove({clientX:x});
+  return ()=>track.onpointerup();
+}
+test('the quick menu sets reasoning once per drag, without closing or loading models',()=>{
+  const ui=claudeThread(),{$,sent,emit,window}=ui,count=type=>sent.filter(e=>e.type===type).length;
+  assert.match($('model').textContent,/Opus.*Low/);
+  const before=count('get_available_models');$('model').click();
+  assert.equal($('veil').dataset.view,'quick');assert.equal(count('get_available_models'),before);
+  assert.match($('content').textContent,/Star a model.*Loading/);
+  emit('levels',{levels:['low','medium','high','xhigh']});
+  assert.equal($('content').lastElementChild.className,'effort');
+  const release=drag(ui,10,150,250,399);
+  assert.equal(count('set_thinking_level'),0);assert.match($('model').textContent,/Extra high/);
+  release();assert.equal(count('set_thinking_level'),1);assert.equal(sent.at(-1).level,'xhigh');
+  assert.equal($('veil').dataset.view,'quick');assert($('veil').classList.contains('open'));
+  drag(ui,399)();assert.equal(count('set_thinking_level'),1,'an unchanged level is not sent');
+  const track=$('content').querySelector('.effort-track');
+  track.onkeydown({key:'ArrowLeft',preventDefault(){}});assert.equal(sent.at(-1).level,'high');
+  assert.equal(track.getAttribute('aria-valuetext'),'High');
+  emit('error',{command:'set_thinking_level',id:sent.at(-1).id,error:'Busy'});assert.equal(sent.at(-1).type,'get_state');
+  emit('state',{harness:'claude',model:claudeModels[0],level:'low'});assert.equal(track.getAttribute('aria-valuetext'),'Low');
+  assert(window.goBack());assert(!$('veil').classList.contains('open'));
+});
+
+test('favorites remember reasoning and restore it after the model changes',()=>{
+  const ui=claudeThread([{harness:'claude',...claudeModels[0]},{harness:'claude',...claudeModels[1],level:'high'}]),{$,sent,emit,local}=ui;
+  $('model').click();emit('levels',{levels:['low','high']});drag(ui,399)();
+  assert.equal(JSON.parse(local.get('favoriteModels'))[0].level,'high');
+  drag(ui,1)();assert.equal(JSON.parse(local.get('favoriteModels'))[0].level,'low');
+  [...$('content').querySelectorAll('.quick-favorites .row')].find(r=>/Haiku/.test(r.textContent)).click();
+  assert.equal(sent.at(-1).type,'set_model');assert(!$('veil').classList.contains('open'));
+  emit('state',{harness:'claude',model:claudeModels[0],level:'low'});assert.notEqual(sent.at(-1).type,'set_thinking_level','waits for the model');
+  emit('changed');emit('state',{harness:'claude',model:claudeModels[1],level:null});
+  assert.equal(sent.at(-1).type,'set_thinking_level');assert.equal(sent.at(-1).level,'high');
+  const total=sent.length;emit('state',{harness:'claude',model:claudeModels[1],level:'high'});assert.equal(sent.length,total,'restored once');
+});
+
+test('all models loads only this harness until another is opened, and keeps the search',()=>{
+  const ui=claudeThread(),{$,sent,emit}=ui;
+  $('model').click();$('content').querySelector('.quick-all').click();
+  const listings=()=>sent.filter(e=>e.type==='harness_models' && e.harness!=='claude').length;
+  emit('models',{models:claudeModels});assert.equal(listings(),0);
+  assert.match($('content').textContent,/Opus.*Haiku.*CursorShow models/);
+  const search=$('content').querySelector('input');search.value='haiku';search.oninput();
+  emit('levels',{levels:['low','high']});
+  assert.equal($('content').querySelector('input').value,'haiku');assert.equal($('content').querySelectorAll('.model-row').length,1);
+  assert($('content').querySelector('.effort'));
+  $('content').querySelector('.model-row').click();assert.equal(sent.at(-1).type,'set_model');
+  assert($('veil').classList.contains('open'));assert.match($('content').textContent,/Loading/);
+  emit('changed');assert.equal(sent.at(-1).type,'get_available_thinking_levels');
+  emit('state',{harness:'claude',model:claudeModels[1],level:null});emit('levels',{levels:[]});
+  assert.equal($('content').querySelector('.effort'),null);
+  tab(ui,'cursor').click();assert.equal(listings(),1);
 });

@@ -64,7 +64,7 @@ window.systemThemeChanged=()=>{
   const dark=globalThis.Device?.systemDark?.() ?? systemTheme.matches;
   document.documentElement.dataset.theme=appearance==='system'?(dark?'dark':'light'):appearance;
   if(typeof clearHarnessIcons==='function') clearHarnessIcons();
-  if(sheet==='models') renderPicker();
+  refreshPicker();
 };
 systemTheme.addEventListener?.('change',window.systemThemeChanged);
 window.systemThemeChanged();
@@ -113,7 +113,7 @@ function modal(id,title) {
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
   $('workspaceSettings').hidden=id!=='threads';
-  $('sheetExtra').hidden=id!=='models';$('threadActions').hidden=id!=='options';
+  grip.hidden=id==='quick';$('threadActions').hidden=id!=='options';
   panel.replaceChildren();panel.scrollTop=0;
   veil.inert=false;veil.setAttribute('aria-hidden','false');veil.classList.add('open');
   $('close').focus({preventScroll:true});
@@ -122,8 +122,9 @@ function modal(id,title) {
 function close() {
   if(!sheet) return;
   if(sheet==='provider') endLogin();
-  sheet='';$('sheetExtra').hidden=true;resetDrag();veil.classList.remove('open');veil.inert=true;
+  const quick=sheet==='quick';sheet='';effort=null;resetDrag();veil.classList.remove('open');veil.inert=true;
   for(const page of document.querySelectorAll('body > section')) page.inert=false;
+  if(quick) resize();
   trigger?.focus({preventScroll:true});trigger=null;
   veil.setAttribute('aria-hidden','true');
 }
@@ -138,7 +139,7 @@ document.addEventListener('keydown',e=>{
   if(!sheet) return;
   if(e.key==='Escape') {e.preventDefault();backSheet();}
   if(e.key==='Tab') {
-    const items=drawer.querySelectorAll('button:enabled,input:enabled,summary');
+    const items=[...drawer.querySelectorAll('button:enabled,input:enabled,summary,[tabindex="0"]')].filter(item=>!item.closest('[hidden]'));
     const first=items[0], last=items[items.length-1];
     if(document.activeElement===(e.shiftKey?first:last)) {
       e.preventDefault();(e.shiftKey?last:first).focus();
@@ -317,7 +318,7 @@ function openCursorSignIn(url) {
 }
 function refreshCursorViews() {
   if(sheet==='connection') connectionOptions(false);
-  if(sheet==='models' && pickerTab==='cursor') {if(!catalog.cursor) loadHarness('cursor');renderPicker();}
+  if(pickerShows('cursor')) {if(!catalog.cursor && (pickerTab==='cursor' || ownHarness()==='cursor')) loadHarness('cursor');renderPicker();}
 }
 function deliverCursorEvent(e) {
   applyCursorSnapshot(e.kind==='cursor_auth'?e:e.cursor);
@@ -372,7 +373,7 @@ function applyCursorSnapshot(data) {
 let agyLogin=null; // {url} while waiting for the code, {busy} between steps.
 function refreshAgyViews() {
   if(sheet==='connection') connectionOptions(false);
-  if(sheet==='models' && pickerTab==='antigravity') renderPicker();
+  if(pickerShows('antigravity')) renderPicker();
 }
 function agyAuth(action,extra={}) {
   agyLogin={...agyLogin,busy:action};rpc('agy_auth',{action,...extra});refreshAgyViews();
@@ -384,7 +385,7 @@ function agyResult(e) {
   } else {
     agyLogin=null;delete catalog.antigravity;
     if(e.action!=='cancel') toast(e.signedIn?'Signed in to Antigravity.':'Signed out of Antigravity.');
-    if(sheet==='models' && pickerTab==='antigravity') loadHarness('antigravity');
+    if(pickerShows('antigravity') && (pickerTab==='antigravity' || ownHarness()==='antigravity')) loadHarness('antigravity');
   }
   refreshAgyViews();
 }
@@ -591,7 +592,7 @@ function open(thread,resume=false,model=null) {
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
   persistDraft();current=thread;epoch++;store('active',JSON.stringify(current));
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
-  busy=stopping=false;syncThought();updateMenu();
+  busy=stopping=false;levels=level=null;syncThought();updateMenu();
   draft.value=localStorage.getItem('draft:'+current.session) || '';
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
@@ -622,7 +623,7 @@ $('more').onclick=()=>{
   $('threadState').hidden=!saved;
   panel.append(el('p','',ownHarness()?'This thread runs on '+HARNESSES[ownHarness()]+'.':'Choose a harness to start this thread.'));
 };
-$('chooseModel').onclick=()=>$('model').click();
+$('chooseModel').onclick=()=>phase==='ready'?showAllModels():showPicker();
 $('new').onclick=()=>open({cwd:current.cwd,session:uuid()});
 $('menu').onclick=()=>{
   modal('threads','Workspaces');
@@ -647,7 +648,8 @@ $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
 const FAVORITES_KEY='favoriteModels';
 // Models per harness: {loading}, {models} or {error}. `live` marks a request
 // answered by the open thread rather than by the picker's own listing.
-let catalog={}, pickerTab='', pickerProvider='', pickFor=null; // pickFor: choosing for a subagent.
+let catalog={}, pickerTab='', pickerProvider='', pickerQuery='', pickFor=null; // pickFor: choosing for a subagent.
+let effort=null, wantedLevel=null, quietLevel=''; // The open slider, a favorite's level to restore, and that request.
 const picked=new Map(); // Session -> model to set once its harness opens.
 function favoriteHarness(f) {
   // Favorites saved before harnesses were recorded: infer from the id format.
@@ -665,15 +667,19 @@ function isFavoriteModel(m) {
 }
 function toggleFavoriteModel(m) {
   const list=readFavoriteModels(),on=!list.some(f=>sameModel(f,m));
-  const {harness,provider,id,name,vision}=m;
-  store(FAVORITES_KEY,JSON.stringify(on?[...list,{harness,provider,id,name,vision}]:list.filter(f=>!sameModel(f,m))));
+  const {harness,provider,id,name,vision}=m,saved=isActiveModel(m) && level || undefined;
+  store(FAVORITES_KEY,JSON.stringify(on?[...list,{harness,provider,id,name,vision,level:saved}]:list.filter(f=>!sameModel(f,m))));
   return on;
 }
-function harnessSideTab(rail,{id,label,iconNode}) {
+function harnessTab(tabs,{id,label,iconNode}) {
   const selected=pickerTab===id;
-  const tab=button('',()=>showTab(id),'harness-side'+(selected?' selected':''));
+  const tab=button('',()=>showTab(id),'harness-tab'+(selected?' selected':''));
   tab.dataset.tab=id;tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(selected));
-  tab.setAttribute('aria-label',label);tab.append(iconNode);rail.append(tab);
+  if(iconNode) tab.append(iconNode);
+  tab.append(el('span','',label));tabs.append(tab);
+}
+function effortLabel(level) {
+  return !level?'Default':level==='xhigh'?'Extra high':level.charAt(0).toUpperCase()+level.slice(1);
 }
 function providerLabel(id) {
   return typeof harnessLabel==='function'?harnessLabel(id):
@@ -688,56 +694,124 @@ function loadHarness(id) {
   if(id==='pi' && standalone() && !provider || id==='cursor' && cursorAuthSnapshot?.inFlow) return;
   catalog[id]={loading:true};rpc('harness_models',{harness:id});
 }
+const pickerOpen=()=>sheet==='models' || sheet==='quick';
+// Whether the picker is listing this harness's models, alone or among all.
+const pickerShows=id=>sheet==='models' && (pickerTab===id || pickerTab==='all');
+function refreshPicker() {
+  if(sheet==='models') renderPicker();else if(sheet==='quick') renderQuick();
+}
+// The usual changes: reasoning and favorites, in a small menu above the composer.
+function showQuick() {
+  pickFor=null;modal('quick','Model and reasoning');placeQuick();resize();
+  rpc('get_available_thinking_levels');renderQuick();
+}
+function placeQuick() {
+  if(sheet!=='quick') return;
+  // Keep the composer's bottom row, with the model's name, in view.
+  const {bottom}=$('composer').getBoundingClientRect?.() || {};
+  if(bottom) veil.style.setProperty('--quick',Math.max(0,innerHeight-bottom)+58+'px');
+}
+globalThis.addEventListener?.('resize',placeQuick);
 function showPicker(choose=null,tab=ownHarness()) {
-  pickFor=choose;pickerTab=!tab || harnessIds().includes(tab)?tab:'pi';pickerProvider='';levels=null;
+  pickFor=choose;pickerTab=!tab || tab==='all' || harnessIds().includes(tab)?tab:'pi';pickerProvider=pickerQuery='';
   modal('models','Harness and model');
   if(phase==='ready') {
     // The open thread already has its engine running. Ask it directly.
     catalog[ownHarness()]={loading:true,live:true};
     rpc('get_available_models');rpc('get_available_thinking_levels');
   }
-  if(pickerTab) loadHarness(pickerTab);
+  if(HARNESSES[pickerTab]) loadHarness(pickerTab);
   renderPicker();
 }
 function showTab(id) {
   pickerTab=id;pickerProvider='';
   if(HARNESSES[id]) loadHarness(id);
   renderPicker();
-  panel.querySelector('.harness-side.selected')?.focus({preventScroll:true});
+  const tab=panel.querySelector('.harness-tab.selected');
+  tab?.focus({preventScroll:true});tab?.scrollIntoView?.({block:'nearest',inline:'nearest'});
 }
-$('model').onclick=()=>showPicker();
+const showAllModels=()=>showPicker(null,harnessIds().length>1?'all':ownHarness());
+$('model').onclick=()=>phase==='ready'?showQuick():showPicker();
 function catalogResult(e) {
   if(!HARNESSES[e.harness]) return;
   if(!catalog[e.harness]?.live) catalog[e.harness]=e.error?{error:e.error}:{models:e.models};
   // Installing Cursor can change whether sign-in is the missing step.
   if(e.error && e.harness==='cursor') rpc('cursor_auth_status');
-  if(sheet==='models' && pickerTab===e.harness) renderPicker();
+  if(pickerShows(e.harness)) renderPicker();
 }
 function liveModels(result) {
   const id=ownHarness();
   catalog[id]=result;
-  if(sheet==='models' && pickerTab===id) renderPicker();
+  if(pickerShows(id)) renderPicker();
+}
+const activeModel=()=>selectedModel && {harness:ownHarness(),provider:selectedModel.provider,id:selectedModel.id};
+const isActiveModel=m=>!pickFor && !!selectedModel && sameModel(activeModel(),m);
+// Reasoning is saved with a favorite, so picking it later restores both.
+function commitLevel(value) {
+  level=value;wantedLevel=null;sync();
+  const own=activeModel(),list=readFavoriteModels();
+  if(own && list.some(f=>sameModel(f,own))) store(FAVORITES_KEY,JSON.stringify(list.map(f=>sameModel(f,own)?{...f,level:value}:f)));
+  return rpc('set_thinking_level',{level:value});
+}
+// A favorite's level can only be set once its model is running.
+function applyWantedLevel() {
+  if(!wantedLevel || phase!=='ready' || busy || wantedLevel.session!==current.session || selectedModel?.id!==wantedLevel.id) return;
+  const value=wantedLevel.level;wantedLevel=null;
+  if(value!==level) quietLevel=rpc('set_thinking_level',{level:value});
 }
 function pickModel(m) {
   if(pickFor) return pickFor(m);
-  const own=ownHarness(),model={provider:m.provider,id:m.id};
-  close();
-  if(own===m.harness && phase==='ready') return rpc('set_model',{provider:m.provider,modelId:m.id});
-  if(own!==m.harness && threadStarted()) {
-    open({cwd:current.cwd,session:uuid(),harness:m.harness},false,model);
-    return toast(`New ${HARNESSES[m.harness]} thread in ${base(current.cwd)}.`);
+  const own=ownHarness(),model={provider:m.provider,id:m.id},started=threadStarted();
+  if(isActiveModel(m) && phase==='ready') {
+    if(m.level && m.level!==level && levels?.includes(m.level)) commitLevel(m.level);
+    return close();
   }
-  current.harness=m.harness;open(current,false,model);
+  if(own===m.harness && phase==='ready') {
+    levels=null;rpc('set_model',{provider:m.provider,modelId:m.id});
+    // The list stays open to adjust reasoning for the new model.
+    if(sheet==='models') renderPicker();else close();
+  } else if(own!==m.harness && started) {
+    close();open({cwd:current.cwd,session:uuid(),harness:m.harness},false,model);
+    toast(`New ${HARNESSES[m.harness]} thread in ${base(current.cwd)}.`);
+  } else {close();current.harness=m.harness;open(current,false,model);}
+  wantedLevel=m.level?{session:current.session,id:m.id,level:m.level}:null;
+}
+function effortPanel(note=false) {
+  effort=null;
+  if(!levels) {
+    const wait=el('div','effort waiting'),top=el('div','effort-top');
+    top.append(el('span','','Reasoning'),el('span','','Loading…'));wait.append(top,el('div','effort-track'));return wait;
+  }
+  if(levels.length<2) return note?el('p','effort-none','This model has no reasoning levels.'):null;
+  const session=current.session;
+  effort=effortControl({levels,get:()=>level,change:value=>{level=value;sync();},
+    commit:value=>{if(current?.session===session) commitLevel(value);},visible:pickerOpen});
+  return effort;
+}
+function renderQuick() {
+  if(sheet!=='quick') return;
+  const list=el('div','quick-favorites'),own=ownHarness(),started=threadStarted(),top=panel.querySelector('.quick-favorites')?.scrollTop || 0;
+  const favorites=readFavoriteModels().filter(m=>harnessIds().includes(m.harness));
+  for(const m of favorites) {
+    const active=isActiveModel(m),name=HARNESSES[m.harness];
+    const item=row(harnessMark(m.harness),m.name || m.id,started && m.harness!==own?name+' · new thread':name,()=>pickModel(m),active);
+    if(m.level) item.querySelector('span').after(el('span','quick-level',effortLabel(m.level)));
+    list.append(item);
+  }
+  if(!favorites.length) list.append(el('p','picker-note','Star a model to keep it here.'));
+  const all=button('All models',showAllModels,'quick-all');all.append(icon('right'));
+  panel.replaceChildren(el('div','caption','Favorites'),list,all,effortPanel(true));list.scrollTop=top;
 }
 function modelRow(m) {
-  const active=!pickFor && ownHarness()===m.harness && selectedModel?.id===m.id && selectedModel.provider===m.provider;
+  const active=isActiveModel(m);
   const item=button('',()=>pickModel(m),'model-row row'+(active?' selected':''));
   const body=el('div','model-row-body');
   body.append(el('span','model-title',m.name || m.id));
   const badge=el('span','model-badge'),harness=pickerTab==='favorites';
-  badge.append(harness?harnessMark(m.harness):providerIcon(m.provider),el('span','',harness?HARNESSES[m.harness]:providerLabel(m.provider)));
+  // The heading already names a harness that is its own provider.
+  if(harness || m.provider!==m.harness) badge.append(harness?harnessMark(m.harness):providerIcon(m.provider),el('span','',harness?HARNESSES[m.harness]:providerLabel(m.provider)));
   if(m.vision) badge.append(el('span','model-tag','Images'));
-  body.append(badge);
+  if(badge.childElementCount) body.append(badge);
   const fav=button('',e=>{
     e.stopPropagation();
     const on=toggleFavoriteModel(m);
@@ -778,7 +852,7 @@ function harnessSetup(id) {
     else box.append(el('p','error',entry.error),button('Try again',()=>showTab(id)));
     return box;
   }
-  if(!entry?.models || id===ownHarness() && phase==='ready' && !levels) {
+  if(!entry?.models) {
     box.append(el('p','','Loading models…'));
     if(id!=='pi' && id!==ownHarness()) box.append(el('p','picker-note',`The first time, Sonic may need to download ${HARNESSES[id]}. This can take a few minutes.`));
     return box;
@@ -794,60 +868,71 @@ function harnessSetup(id) {
   }
   return null;
 }
+function harnessHeading(id) {
+  const heading=el('div','harness-heading');
+  heading.append(harnessMark(id),el('b','',HARNESSES[id]));
+  if(!pickFor && threadStarted()) heading.append(el('small','',id===ownHarness()?'This thread':'Starts a new thread'));
+  return heading;
+}
 function renderPicker() {
   if(sheet!=='models') return;
-  const own=ownHarness(),tab=pickerTab,favorites=tab==='favorites';
-  panel.replaceChildren();
-  if(threadTokens && !pickFor) panel.append(el('p','path',`${threadTokens.toLocaleString()} tokens in this thread`));
-  if(!pickFor && tab===own && phase==='ready' && levels?.length>1) {
-    panel.append(el('div','caption','Reasoning'));
-    const wrap=el('div','line levels');
-    for(const l of levels) {
-      const option=button(l,()=>{close();rpc('set_thinking_level',{level:l})},l===level?'selected':'');
-      option.setAttribute('aria-pressed',String(l===level));wrap.append(option);
+  const own=ownHarness(),tab=pickerTab,all=tab==='all',favorites=tab==='favorites',ids=harnessIds();
+  const old=panel.querySelector('.model-list'),top=old?.dataset.tab===tab?old.scrollTop:0;
+  const chipsLeft=panel.querySelector('.harness-tabs')?.scrollLeft || 0,typing=document.activeElement?.type==='search';
+  const tabs=el('div','harness-tabs'),list=el('div','model-list');list.dataset.tab=tab;
+  tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Harnesses');
+  if(own && !pickFor && ids.length>1) harnessTab(tabs,{id:'all',label:'All'});
+  harnessTab(tabs,{id:'favorites',label:'Favorites',iconNode:icon(favorites?'starOn':'star')});
+  for(const id of ids) harnessTab(tabs,{id,label:HARNESSES[id],iconNode:harnessMark(id)});
+  panel.replaceChildren(tabs,list);tabs.scrollLeft=chipsLeft;
+  const dock=!pickFor && phase==='ready' && effortPanel();
+  if(dock) panel.append(dock);
+  if(!tab) {list.append(harnessList());return;}
+  const setup=favorites?null:harnessSetup(all?own:tab);
+  if(setup) list.append(harnessHeading(all?own:tab),setup);
+  if(setup && !all) return;
+  const order=all?[own,...ids.filter(id=>id!==own)]:[tab];
+  const models=favorites?readFavoriteModels().filter(m=>ids.includes(m.harness)):
+    order.flatMap(id=>(catalog[id]?.models || []).map(m=>({...m,harness:id})));
+  const providers=all || favorites?[]:[...new Set(models.map(m=>m.provider))].sort((a,b)=>providerLabel(a).localeCompare(providerLabel(b)));
+  if(models.length || favorites) {
+    const box=el('div');let group='';
+    const update=filterList(box,()=>{
+      group='';
+      return models.filter(m=>pickerQuery || !pickerProvider || m.provider===pickerProvider)
+        .map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider} ${providerLabel(m.provider)} ${HARNESSES[m.harness]}`.toLowerCase()}));
+    },favorites?'Search favorites…':all?'Search models…':`Search ${HARNESSES[tab]} models…`,m=>{
+      const item=modelRow(m);
+      if(favorites || group===m.harness) return item;
+      group=m.harness;
+      const start=document.createDocumentFragment();start.append(harnessHeading(group),item);return start;
+    },{search:true,onQuery:value=>{pickerQuery=value;},empty:'No favorite models yet. Star a model to keep it here.'});
+    const [search,rows]=box.children,field=search.querySelector('input');
+    panel.prepend(search);list.append(rows);
+    if(pickerQuery) {field.value=pickerQuery;field.oninput();}
+    if(typing) field.focus({preventScroll:true});
+    if(providers.length>1) {
+      const chips=el('div','provider-chips');
+      chips.setAttribute('role','group');chips.setAttribute('aria-label','Providers');
+      for(const id of ['',...providers]) {
+        const chip=button(id?providerLabel(id):'All',()=>{
+          pickerProvider=id;
+          for(const b of chips.children) b.setAttribute('aria-pressed',String(b===chip));
+          update();
+        },'');
+        chip.setAttribute('aria-pressed',String(id===pickerProvider));chips.append(chip);
+      }
+      tabs.after(chips);
     }
-    panel.append(wrap);
   }
-  const picker=el('div','model-picker'),body=el('div','model-picker-body'),main=el('div','model-picker-main');
-  const rail=el('div','harness-sidebar');
-  rail.setAttribute('role','tablist');rail.setAttribute('aria-label','Harnesses');
-  rail.setAttribute('aria-orientation','vertical');
-  harnessSideTab(rail,{id:'favorites',label:'Favorites',iconNode:icon(favorites?'starOn':'star')});
-  for(const id of harnessIds()) harnessSideTab(rail,{id,label:HARNESSES[id],iconNode:harnessMark(id)});
-  body.append(rail,main);picker.append(body);panel.append(picker);
-  if(!tab) {main.append(harnessList());return;}
-  const setup=favorites?null:harnessSetup(tab);
-  const models=favorites?readFavoriteModels().filter(m=>harnessIds().includes(m.harness)):(catalog[tab]?.models || []).map(m=>({...m,harness:tab}));
-  if(!pickFor && threadStarted() && models.some(m=>m.harness!==own)) main.append(el('p','picker-note',
-    `This thread stays on ${HARNESSES[own]}. ${favorites?'A model from another harness':'A model here'} starts a new thread in this folder.`));
-  if(setup) {main.append(setup);return;}
-  const providers=favorites?[]:[...new Set(models.map(m=>m.provider))].sort((a,b)=>providerLabel(a).localeCompare(providerLabel(b)));
-  if(providers.length>1) {
-    const chips=el('div','provider-chips');
-    chips.setAttribute('role','group');chips.setAttribute('aria-label','Providers');
-    for(const id of ['',...providers]) {
-      const chip=button(id?providerLabel(id):'All',()=>{
-        pickerProvider=id;
-        for(const b of chips.children) b.setAttribute('aria-pressed',String(b===chip));
-        update();
-      },'');
-      chip.setAttribute('aria-pressed',String(id===pickerProvider));chips.append(chip);
-    }
-    main.append(chips);
+  // Listing another harness can start or download it, so wait to be asked.
+  if(all) for(const id of order) if(id!==own && !catalog[id]?.models) {
+    const more=row(harnessMark(id),HARNESSES[id],'Show models',()=>showTab(id));
+    more.append(icon('right'));list.append(more);
   }
-  let query='';
-  const update=filterList(main,()=>models.filter(m=>query || !pickerProvider || m.provider===pickerProvider)
-    .map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider} ${providerLabel(m.provider)} ${HARNESSES[m.harness]}`.toLowerCase()})),
-  favorites?'Search favorites…':`Search ${HARNESSES[tab]} models…`,modelRow,{
-    search:true,onQuery:value=>{query=value;},empty:'No favorite models yet. Star a model to keep it here.'
-  });
-  if(tab==='pi' && standalone()) main.querySelector('.search-field').before(button('Provider: '+provider,manageProvider,'picker-provider'));
+  if(tab==='pi' && standalone()) panel.prepend(button('Provider: '+provider,manageProvider,'picker-provider'));
+  list.scrollTop=top;
 }
-$('sheetExtra').onclick=()=>{
-  if(sheet!=='models') return;
-  panel.append(el('div','caption','Appearance'),appearanceOptions());
-  panel.lastElementChild.scrollIntoView({block:'nearest'});
-};
 $('changes').onclick=()=>reviewRequest('changes','Git changes');
 function setTokens(count) {
   threadTokens=count;
@@ -910,10 +995,11 @@ $('review').onclick=showApproval;
 function sync() {
   const ready=phase==='ready',choosing=phase==='choose',harness=ownHarness();
   const modelName=choosing?'Choose harness':selectedModel?.name || selectedModel?.id || 'Model';
+  const shownLevel=!choosing && level && level!=='off'?effortLabel(level):'';
   try {
-    $('model').replaceChildren(harness?harnessMark(harness):icon('layers'),el('span','',modelName),icon('down'));
+    $('model').replaceChildren(harness?harnessMark(harness):icon('layers'),el('span','',modelName),...(shownLevel?[el('em','',shownLevel)]:[]),icon('down'));
     $('model').setAttribute('aria-label',choosing?'Choose a harness and model':
-      `${HARNESSES[harness] || 'Harness'}, model and reasoning: ${modelName}${level?', '+level:''}`);
+      `${HARNESSES[harness] || 'Harness'}, model and reasoning: ${modelName}${shownLevel?', '+shownLevel:''}`);
     $('chooseModel').disabled=$('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('artifacts').disabled=$('context').disabled=$('usage').disabled=!ready;
     $('newSubagent').disabled=!ready || stopping || needsProvider();
     $('newSubagent').hidden=current?.depth>=2;
@@ -934,7 +1020,7 @@ function resize() {
   const filled=!!(draft.value || images.length || importing);
   const choosing=phase==='choose';
   // Keep the harness button in view until one is chosen.
-  const mode=editing?'editing':filled || choosing?'filled':'compact';
+  const mode=editing?'editing':filled || choosing || sheet==='quick'?'filled':'compact';
   const composer=$('composer');
   if(composer.dataset.mode!==mode) {composer.dataset.mode=mode;scroll();}
   $('collapse').hidden=!editing;
@@ -1063,7 +1149,12 @@ function problem(e) {
     return;
   }
   if(e.command==='get_available_models') return liveModels({error:e.error});
-  if(e.command==='get_available_thinking_levels') {levels=[];if(sheet==='models') renderPicker();return;}
+  if(e.command==='get_available_thinking_levels') {levels=[];refreshPicker();return;}
+  if(e.command==='set_thinking_level') {
+    if(e.id!==quietLevel) toast(e.error);
+    rpc('get_state');return;
+  }
+  if(e.command==='set_model') {wantedLevel=null;if(pickerOpen()) rpc('get_available_thinking_levels');}
   if(e.command==='steer') {
     const payload=steering.get(e.id);steering.delete(e.id);
     if(payload) recover(payload.message,payload.images);
@@ -1172,10 +1263,19 @@ window.receive=e=>{
       if(e.lineage) rememberAgents([e.lineage.self,...e.lineage.children].filter(Boolean));
       if(e.harness) current.harness=e.harness;
       if(current.parent && e.model) current.model={id:e.model.id,name:e.model.name};
-      selectedModel=e.model;level=e.level;sync();break;
-    case 'changed':rpc('get_state');break;
+      {
+        const moved=selectedModel?.id!==e.model?.id || selectedModel?.provider!==e.model?.provider;
+        selectedModel=e.model;level=e.level;sync();
+        if(moved) refreshPicker();else effort?.sync();
+        applyWantedLevel();
+      }
+      break;
+    case 'changed':rpc('get_state');if(!levels && pickerOpen()) rpc('get_available_thinking_levels');break;
     case 'models':liveModels({models:e.models});break;
-    case 'levels':levels=e.levels;renderPicker();break;
+    case 'levels': {
+      const same=levels && levels.join()===e.levels.join();
+      levels=e.levels;if(!same) refreshPicker();break;
+    }
     case 'history':
       syncThought();activity='';setTokens(e.tokens || 0);
       if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
@@ -1189,7 +1289,7 @@ window.receive=e=>{
         }
         clearPending();
       }
-      sync();following=true;scroll();break;
+      sync();following=true;scroll();applyWantedLevel();break;
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
       approval=e;setRun(current.session,'Review');updateActivity();
