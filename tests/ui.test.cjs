@@ -523,12 +523,27 @@ test('rich Markdown renders nested structure, tables, tasks and literal HTML wit
   assert.equal(answer.querySelector('td').textContent,'key');
   assert.equal(answer.querySelectorAll('[role=link]').length,1);
   answer.querySelector('[role=link]').click();assert.deepEqual(copied,['https://example.com/docs']);
-  assert.equal(answer.querySelector('img,script,iframe,a'),null);
+  assert.equal(answer.querySelector('script,iframe,a'),null);
   assert.match(answer.textContent,/<img src=x onerror=/);
+  assert.match(answer.textContent,/\[Image: Remote\]/);
   const fence=answer.querySelector('.block pre');
   assert.equal(fence.textContent,'const ticks = "```";');
   assert(fence.querySelector('.hljs-keyword'));
   assert.equal(document.querySelectorAll('.markdown-table').length,1);
+});
+
+test('Markdown loads local images through the bridge, including outside the workspace',()=>{
+  const {$,emit,start,sent}=app();start();
+  emit('answer',{body:'![Shot](shots/ui.png)'});
+  const request=sent.at(-1);assert.equal(request.type,'artifact');assert.equal(request.path,'shots/ui.png');
+  const img=$('messages').querySelector('img.markdown-image');
+  assert.equal(img.alt,'Shot');assert(!img.src);
+  emit('artifact',{id:request.id,format:'image/png',body:'Zg=='});
+  assert.match(img.src,/^data:image\/png;base64,/);
+  emit('answer',{body:'![Bad](../missing.png)'});
+  const failed=sent.at(-1);
+  emit('error',{command:'artifact',id:failed.id,error:'Missing'});
+  assert.equal($('messages').querySelectorAll('.markdown-image')[1].textContent,'[Image: Bad]');
 });
 
 test('Mermaid fences open isolated native previews with exact source and theme, including Markdown snippets',()=>{

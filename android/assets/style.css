@@ -315,6 +315,7 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .markdown hr {border:0;border-top:1px solid var(--soft);margin:20px 0}
 .markdown-link[role=link] {color:var(--accent);text-decoration:underline;cursor:pointer}
 .markdown-image {color:var(--dim)}
+.markdown img.markdown-image {display:block;max-width:100%;height:auto;margin:12px 0;border-radius:var(--small)}
 .markdown-table {overflow-x:auto;margin:12px 0;overscroll-behavior-x:contain}
 .markdown table {border-collapse:collapse;font-size:.875em;min-width:100%}
 .markdown :is(th,td) {border:1px solid var(--soft);padding:8px 12px;min-width:80px;vertical-align:top}

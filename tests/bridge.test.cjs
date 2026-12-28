@@ -343,12 +343,16 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   fs.writeFileSync(path.join(cwd,'app.js'),'const ok = true;\n');
   send({type:'file',path:'app.js'});assert.match((await next('file')).body,/const ok/);
   fs.writeFileSync(path.join(home,'outside.md'),'private');fs.symlinkSync('../outside.md',path.join(cwd,'link.md'));
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+  fs.writeFileSync(path.join(home,'outside.png'),png);
   for(const file of ['../outside.md','link.md','test.txt']) {
     send({type:'artifact',path:file});await next('error');
     if(file==='test.txt') continue;
     send({type:'file',path:file});await next('error');
     send({type:'save_file',path:file,body:'x',force:true});await next('error');
   }
+  send({type:'artifact',path:'../outside.png'});assert.equal((await next('artifact')).format,'image/png');
+  send({type:'artifact',path:path.join(home,'outside.png')});assert.equal((await next('artifact')).format,'image/png');
   assert.equal(fs.readFileSync(path.join(home,'outside.md'),'utf8'),'private');
   send({type:'bash',command:'pwd'});await next('error');
   send({type:'steer',message:'idle'});await next('error');

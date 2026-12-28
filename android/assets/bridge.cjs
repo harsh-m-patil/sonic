@@ -86,8 +86,21 @@ function inside(cwd,file) {
   if(relative==='..' || relative.startsWith('../')) throw Error('Outside this workspace.');
   return target;
 }
-function readLocal(cwd,file,limit) {
-  const fd=fs.openSync(inside(cwd,file),fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+function underHome(file) {
+  const target=fs.realpathSync(file),root=fs.realpathSync(home);
+  const relative=path.relative(root,target);
+  if(relative==='..' || relative.startsWith('../')) throw Error('Outside reachable files.');
+  return target;
+}
+function resolvePath(cwd,file,allowOutsideWorkspace) {
+  const target=fs.realpathSync(path.isAbsolute(file)?file:path.resolve(cwd,file));
+  if(allowOutsideWorkspace) return underHome(target);
+  const relative=path.relative(cwd,target);
+  if(relative==='..' || relative.startsWith('../')) throw Error('Outside this workspace.');
+  return target;
+}
+function readLocal(cwd,file,limit,allowOutsideWorkspace=false) {
+  const fd=fs.openSync(resolvePath(cwd,file,allowOutsideWorkspace),fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
   try {
     const stat=fs.fstatSync(fd);
     if(!stat.isFile()) throw Error('Not a regular file.');
@@ -109,7 +122,7 @@ function artifact(cwd,file) {
   const format=formatOf(file);
   if(!format) throw Error('Unsupported file type.');
   const image=format.startsWith('image/');
-  const data=readLocal(cwd,file,image?3*1024*1024:256*1024);
+  const data=readLocal(cwd,file,image?3*1024*1024:256*1024,image);
   return {path:file,name:path.basename(file),format,body:data.toString(image?'base64':'utf8')};
 }
 

@@ -1207,6 +1207,7 @@ function problem(e) {
   if(e.command==='subagent') {toast(e.error);return;}
   if(e.command==='browse'){if(sheet==='folders' && (!e.id || e.id===folderRequest)){showFolders(null);panel.append(el('p','error',e.error));}return;}
   if(['open','get_messages','get_state'].includes(e.command)){failed(e.error);return;}
+  if(e.command==='artifact' && markdownImageResult(e)) return;
   if(['changes','artifacts','artifact'].includes(e.command)) return reviewResult(e);
   if(e.command==='file') return fileResult(e);
   if(e.command==='save_file') return saveResult(e);
@@ -1333,7 +1334,8 @@ window.receive=e=>{
       reconnectImages=null;rollLink(e);break;
     }
     case 'folders':showFolders(e);break;
-    case 'changes':case 'artifacts':case 'artifact':reviewResult(e);break;
+    case 'changes':case 'artifacts':case 'artifact':
+      if(!markdownImageResult(e)) reviewResult(e);break;
     case 'file':fileResult(e);break;
     case 'save_file':saveResult(e);break;
     case 'context':contextResult(e);break;
