@@ -15,6 +15,17 @@ function sonicRuntimeRoot() {
   return roots.find(root => fs.existsSync(path.join(root, 'node_modules', '@earendil-works', 'pi-durable'))) || roots[0];
 }
 
+// Reuse compiled engine code between launches. Not an environment variable: the
+// agents' own Node commands would inherit it.
+function enableCodeCache() {
+  const modules = path.join(sonicRuntimeRoot(), 'node_modules');
+  try {if (fs.existsSync(modules)) require('node:module').enableCompileCache?.(path.join(modules, '.cache', 'sonic'));} catch {}
+}
+// Android kills the bridge, so do not leave saving to a clean exit.
+function saveCodeCache() {
+  try {require('node:module').flushCompileCache?.();} catch {}
+}
+
 // Move an older ~/sonic out of sight, with its sign-ins. People also keep projects
 // under that name, so take the rest only when everything in it is Sonic's.
 function moveSonicHome() {

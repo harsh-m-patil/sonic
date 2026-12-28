@@ -236,6 +236,22 @@ function message(m,history=false) {
   if(history && m.role==='bashExecution') return [{kind:'notice',body:`$ ${m.command}\n${m.output}`}];
   return [];
 }
+// Every event crosses Java into the WebView, so join a reply's small chunks.
+// Any other event sends the waiting text first, which keeps the order.
+function joinDeltas(send,wait=40) {
+  let waiting,timer;
+  const flush=()=>{
+    clearTimeout(timer);
+    const event=waiting;waiting=null;
+    if(event) send(event);
+  };
+  return event=>{
+    if(event.kind==='delta' && waiting?.epoch===event.epoch) {waiting.body+=event.body;return;}
+    flush();
+    if(event.kind!=='delta') return send(event);
+    waiting={...event};timer=setTimeout(flush,wait);
+  };
+}
 const model=m=>m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
 const commands=new Set(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level',
   'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout']);
@@ -243,6 +259,7 @@ async function main() {
   if(!embedded) {
     try {moveSonicHome();} catch(err) {console.error(err.message);} // The old folder still works for Pi.
   }
+  enableCodeCache();
   const cursorAuth = createCursorAuth();
   const agyAuth = createAgyAuth();
   const timeout=setTimeout(()=>process.exit(1),15000);
@@ -311,12 +328,13 @@ async function main() {
       fs.mkdirSync(dir,{recursive:true,mode:0o700});
       thread={cwd,session,holds:0,harness};
       threads.set(session,thread);
+      const forward=joinDeltas(send);
       const emit=event=>{
         if(threads.get(session)!==thread || thread.closing) return;
         const background=thread!==selected;
         if(event.kind==='user' && event.body) event={...event,body:visibleText(event.body)};
         if(!background || ['approval','idle','closed'].includes(event.kind))
-          send({...event,session,epoch:thread.epoch});
+          forward({...event,session,epoch:thread.epoch});
         if(event.kind==='closed') release(thread);
         else if(event.kind==='idle') retire(thread);
       };
@@ -337,6 +355,7 @@ async function main() {
     thread.epoch=epoch;
     if(model) await thread.command({type:'set_model',provider:model.provider,modelId:model.id});
     await thread.replay();
+    saveCodeCache();
   }
   // With `wait`, resolves to the child's final report. Without it, once the child has started.
   async function launch(info,task,wait) {

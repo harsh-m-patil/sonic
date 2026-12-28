@@ -602,6 +602,25 @@ test('context ring follows passive usage reports and ignores stale or unsized on
   $('ring').click();assert.equal($('veil').dataset.view,'context');assert.equal(sent.at(-1).type,'context');
 });
 
+test('context ring is measured at most every ten seconds during a run, and always when it ends',()=>{
+  let now=100000;
+  class Clock extends Date {constructor(...args) {super(...(args.length?args:[now]));} static now() {return now;}}
+  const {start,emit,rings}=app([],false,null,{Date:Clock});start();
+  const before=rings.length;
+  emit('answer',{body:'One'});emit('answer',{body:'Two'});assert.equal(rings.length,before);
+  now+=10000;emit('answer',{body:'Three'});emit('answer',{body:'Four'});assert.equal(rings.length,before+1);
+  emit('idle');assert.equal(rings.length,before+2);
+});
+
+test('code without a known language stays plain; known code decodes entities as text',()=>{
+  const {$,emit,start}=app();start();
+  const plain='const a = "<b>&amp;</b>";';
+  emit('answer',{body:'```\n'+plain+'\n```\n\n```js\n'+plain+" // it's\n```"});
+  const [bare,js]=$('messages').querySelectorAll('.block pre');
+  assert.equal(bare.textContent,plain);assert.equal(bare.querySelector('span'),null);
+  assert.equal(js.textContent,plain+" // it's");assert(js.querySelector('.hljs-keyword'));assert.equal(js.querySelector('b'),null);
+});
+
 test('composer compacts after sending and steering, while preserving unsent drafts',()=>{
   const {$,start,emit,window,sent}=app();start();
   const editor=$('draft'),mode=()=>$('composer').dataset.mode;
@@ -1434,6 +1453,16 @@ test('$ offers only skills anywhere, and leaves prices and variables alone',()=>
   type('try $re');assert(window.goBack());assert($('suggest').hidden);assert.equal($('composer').dataset.mode,'editing');
   type('try $rev');assert($('suggest').hidden,'stays closed for this word');
   type('try $rev and $a');assert.deepEqual(names(),['animate']);
+});
+
+test('the caret event after a key does not paint the suggestions again',()=>{
+  const {type,offer,document,window,editor,$}=composer();
+  Object.defineProperty(document,'activeElement',{configurable:true,get:()=>editor});
+  editor.focus();type('/');offer();type('/i');
+  const first=$('suggest').firstElementChild,caret=()=>document.dispatchEvent(new window.Event('selectionchange'));
+  // Compare outside assert: printing a DOM node on failure takes minutes.
+  caret();assert($('suggest').firstElementChild===first,'repainted');
+  editor.selectionStart=editor.selectionEnd=1;caret();assert($('suggest').firstElementChild!==first,'follows the caret');
 });
 
 test('@ searches files, ignores late results and keeps pills with the draft',()=>{

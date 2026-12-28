@@ -114,7 +114,7 @@ function suggestNote(sigil,query) {
   return sigil==='$' && !query && !offers.skills.length?`No skills found for ${HARNESSES[ownHarness()] || 'this harness'}.`:'';
 }
 function updateSuggest() {
-  const token=tokenAtCaret();
+  const token=tokenAtCaret(),lists=offers,search=fileSearch;
   if(!token) dismissed=-1;
   if(!token || token.start===dismissed || sheet) return hideSuggest();
   if(token.sigil!=='@') loadOffers();
@@ -123,6 +123,8 @@ function updateSuggest() {
     fileSearch={files:fileSearch.files,query:token.query,state:'loading',id:rpc('files',{query:token.query})};
   }
   const same=suggestion && suggestion.sigil===token.sigil && suggestion.query===token.query;
+  // Each key fires both input and selectionchange. Paint once.
+  if(same && suggestion.start===token.start && suggestion.end===token.end && lists===offers && search===fileSearch) return;
   suggestion={...token,index:same?suggestion.index:0};
   renderSuggest();
 }

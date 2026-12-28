@@ -585,6 +585,22 @@ test('switching harness replaces the open runtime, applies the picked model and 
   const error=await next('error');assert.equal(error.command,'open');assert.match(error.error,/finish/);
 });
 
+test('reply chunks are joined, and sent before any other event', {timeout:10000},async t=>{
+  const prelude=fakeHarnesses+`;openHarness=async(dir,thread,emit)=>({
+    replay:async()=>{emit({kind:'ready'});},close:async()=>{},isBusy:()=>false,
+    command:async()=>{
+      for(const body of ['a','b','c']) emit({kind:'delta',body});
+      emit({kind:'tool',id:'1'});
+      emit({kind:'delta',body:'d'});emit({kind:'delta',body:'e'});
+    }});`;
+  const {home,next,until,send}=await connect(t,true,undefined,{prelude});await next('connected');
+  send({type:'open',session:randomUUID(),cwd:home,epoch:1,harness:'pi'});await until('ready');
+  send({type:'prompt',epoch:1,message:'Go'});
+  const first=await next('delta');assert.equal(first.body,'abc');assert.equal(first.epoch,1);
+  await next('tool');
+  assert.equal((await next('delta')).body,'de'); // By the timer: nothing follows it.
+});
+
 test('harness models list without opening a thread and share one request', {timeout:10000},async t=>{
   const {home,next,send}=await connect(t,true,undefined,{prelude:fakeHarnesses});await next('connected');
   send({type:'harness_models',id:'1',harness:'pi'});send({type:'harness_models',id:'2',harness:'pi'});

@@ -40,11 +40,10 @@ function languageFromTitle(title,pathHint='') {
   return languageFromPath(pathHint || title);
 }
 function codeText(pre) {return pre.dataset.source || pre.textContent;}
+// The only entities highlight.js writes.
+const HLJS_ENTITIES={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#x27;':"'"};
 function decodeEntities(text) {
-  return String(text).replace(/&(?:#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, entity => {
-    const span=document.createElement('span');
-    span.innerHTML=entity;return span.textContent;
-  });
+  return String(text).replace(/&(?:amp|lt|gt|quot|#x27);/g,entity=>HLJS_ENTITIES[entity]);
 }
 function paintSafe(root,html) {
   const allowed=/^hljs-[\w-]+$/;
@@ -67,11 +66,10 @@ function paintSafe(root,html) {
 }
 function highlightValue(text,language) {
   const lang=normalizeLanguage(language);
-  if(typeof hljs==='undefined') return null;
-  try {
-    if(lang) return hljs.highlight(text,{language:lang,ignoreIllegals:true});
-    return hljs.highlightAuto(text,Object.keys(LANG_EXT).map(ext=>LANG_EXT[ext]).filter((v,i,a)=>a.indexOf(v)===i));
-  } catch {return null;}
+  // Never guess: trying every language on a long tool result blocks the UI.
+  if(!lang || typeof hljs==='undefined') return null;
+  try {return hljs.highlight(text,{language:lang,ignoreIllegals:true});}
+  catch {return null;}
 }
 function paintCode(pre,text,language) {
   pre.dataset.source=text;
