@@ -173,19 +173,34 @@ async function openFile(cwd,{path:name,old}) {
   const locked=data===null?'This file was deleted.':Buffer.from(body).equals(data)?'':'Only UTF-8 files can be edited.';
   return {path:file,body,base,removed:data===null,locked,version:data && versionOf(data)};
 }
+function savePath(cwd,name) {
+  const resolved=path.resolve(cwd,name),parent=path.dirname(resolved);
+  const parentReal=fs.realpathSync(parent);
+  const relative=path.relative(cwd,parentReal);
+  if(relative==='..' || relative.startsWith('../')) throw Error('Outside this workspace.');
+  return resolved;
+}
 // Replace the file in one step, and only if it is still the version that was opened.
 function saveFile(cwd,{path:name,body,version,force}) {
   if(typeof name!=='string' || typeof body!=='string') throw Error('Nothing to save.');
-  const bytes=Buffer.from(body),target=inside(cwd,name);
+  const bytes=Buffer.from(body);
   if(bytes.length>editorLimit) throw Error(`Files over ${editorLimit/1024} KB can’t be saved here.`);
-  const stat=fs.lstatSync(target);
-  if(!stat.isFile()) throw Error('Not a regular file.');
-  if(!force && versionOf(fs.readFileSync(target))!==version) return {conflict:true};
-  fs.accessSync(target,fs.constants.W_OK);
+  let target,stat=null;
+  try {target=inside(cwd,name);stat=fs.lstatSync(target);}
+  catch(err) {
+    if(err.message==='Outside this workspace.') throw err;
+    if(err.code!=='ENOENT') throw err;
+    if(!force) return {conflict:true};
+    target=savePath(cwd,name);
+  }
+  if(stat && !stat.isFile()) throw Error('Not a regular file.');
+  if(stat && !force && versionOf(fs.readFileSync(target))!==version) return {conflict:true};
+  const mode=stat?stat.mode & 0o7777:0o644;
+  if(stat) fs.accessSync(target,fs.constants.W_OK);
   const temp=path.join(path.dirname(target),`.${randomUUID()}.sonic`);
   try {
     const fd=fs.openSync(temp,'wx',0o600);
-    try {fs.writeFileSync(fd,bytes);fs.fchmodSync(fd,stat.mode & 0o7777);fs.fsyncSync(fd);}
+    try {fs.writeFileSync(fd,bytes);fs.fchmodSync(fd,mode);fs.fsyncSync(fd);}
     finally {fs.closeSync(fd);}
     fs.renameSync(temp,target);
   } catch(err) {fs.rmSync(temp,{force:true});throw err;}

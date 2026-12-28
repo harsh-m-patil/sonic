@@ -887,8 +887,39 @@ test('editing saves with the original line endings and guards newer changes and 
   $('content').querySelector('.primary').click();assert.equal(sent.at(-1).force,true);
   emit('save_file',{id:sent.at(-1).id,version:'v3'});
   assert.equal($('editorEdit').textContent,'Edit');assert.deepEqual(calls.findLast(c=>c[0]==='setEditable'),['setEditable',false]);
-  $('editorEdit').click();made.type('lost?\n');emit('offline',{error:'Gone'});
-  assert.equal(JSON.parse(local.get('unsaved')).body,'lost?\n');assert.equal(JSON.parse(local.get('unsaved')).version,'v3');
+  $('editorEdit').click();made.type('lost?\n');  emit('offline',{error:'Gone'});
+  const kept=Object.values(JSON.parse(local.get('unsaved')))[0];
+  assert.equal(kept.body,'lost?\n');assert.equal(kept.version,'v3');
+});
+
+test('unsaved recovery is kept separately for each file',async()=>{
+  const {$,made,sent,reply,emit,local}=await review();
+  await reply({path:'src/a.js',body:'a\n'});
+  $('editorEdit').click();made.type('A\n');
+  $('editorNext').click();
+  await reply({path:'src/b.js',body:'b\n'});
+  $('editorEdit').click();made.type('B\n');
+  $('editorPrevious').click();
+  await reply({path:'src/a.js',body:'server\n'});
+  assert.equal(made.options.body,'A\n');
+  assert.equal(JSON.parse(local.get('unsaved'))[`${home}\nsrc/b.js`].body,'B\n');
+});
+
+test('editing a review comment counts as a denial reason during approval',async()=>{
+  const {$,made,sent,emit,reply,local}=await review();await reply();
+  made.options.onLine({side:'new',line:1},false);$('noteText').value='first';$('noteAdd').onclick();
+  const id=JSON.parse([...local].find(([k])=>k.startsWith('notes:'))[1])[0].id;
+  emit('ready',{busy:true});
+  emit('approval',{id:'ap',body:'npm test'});
+  assert.equal($('deny').textContent,'Deny');
+  made.options.onNote(id);
+  $('noteText').value='updated';$('noteAdd').click();
+  $('editorComments').click();
+  assert.equal($('deny').textContent,'Deny and send');
+  $('deny').click();
+  assert.equal(sent.at(-1).value,'Deny');
+  assert.equal(sent.at(-2).type,'steer');
+  assert.match(sent.at(-2).message,/updated/);
 });
 
 test('unsaved text returns when its file opens again; locked files stay read-only',async()=>{

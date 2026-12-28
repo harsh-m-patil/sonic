@@ -998,7 +998,7 @@ function updateActivity(next,thinking=false) {
 }
 // Approvals sit above the composer, so the conversation stays readable.
 let docked=null;
-const draftState=()=>images.length+':'+notes.map(note=>note.id)+':'+draft.value;
+const draftState=()=>images.length+':'+notes.map(note=>`${note.id}\x1f${note.body}`).join('\x1e')+':'+draft.value;
 // Text already in the editor when the question arrived isn't a reason to deny it.
 const hasReason=()=>!!approval && !$('steer').hidden && draftState()!==approval.draft;
 function decide(request,value) {

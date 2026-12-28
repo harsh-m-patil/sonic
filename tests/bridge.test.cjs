@@ -328,6 +328,10 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   send({...save,force:true});const saved=await next('save_file');
   assert.equal(fs.readFileSync(path.join(cwd,'test.txt'),'utf8'),'mine\n');assert.equal(fs.statSync(path.join(cwd,'test.txt')).mode&0o777,0o755);
   send({...save,body:'again\n',version:saved.version});assert(!(await next('save_file')).conflict);
+  fs.unlinkSync(path.join(cwd,'test.txt'));
+  send(save);assert((await next('save_file')).conflict);
+  send({...save,force:true});const recreated=await next('save_file');
+  assert.equal(fs.readFileSync(path.join(cwd,'test.txt'),'utf8'),'mine\n');assert.equal(recreated.version,createHash('sha256').update('mine\n').digest('hex'));
   assert(!fs.readdirSync(cwd).some(file=>file.endsWith('.sonic')));
   fs.renameSync(path.join(cwd,'test.txt'),path.join(cwd,'moved.txt'));
   send({type:'file',path:'moved.txt',old:'test.txt'});assert.equal((await next('file')).base,'before\n');

@@ -50,12 +50,12 @@ async function fileResult(e) {
   Object.assign(opened,{path:e.path,version:e.version,rawBase:e.base,eol:text.eol,removed:!!e.removed,
     locked:e.locked || (text.mixed?'This file mixes line endings, so it can’t be edited here.':'')});
   let body=text.body;
-  const kept=readUnsaved();
-  if(kept?.cwd===current.cwd && kept.path===e.path) {
+  const kept=readUnsaved(current.cwd,e.path);
+  if(kept) {
     if(!opened.locked && kept.body!==body) {
       // An older version makes saving ask before it replaces newer changes.
       opened.version=kept.version;body=kept.body;opened.editing=opened.dirty=true;toast('Unsaved changes restored.');
-    } else store('unsaved','');
+    } else clearUnsaved(current.cwd,e.path);
   }
   opened.comparable=!opened.removed && committed!=null && committed!==body;
   opened.diff=opened.comparable && !!opened.diff;
@@ -154,12 +154,29 @@ function settleNotes(body) {
 }
 
 // Editing
-function readUnsaved() {
-  try {return JSON.parse(localStorage.getItem('unsaved') || 'null');} catch {return null;}
+function unsavedKey(cwd,file) {return cwd+'\n'+file;}
+function readUnsavedStore() {
+  try {
+    const raw=JSON.parse(localStorage.getItem('unsaved') || 'null');
+    if(!raw) return {};
+    if(raw.cwd && raw.path && 'body' in raw) return {[unsavedKey(raw.cwd,raw.path)]:raw}; // Older single-file shape.
+    return typeof raw==='object' && !Array.isArray(raw)?raw:{};
+  } catch {return {};}
+}
+function writeUnsavedStore(all) {
+  if(!Object.keys(all).length) store('unsaved','');
+  else store('unsaved',JSON.stringify(all));
+}
+function readUnsaved(cwd,file) {return readUnsavedStore()[unsavedKey(cwd,file)] || null;}
+function clearUnsaved(cwd,file) {
+  const all=readUnsavedStore();delete all[unsavedKey(cwd,file)];writeUnsavedStore(all);
 }
 // Android can end Sonic in the background, and a lost connection closes this page.
 function keepUnsaved() {
-  if(opened?.dirty && code && current) store('unsaved',JSON.stringify({cwd:current.cwd,path:opened.path,version:opened.version,body:code.text()}));
+  if(!opened?.dirty || !code || !current) return;
+  const all=readUnsavedStore();
+  all[unsavedKey(current.cwd,opened.path)]={cwd:current.cwd,path:opened.path,version:opened.version,body:code.text()};
+  writeUnsavedStore(all);
 }
 function editFile() {
   if(opened.locked) return toast(opened.locked);
@@ -190,7 +207,7 @@ function saveResult(e) {
       button('Keep editing',close));
     return;
   }
-  opened.version=e.version;store('unsaved','');
+  opened.version=e.version;clearUnsaved(current.cwd,opened.path);
   const places=new Map(code.places().map(place=>[place.id,place]));
   setNotes(notes.map(note=>places.has(note.id)?{...note,...places.get(note.id),quote:code.lines('new',places.get(note.id).line,places.get(note.id).end)}:note));
   stopEditing();
@@ -200,7 +217,7 @@ function saveResult(e) {
   opened.stats=opened.comparable?code.stats():null;
   paintEditor();toast('Saved.');then?.();
 }
-function discardEdits() {opened.editing=opened.dirty=false;store('unsaved','');}
+function discardEdits() {opened.editing=opened.dirty=false;if(opened && current) clearUnsaved(current.cwd,opened.path);}
 function reopenFile() {
   const {files,index,path,old,diff,back}=opened;
   openEditor(files?{files,index,diff,back}:{path,old,diff,back});
