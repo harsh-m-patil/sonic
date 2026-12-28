@@ -142,6 +142,12 @@ const SETTINGS_PAGES={
     return [...(state==='Signed in'?[el('p','','You’re signed in to Antigravity.')]:agySignIn()),
       ...(agyLogin || state==='Not signed in'?[]:[button('Sign out of Antigravity',()=>agyAuth('logout'),'secondary danger')])];
   }},
+  approvals:{title:()=>'Approvals',render:()=>[
+    el('p','','What agents can do in new threads without asking.'),
+    settingsGroup(...approvalRows(Object.keys(APPROVALS).filter(id=>id!=='auto' || termuxRuntime()),defaultApprovals(),
+      mode=>{store('approvals',mode);refreshSettings('approvals');}).children),
+    settingsNote((termuxRuntime()?'Only Claude has Auto. Other agents use Accept edits instead. ':'')+
+      'Change an open thread from its ⋯ menu. Threads you’ve already started keep their own setting.')]},
   usage:{title:()=>'Usage',render:()=>usagePage()},
   appearance:{title:()=>'Appearance',render:()=>[settingsCaption('Theme'),appearanceOptions(),
     settingsNote('System follows your phone’s light or dark theme.')]},
@@ -166,7 +172,7 @@ function settingsHub() {
     settingsCaption('Workspace'),settingsGroup(
       settingsPageLink('runtime','terminal','',termuxRuntime()?'Termux':'Bundled tools'),
       ...(standalone()?[settingsLink('layers','Model provider','',provider || 'Not connected',manageProvider)]:[]),
-      settingsPageLink('agents','promptIcon'),settingsPageLink('usage','chartIcon')),
+      settingsPageLink('agents','promptIcon'),settingsPageLink('approvals','shield','',APPROVALS[defaultApprovals()][0]),settingsPageLink('usage','chartIcon')),
     settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',theme),notificationRow()),
     settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),plainRow('help','Version','',appVersion()))];
 }
@@ -176,6 +182,7 @@ function settingsMatches(query) {
   const index=[[SETTINGS_PAGES.runtime.title(),'runtime bundled tools termux connection disconnect',open('runtime')],
     ...(standalone()?[['Model provider','api key account sign in out login',manageProvider]]:[]),
     ...Object.entries(HARNESSES).map(([id,name])=>[name,'agent harness account sign in out',open(termux && SETTINGS_PAGES[id]?id:'agents')]),
+    ['Approvals','permissions ask accept edits auto full access yolo commands',open('approvals')],
     ['Usage','tokens cost price spend stats sessions models',open('usage')],
     ['Theme','appearance dark light system color colour',open('appearance')],
     ['Notifications','alerts permissions',()=>Device.settings()],

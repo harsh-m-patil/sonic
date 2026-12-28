@@ -15,7 +15,7 @@ const harnessSource = fs.readFileSync(path.join(__dirname, '../android/assets/ha
   .replace(/const path = require\('node:path'\);\n/, '');
 let embedded = false;
 const sandbox = {fs, path, sonicEmbedded: () => embedded, exports: {}};
-vm.runInNewContext(`${harnessSource}\nexports.readMeta=readMeta;exports.writeMeta=writeMeta;exports.resolveHarness=resolveHarness;`, sandbox);
+vm.runInNewContext(`${harnessSource}\nexports.readMeta=readMeta;exports.writeMeta=writeMeta;exports.resolveHarness=resolveHarness;Object.assign(exports,{approvalMode,mustAsk,loadMode,changeMode,editReview});`, sandbox);
 const {readMeta, writeMeta, resolveHarness} = sandbox.exports;
 
 test('stored threads without metadata fall back to Pi and keep an explicit harness', () => {
@@ -32,6 +32,21 @@ test('switching harness away from OpenCode clears opencodeSessionId', () => {
   assert.equal(resolveHarness(pocket, session, 'pi'), 'pi');
   assert.equal(readMeta(pocket, session).opencodeSessionId, undefined);
 });
+test('approval modes: only Claude has auto, and a started thread keeps its own', async () => {
+  const {approvalMode, mustAsk, loadMode, changeMode} = sandbox.exports, own = '00000000-0000-4000-8000-000000000002';
+  assert.deepEqual(['ask', 'edits', 'auto', 'full'].map(m => ['commands', 'edits', 'actions'].filter(k => mustAsk(approvalMode(m, 'pi'), k)).join()),
+    ['commands,edits,actions', 'commands', 'commands', '']);
+  const thread = {session: own, harness: 'cursor'}, load = (harness, wanted) => {loadMode(pocket, thread, harness, wanted);return thread.mode;};
+  assert.equal(load('cursor'), 'edits', 'threads from before the setting');
+  assert.equal(load('cursor', 'auto'), 'edits');
+  assert.equal(load('claude', 'full'), 'auto', 'moving to Claude gets the chosen mode back');
+  await assert.rejects(changeMode(pocket, thread, 'auto'), /does not support/);
+  thread.applyMode = async () => {throw Error('refused');};
+  await assert.rejects(changeMode(pocket, thread, 'full'), /refused/);
+  assert.equal(readMeta(pocket, own).approvals, 'auto', 'a refused change is not saved');
+  assert.equal(sandbox.exports.editReview('/w', '/w/a/b.js', '@@ -1 +1 @@').body, 'a/b.js\n@@ -1 +1 @@');
+});
+
 test('bundled tools refuse other harnesses without rewriting the thread', () => {
   writeMeta(pocket, session, {harness: 'cursor', agentId: 'agent-1'});
   embedded = true;

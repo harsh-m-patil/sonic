@@ -56,7 +56,7 @@ function findModel(models, wanted) {
 const subagentTitle = task => String(task ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
 
 // Settle everything a child needs up front, so a restarted delegation repeats it exactly.
-async function planSubagents(tasks, {session, cwd, lineage, harness, selection}, deps) {
+async function planSubagents(tasks, {session, cwd, lineage, harness, selection, mode}, deps) {
   const depth = (lineage?.self?.depth || 0)+1;
   if (depth > 2) throw Error('Subagents can nest two levels deep.');
   if (!Array.isArray(tasks) || !tasks.length || tasks.length > 3) throw Error('Provide one to three tasks.');
@@ -68,7 +68,8 @@ async function planSubagents(tasks, {session, cwd, lineage, harness, selection},
       model = findModel(await deps.models(id), String(wanted));
       if (!model) throw Error(`${id} has no model “${wanted}”. Use subagent_models to find one.`);
     }
-    return {session: randomUUID(), parent: session, cwd, depth, time: Date.now(), title: subagentTitle(task), harness: id, model, level};
+    return {session: randomUUID(), parent: session, cwd, depth, time: Date.now(), title: subagentTitle(task), harness: id, model, level,
+      approvals: approvalMode(mode, id)}; // Delegating must not get around the parent's approvals.
   }));
   return JSON.parse(JSON.stringify(children)); // Stored as JSON: drop undefined fields.
 }
@@ -118,7 +119,7 @@ function subagentHost(dir, thread, emit, launch, seed, deps) {
   let runtime, turn;
 
   async function delegate(tasks, wait) {
-    const children = await planSubagents(tasks, {session, cwd, lineage, harness, selection: runtime.selection()}, deps);
+    const children = await planSubagents(tasks, {session, cwd, lineage, harness, selection: runtime.selection(), mode: thread.mode}, deps);
     lineage = {...lineage, children: [...lineage.children, ...children]};
     update({lineage});
     return subagentReports(children, await Promise.allSettled(children.map((child, i) => launch(child, tasks[i].task, wait))));

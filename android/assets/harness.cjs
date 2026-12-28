@@ -47,11 +47,47 @@ function resolveHarness(dir, session, requested) {
   return harness;
 }
 
+// What runs without asking. ask: nothing but reading. edits: file edits. auto: whatever
+// Claude's own safety check allows. full: everything.
+const APPROVAL_MODES = ['ask', 'edits', 'auto', 'full'];
+const approvalMode = (mode, harness) =>
+  !APPROVAL_MODES.includes(mode) || mode === 'auto' && harness !== 'claude' ? 'edits' : mode;
+// Work is 'commands', 'edits' or 'actions', which is anything else a harness asks about.
+const mustAsk = (mode, kind) => mode === 'ask' || mode !== 'full' && kind === 'commands';
+const deniedNote = kind => ({commands: 'Command', edits: 'Edit'}[kind] || 'Action')+' not approved. Do not retry it.';
+
+function saveMode(dir, thread, mode) {
+  writeMeta(dir, thread.session, {...readMeta(dir, thread.session), approvals: mode});
+  thread.mode = mode;
+}
+// A thread keeps the mode it started with. Older threads accepted edits.
+function loadMode(dir, thread, harness, wanted) {
+  const {approvals} = readMeta(dir, thread.session);
+  if (!approvals && APPROVAL_MODES.includes(wanted)) saveMode(dir, thread, wanted);
+  thread.mode = approvalMode(approvals || wanted, harness);
+}
+async function changeMode(dir, thread, mode) {
+  if (!APPROVAL_MODES.includes(mode) || approvalMode(mode, thread.harness) !== mode) throw Error('This harness does not support that approval mode.');
+  await thread.applyMode?.(mode);
+  saveMode(dir, thread, mode);
+}
+
+// An edit as the approval card shows it: the file, then what changes, as [before, after] pairs or a ready diff.
+function editReview(cwd, file, edits) {
+  const name = path.relative(cwd, path.resolve(cwd, String(file)));
+  const lines = (mark, value) => value == null || value === '' ? [] :
+    (typeof value === 'string' ? value : JSON.stringify(value)).replace(/\n$/, '').split('\n').map(line => mark+line);
+  const body = [name, ...(typeof edits === 'string' ? [edits] : edits.flatMap(([before, after]) => [...lines('- ', before), ...lines('+ ', after)]))].join('\n');
+  return {title: 'Edit '+path.basename(name), action: true, grant: 'edits',
+    body: body.length > 8000 ? body.slice(0, 8000)+'\n… Preview truncated' : body};
+}
+
 // New threads always name the harness the user picked. Pi is only the fallback
 // for threads stored before harnesses were recorded.
 async function openHarness(dir, thread, emit, launch, seed, requestedHarness, deps) {
   const harness = resolveHarness(dir, thread.session, requestedHarness);
   thread.harness = harness;
+  loadMode(dir, thread, harness, seed ? seed.info.approvals : thread.approvals);
   if (harness === 'pi') return deps.openDurable(dir, thread, emit, launch, seed, deps);
   const [install, open] = {
     cursor: [ensureCursorSdkInstalled, deps.openCursor],

@@ -37,6 +37,7 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 ## Using it
 
 - **Inbox:** running tasks, approvals and failures. Long-press a thread to pin, snooze, settle or archive it.
+- **Approvals:** **⋯ → Approvals**, or the button beside the context ring, sets what a thread does without asking: **Ask**, **Accept edits** (default), **Auto** (Claude only, using Claude's own safety check) or **Full access**. Subagents inherit it. Set the default for new threads in **Settings → Approvals**.
 - **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
 - **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
 - **Review:** **⋯ → Git changes** for diffs, **⋯ → Preview artifacts** for files.
@@ -45,7 +46,7 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 
 ## Security
 
-- **Edits run without approval.** Shell commands ask first, but are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.
+- **By default, edits run without approval** and shell commands ask first. **Full access** never asks. Commands are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.
 - Pi provider credentials are encrypted with Android Keystore. That does not protect them from malicious code running as Sonic.
 
 ## Back up
@@ -80,13 +81,14 @@ Sonic does not install the Claude CLI. `claude` must be in `$PREFIX/bin` or `~/.
 ## Using it
 
 - **Inbox:** running tasks, approvals and failures. Long-press a thread to pin, snooze, settle or archive it.
+- **Approvals:** **⋯ → Approvals**, or the button beside the context ring, sets what a thread does without asking: **Ask**, **Accept edits** (default), **Auto** (Claude only, using Claude's own safety check) or **Full access**. Subagents inherit it. Set the default for new threads in **Settings → Approvals**.
 - **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
 - **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
 - **Review:** **⋯ → Git changes** for diffs, **⋯ → Preview artifacts** for files.
 
 ## Security
 
-- **Edits run without approval.** Shell commands ask first, but are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.
+- **By default, edits run without approval** and shell commands ask first. **Full access** never asks. Commands are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.
 - Pi provider credentials are encrypted with Android Keystore. That does not protect them from malicious code running as Sonic.
 
 ## Back up

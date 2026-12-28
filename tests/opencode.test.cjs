@@ -35,6 +35,27 @@ test('saved messages keep tools, failures and images', () => {
   assert.equal(rows[0].imageCount, 1);assert(rows[5].failed);
 });
 
+test('ask mode reviews edits as well as commands; full access answers by itself', async () => {
+  const full = read('opencode.cjs'), events = [], replies = [], thread = {mode: 'ask'};
+  const rules = full.slice(full.indexOf('  const rule = '), full.indexOf('  // The server may have restarted'));
+  const gate = full.slice(full.indexOf('  const showApproval ='), full.indexOf('  function settle('));
+  const asking = full.slice(full.indexOf('  function ask('), full.indexOf('  function receive('));
+  const {ask, tools, approvals, permissions} = new Function('fs', 'path', 'thread', 'emit', 'connect', read('harness.cjs')+`
+    const mcpName='sonic_1',session='s',cwd='/w',stopping=false,granted=new Set(),approvals=[],tools=new Map(),format={};
+    const opencodeTool=()=>({title:undefined});
+    ${rules}${gate}${asking}
+    return {ask,tools,approvals,permissions};`)(fs, path, thread, e => events.push(e),
+    async () => ({permission: {reply: async r => replies.push(r)}}));
+  const effect = (mode, action) => permissions(mode).findLast(r => r.action === action)?.effect;
+  assert.deepEqual([effect('ask', 'edit'), effect('edits', 'edit'), effect('full', 'shell')], ['ask', undefined, 'ask']);
+  tools.set('c', {input: {path: 'a.js', oldString: 'one', newString: 'two'}});
+  ask({id: '1', sessionID: 'x', action: 'edit', resources: ['a.js'], source: {id: 'c'}});
+  assert.deepEqual(events, [{kind: 'approval', id: 's:1', title: 'Edit a.js', body: 'a.js\n- one\n+ two', action: true, grant: 'edits'}]);
+  approvals.length = 0;thread.mode = 'full';
+  ask({id: '2', sessionID: 'x', action: 'shell', resources: ['ls']});await new Promise(setImmediate);
+  assert.equal(events.length, 1);assert.deepEqual(replies, [{sessionID: 'x', requestID: '2', decision: 'once'}]);
+});
+
 test('a folder that is still loading never settles for a partial model list', async () => {
   const model = id => ({id, providerID: 'p', name: id, enabled: true, capabilities: {input: ['text']}, limit: {context: 1}});
   const runtime = replies => {

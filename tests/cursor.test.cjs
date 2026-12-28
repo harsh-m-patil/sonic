@@ -115,14 +115,37 @@ test('cached tokens are counted once: Cursor includes them in the prompt', () =>
   assert.deepEqual(plain(cursorUsage({})), {input: 0, output: 0, cacheRead: 0, cacheWrite: 0});
 });
 
+test('parallel approvals queue, and a task grant covers one kind of work', async () => {
+  const full = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cjs'), 'utf8');
+  const harness = fs.readFileSync(path.join(__dirname, '../android/assets/harness.cjs'), 'utf8');
+  const gate = full.slice(full.indexOf('  const showApproval ='), full.indexOf('  const listModels ='));
+  const events = [], thread = {mode: 'ask'};
+  const {ask, approvals, granted, answerApproval} = vm.runInNewContext(`(() => {${harness}
+    const granted=new Set(),approvals=[],stopping=false,closing=false;
+    ${gate}
+    return {ask:toolApproval(),approvals,granted,answerApproval};
+  })()`, {fs, path, thread, session: 's', cwd: '/w', emit: e => events.push(JSON.parse(JSON.stringify(e)))});
+  const shell = ask({kind: 'shell', toolCallId: '1', command: 'ls'});
+  const write = ask({kind: 'write', toolCallId: '2', path: '/w/a.js', diff: '-a\n+b'});
+  assert.deepEqual(events, [{kind: 'approval', id: 's:1', body: 'ls'}]);
+  answerApproval(approvals[0], false);
+  assert.match((await shell).reason, /Command not approved/);
+  assert.deepEqual(events.at(-1), {kind: 'approval', id: 's:2', title: 'Edit a.js', body: 'a.js\n-a\n+b', action: true, grant: 'edits'});
+  answerApproval(approvals[0], true);assert.equal((await write).kind, 'approved');
+  granted.add('edits');assert.equal((await ask({kind: 'delete', path: '/w/a.js'})).kind, 'approved');
+  void ask({kind: 'mcp', toolCallId: '3', serverName: 'x', toolName: 'y', args: {}});assert.match(events.at(-1).body, /^mcp: .*"toolName":"y"/);
+  approvals.length = 0;thread.mode = 'edits';assert.equal((await ask({kind: 'mcp'})).kind, 'approved');
+  thread.mode = 'full';assert.equal((await ask({kind: 'shell', command: 'ls'})).kind, 'approved');
+});
+
 // Run the real turn code with a stand-in run.
 test('each turn reports only its own tokens, and a stopped reply keeps its text', async () => {
   const full = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cjs'), 'utf8');
   const turn = full.slice(full.indexOf('  function unsentTokens()'), full.indexOf('  async function startSend('));
   const events = [];
   const api = vm.runInNewContext(`(() => {
-    let turnTokens=0,activeRun,busy,granted,pending,shown,stopping=false,partial='',lastOutboundPrompt=null;
-    const clearInterruptedPrompt=()=>{},cursorFinalAnswerText=(p,r)=>r.result;
+    let turnTokens=0,activeRun,busy,stopping=false,partial='',lastOutboundPrompt=null;
+    const granted=new Set(),rejectApprovals=()=>{},clearInterruptedPrompt=()=>{},cursorFinalAnswerText=(p,r)=>r.result;
     ${turn}
     return {use:n=>{turnTokens+=n;},runToIdle};
   })()`, {emit: e => events.push(e)});

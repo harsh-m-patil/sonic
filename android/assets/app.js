@@ -49,6 +49,31 @@ const harnessNotes={
   claude:'Uses the Claude CLI you signed in to in Termux.',
   antigravity:'Uses your Google account and its Antigravity models.'
 };
+// What an agent may do without asking. A thread keeps its own mode; new ones start with the default.
+const APPROVALS={
+  ask:['Ask','help','Asks before edits and commands.'],
+  edits:['Accept edits','edit','Edits files freely. Asks before commands.'],
+  auto:['Auto','settledIcon','Claude checks each action itself and blocks risky ones. It seldom asks.'],
+  full:['Full access','warningIcon','Never asks. Commands can reach everything Sonic can.']
+};
+const defaultApprovals=()=>APPROVALS[localStorage.getItem('approvals')]?localStorage.getItem('approvals'):'edits';
+let approvals=''; // The open thread's mode, once its harness reports it.
+function approvalRows(modes,selected,pick) {
+  const list=el('div','access-list');
+  for(const id of modes) {
+    const [name,image,note]=APPROVALS[id];
+    list.append(row(image,name,note,()=>pick(id),id===selected));
+  }
+  return list;
+}
+function showApprovals() {
+  modal('access','Approvals');
+  const session=current.session,modes=Object.keys(APPROVALS).filter(id=>id!=='auto' || ownHarness()==='claude' && selectedModel?.auto!==false);
+  panel.append(el('p','','For this thread and the subagents it starts.'),approvalRows(modes,approvals,mode=>{
+    close();if(current?.session===session && mode!==approvals) rpc('set_approvals',{mode});
+  }));
+}
+$('access').onclick=$('chooseAccess').onclick=showApprovals;
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
@@ -284,7 +309,7 @@ function applyRuntimeUI() {
   $('providerIntro').hidden=termuxRuntime() || !!provider;
   $('chatProvider').hidden=termuxRuntime() || !!provider;
   $('openTerminal').hidden=$('threadTerminal').hidden=stand; // The bundled tools have no terminal.
-  $('welcomeNote').textContent=stand?accessNote:'Agents can edit files directly. You’ll review commands before they run in Termux.';
+  $('welcomeNote').textContent=stand?accessNote:'You choose what agents can do without asking.';
   if($('exportZip')) $('exportZip').hidden=termuxRuntime();
   if(!stand) {
     $('setupTitle').textContent='Code from your phone';
@@ -578,7 +603,7 @@ function open(thread,resume=false,model=null) {
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
   persistDraft();current=thread;epoch++;store('active',JSON.stringify(current));
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
-  busy=stopping=false;levels=level=null;syncThought();updateMenu();
+  busy=stopping=false;levels=level=null;approvals='';syncThought();updateMenu();
   draft.value=localStorage.getItem('draft:'+current.session) || '';loadPicks();
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
@@ -589,7 +614,8 @@ function open(thread,resume=false,model=null) {
   if(choosing) return showPicker();
   // Keep the picked model until the thread is ready, so a retry asks for it too.
   if(model) picked.set(current.session,{provider:model.provider,id:model.id});
-  rpc('open',{cwd:current.cwd,session:current.session,resume,harness:current.harness,model:picked.get(current.session)});
+  rpc('open',{cwd:current.cwd,session:current.session,resume,harness:current.harness,model:picked.get(current.session),
+    ...(current.title?{}:{approvals:defaultApprovals()})});
   startupTimer=setTimeout(()=>failed(
     standalone()?'The workspace took too long to open. Try again.':
     `${HARNESSES[ownHarness()]} did not start. Check Termux setup and reconnect.`
@@ -979,7 +1005,7 @@ function decide(request,value) {
   // The agent is still blocked, so it reads the reason with the denial.
   if(value==='Deny' && hasReason() && !steer()) return;
   rpc('decision',{request:request.id,value});setRun(current.session,'Running');approval=null;
-  updateActivity(value==='Deny'?'Command denied':'Running command…');
+  updateActivity(value==='Deny'?(request.action?'Denied':'Command denied'):request.action?'Working…':'Running command…');
 }
 function syncApproval() {
   const dock=$('approval');
@@ -1024,6 +1050,10 @@ function sync() {
     $('model').setAttribute('aria-label',choosing?'Choose a harness and model':
       `${HARNESSES[harness] || 'Harness'}, model and reasoning: ${modelName}${shownLevel?', '+shownLevel:''}`);
     $('chooseModel').disabled=$('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('artifacts').disabled=$('context').disabled=$('usage').disabled=!ready;
+    const [modeName,modeIcon]=APPROVALS[approvals] || APPROVALS.edits;
+    $('access').replaceChildren(icon(modeIcon));$('access').dataset.mode=approvals;
+    $('access').setAttribute('aria-label','Approvals: '+modeName);
+    $('access').disabled=$('chooseAccess').disabled=!ready || !approvals;
     $('newSubagent').disabled=!ready || stopping || needsProvider();
     $('newSubagent').hidden=current?.depth>=2;
     $('chatProvider').hidden=!needsProvider();
@@ -1056,6 +1086,7 @@ function resize() {
   $('send').hidden=!busy && !canSend;
   $('send').disabled=!choosing && phase!=='ready' || stopping || (!busy && (!canSend || needsProvider()));
   $('steer').hidden=!busy || !canSend || stopping || needsProvider();
+  $('access').hidden=mode==='compact' || !approvals || !$('steer').hidden; // Steer needs the room.
   $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
   paintPills();syncApproval();
 }
@@ -1065,7 +1096,7 @@ $('collapse').onclick=()=>draft.blur();
 draft.oninput=()=>{resize();persistDraft();updateSuggest()};
 // Keep the insertion point and IME when tapping inline actions. Keyboard
 // navigation can still move focus to the buttons normally.
-for(const id of ['send','steer','ring','attachMenu','model','dictate','collapse']) $(id).onmousedown=e=>{
+for(const id of ['send','steer','ring','access','attachMenu','model','dictate','collapse']) $(id).onmousedown=e=>{
   if(document.activeElement===draft) e.preventDefault();
 };
 draft.onkeydown=e=>{
@@ -1310,7 +1341,7 @@ window.receive=e=>{
       if(current.parent && e.model) current.model={id:e.model.id,name:e.model.name};
       {
         const moved=selectedModel?.id!==e.model?.id || selectedModel?.provider!==e.model?.provider;
-        selectedModel=e.model;level=e.level;sync();
+        selectedModel=e.model;level=e.level;approvals=APPROVALS[e.approvals]?e.approvals:'';sync();
         if(moved) {refreshPicker();if(phase==='ready') requestRing();}else effort?.sync();
         applyWantedLevel();
       }

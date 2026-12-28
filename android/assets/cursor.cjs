@@ -197,10 +197,8 @@ async function openCursor(dir, thread, emit, deps) {
   let partial = '';
   let busy = false;
   let stopping = false;
-  let granted = false;
-  /** @type {{ id: string, body: string, resolve: (d: object)=>void } | null} */
-  let pending = null;
-  let shown = null;
+  const granted = new Set(); // Kinds of work allowed until the turn ends.
+  const approvals = []; // Parallel calls can all ask. Show one at a time.
   let threadTokens = 0, turnTokens = 0;
   let lastCall = 0;
   let closing = false;
@@ -215,17 +213,31 @@ async function openCursor(dir, thread, emit, deps) {
   const customTools = Object.fromEntries(thread.tools.map(({name, description, inputSchema, call}) =>
     [name, {description, inputSchema, execute: (args, {signal}) => call(args, signal)}]));
 
-  const toolApproval = () => async request => {
-    if (request.kind !== 'shell' || granted) return {kind: 'approved'};
+  const showApproval = () => {
+    if (approvals.length) emit({kind: 'approval', id: approvals[0].id, ...approvals[0].card});
+  };
+  function answerApproval(item, allow) {
+    const index = approvals.indexOf(item);
+    if (index < 0) return;
+    approvals.splice(index, 1);
+    item.resolve(allow ? {kind: 'approved'} : {kind: 'rejected', reason: deniedNote(item.kind)});
+    if (index === 0) showApproval();
+  }
+  function approvalCard({kind, toolCallId, ...request}) {
+    if (kind === 'shell') return {body: request.command};
+    if (kind === 'write') return editReview(cwd, request.path, String(request.diff || ''));
+    if (kind === 'delete') return {...editReview(cwd, request.path, []), title: 'Delete '+path.basename(request.path)};
+    return {action: true, grant: 'other actions', body: kind+': '+(request.path || JSON.stringify(request).slice(0, 2000))};
+  }
+  const toolApproval = () => async (request, {signal} = {}) => {
+    const kind = {shell: 'commands', write: 'edits', delete: 'edits'}[request.kind] || 'actions';
+    if (granted.has(kind) || !mustAsk(thread.mode, kind)) return {kind: 'approved'};
+    if (stopping || closing) return {kind: 'rejected', reason: deniedNote(kind)};
     return new Promise(resolve => {
-      const id = request.toolCallId || randomUUID();
-      pending = {
-        id: session+':'+id,
-        body: request.command,
-        resolve,
-      };
-      shown = null;
-      emit({kind: 'approval', id: pending.id, body: pending.body});
+      const item = {id: session+':'+(request.toolCallId || randomUUID()), kind, card: approvalCard(request), resolve};
+      signal?.addEventListener('abort', () => answerApproval(item, false), {once: true});
+      approvals.push(item);
+      if (approvals.length === 1) showApproval();
     });
   };
 
@@ -327,12 +339,8 @@ async function openCursor(dir, thread, emit, deps) {
     writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', interruptedPrompt: record});
   }
 
-  function rejectPendingApproval() {
-    if (!pending) return;
-    const question = pending;
-    pending = null;
-    shown = null;
-    question.resolve({kind: 'rejected', reason: 'Command not approved. Do not retry it.'});
+  function rejectApprovals() {
+    for (const item of approvals.splice(0)) item.resolve({kind: 'rejected', reason: deniedNote(item.kind)});
   }
 
   // The app adds these to the thread's total, so send each token once.
@@ -360,9 +368,8 @@ async function openCursor(dir, thread, emit, deps) {
     } finally {
       activeRun = undefined;
       busy = false;
-      granted = false;
-      pending = null;
-      shown = null;
+      granted.clear();
+      rejectApprovals();
       if (aborted && lastOutboundPrompt) persistInterruptedPrompt(lastOutboundPrompt);
       else if (!turnFailed && !aborted) {
         lastOutboundPrompt = null;
@@ -486,6 +493,7 @@ async function openCursor(dir, thread, emit, deps) {
         }
       }
       emit({kind: 'ready', busy, stopping});
+      showApproval();
     }
 
     async function context() {
@@ -513,19 +521,17 @@ async function openCursor(dir, thread, emit, deps) {
         case 'set_thinking_level':
           return;
         case 'decision': {
-          if (!pending || pending.id !== req.request) throw Error('This approval is no longer pending.');
-          const question = pending;
-          pending = null;
-          shown = null;
-          const allow = req.value === 'Allow once' || req.value === 'Allow for task';
-          granted = req.value === 'Allow for task';
-          question.resolve(allow ? {kind: 'approved'} : {kind: 'rejected', reason: 'Command not approved. Do not retry it.'});
-          return;
+          const item = approvals[0];
+          if (!item || item.id !== req.request) throw Error('This approval is no longer pending.');
+          const all = req.value === 'Allow for task';
+          if (all) granted.add(item.kind);
+          for (const next of all ? approvals.filter(a => a !== item && a.kind === item.kind) : []) answerApproval(next, true);
+          return answerApproval(item, all || req.value === 'Allow once');
         }
         case 'abort':
           stopping = true;
-          granted = false;
-          rejectPendingApproval();
+          granted.clear();
+          rejectApprovals();
           if (activeRun) await cancelRunHandle(activeRun);
           else await cancelRunningRuns(Agent, agent.agentId, apiKey);
           return;
@@ -543,6 +549,7 @@ async function openCursor(dir, thread, emit, deps) {
     return {
       close: async () => {
         closing = true;
+        rejectApprovals();
         try {
           if (activeRun) await cancelRunHandle(activeRun).catch(() => {});
           if (agent) await cancelRunningRuns(Agent, agent.agentId, apiKey);

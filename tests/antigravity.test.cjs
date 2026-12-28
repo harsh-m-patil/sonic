@@ -45,7 +45,7 @@ process.stdin.on('data',chunk=>{
 });
 `;
 
-async function setup(t) {
+async function setup(t, approvals) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sonic-agy-'));
   const write = (name, body) => {
     const file = path.join(home, name);
@@ -63,7 +63,7 @@ async function setup(t) {
     ';return {openHarness,openAntigravity,format:{message,text,tool,result,tokens,model}};')(require, process_);
   const events = [], opened = [];
   const open = async () => {
-    const runtime = await api.openHarness(path.join(home, 'pocket'), {cwd: home, session}, e => events.push(e), null, undefined, 'antigravity', api);
+    const runtime = await api.openHarness(path.join(home, 'pocket'), {cwd: home, session, approvals}, e => events.push(e), null, undefined, 'antigravity', api);
     opened.push(runtime);
     return runtime;
   };
@@ -104,6 +104,13 @@ test('a turn asks before commands, reports failures and is restored from Sonicâ€
   await again.command({type: 'set_thinking_level', level: 'high'});
   assert(seen().some(m => m.method === 'session/resume' && m.params.sessionId === 'agy-1'));
   assert(seen().some(m => m.method === 'session/set_config_option' && m.params.value === 'high'));
+});
+
+test('full access answers Antigravity without asking', async t => {
+  const {events, open, seen, until} = await setup(t, 'full'), thread = await open();
+  await thread.command({type: 'prompt', message: 'go'});await until(e => e.kind === 'idle');
+  assert(!events.some(e => e.kind === 'approval'));
+  assert.equal(seen().find(m => m.id === 'p1').result.outcome.optionId, 'yes');
 });
 
 test('stopping cancels the prompt and reports the turn as aborted', async t => {

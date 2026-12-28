@@ -10,7 +10,7 @@ const bridge = read('bridge.cjs').replace(/\nmain\(\)[\s\S]*$/, '');
 const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'cursor-sdk.cjs', 'opencode-sdk.cjs', 'opencode-runtime.cjs', 'claude-sdk.cjs', 'antigravity-runtime.cjs', 'harness.cjs', 'subagent.cjs', 'claude.cjs', 'antigravity.cjs'].map(read), bridge].join('\n');
 
 const session = '00000000-0000-4000-8000-000000000001';
-const models = [{value: 'default', displayName: 'Default', supportsEffort: true, supportedEffortLevels: ['low', 'high']},
+const models = [{value: 'default', displayName: 'Default', supportsEffort: true, supportedEffortLevels: ['low', 'high'], supportsAutoMode: true},
   {value: 'haiku', displayName: 'Haiku'}];
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 
@@ -25,7 +25,7 @@ export function query({prompt,options}) {
     getContextUsage:async()=>({totalTokens:30,maxTokens:100,categories:[{id:'messages',name:'Messages',tokens:30,kind:'used'},
       {name:'Deferred',tokens:9,kind:'deferred'},{name:'Buffer',tokens:20,kind:'buffer'},{name:'Free',tokens:50,kind:'free'}]}),
     supportedCommands:async()=>[{name:'tidy',description:'Tidy up'},{name:'init',description:'',builtin:true},{name:'clear',description:'',builtin:true}],
-    setModel:async m=>{q.model=m;},applyFlagSettings:async s=>{q.flags=s;},
+    setModel:async m=>{q.model=m;},setPermissionMode:async m=>{q.mode=m;},applyFlagSettings:async s=>{q.flags=s;},
     async *[Symbol.asyncIterator]() {
       while(!q.closed) {while(q.out.length) yield q.out.shift();if(!q.closed) await new Promise(r=>{q.wake=r;});}
     }};
@@ -35,7 +35,7 @@ export function query({prompt,options}) {
 export async function getSessionMessages(id,{limit}={}) {return limit?history.slice(0,limit):history;}
 `;
 
-async function setup(t, {env = {}, install = true, platform = 'linux', fetch} = {}) {
+async function setup(t, {env = {}, install = true, platform = 'linux', fetch, approvals} = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sonic-claude-'));
   const write = (name, body) => {
     const file = path.join(home, name);
@@ -50,20 +50,22 @@ async function setup(t, {env = {}, install = true, platform = 'linux', fetch} = 
   write('pocket/x', '');
   const process_ = {...process, env: {HOME: home, PREFIX: path.join(home, 'usr'), PATH: '', ...env}, platform, arch: 'arm64', argv: process.argv};
   const api = new Function('require', 'process', 'fetch', source+
-    ';return {openHarness,openClaude,listClaudeModels,claudeLaunch,moveSonicHome,resumeDownload,ensureOpencodeCliInstalled,claudeSetup,claudeCommand,claudeHistory,format:{message,text,tool,result,tokens,model}};')(require, process_, fetch);
+    ';return {openHarness,changeMode,openClaude,listClaudeModels,claudeLaunch,moveSonicHome,resumeDownload,ensureOpencodeCliInstalled,claudeSetup,claudeCommand,claudeHistory,format:{message,text,tool,result,tokens,model}};')(require, process_, fetch);
   const sdk = await import(require('node:url').pathToFileURL(entry).href);
   const events = [];
   const dir = path.join(home, 'pocket'), opened = [];
+  const thread = {cwd: home, session, dir, approvals};
+  const mode = async value => {await api.changeMode(dir, thread, value);};
   const open = async () => {
-    const runtime = await api.openHarness(dir, {cwd: home, session}, e => events.push(e), null, undefined, 'claude', api);
+    const runtime = await api.openHarness(dir, thread, e => events.push(e), null, undefined, 'claude', api);
     opened.push(runtime);
-    return runtime;
+    return Object.assign(thread, runtime);
   };
   t.after(async () => {
     await Promise.all(opened.map(runtime => runtime.close().catch(() => {})));
     fs.rmSync(home, {recursive: true, force: true});
   });
-  return {home, write, api, sdk, events, open, kinds: () => events.map(e => e.kind)};
+  return {home, write, api, sdk, events, open, thread, mode, kinds: () => events.map(e => e.kind)};
 }
 const init = id => ({type: 'system', subtype: 'init', session_id: id});
 const done = (extra = {}) => ({type: 'result', subtype: 'success', is_error: false, usage: {input_tokens: 3, output_tokens: 2}, ...extra});
@@ -168,6 +170,41 @@ test('approvals say what a command is for and what a task grant covers', async t
   await thread.command({type: 'decision', request: session+':1', value: 'Allow once'});await run;
   void canUseTool('WebFetch', {url: 'https://example.com'}, {toolUseID: '2'});
   assert.deepEqual(last(), {kind: 'approval', id: session+':2', body: 'WebFetch: https://example.com', action: true, grant: 'WebFetch calls'});
+});
+
+test('each approval mode asks Claude for the right thing, live, and is remembered', async t => {
+  const ctx = await setup(t, {approvals: 'ask'}), {sdk, events, mode} = ctx, thread = await ctx.open();
+  await thread.command({type: 'prompt', message: 'Go'});await tick();
+  const q = sdk.queries.at(-1), {canUseTool, hooks, permissionMode} = q.options;
+  const review = async tool => (await hooks.PreToolUse[0].hooks[0]({tool_name: tool})).hookSpecificOutput?.permissionDecision;
+  const decisions = async () => [await review('Edit'), await review('Bash')];
+  assert.match('NotebookEdit', new RegExp('^('+hooks.PreToolUse[0].matcher+')$'));
+  assert.equal(permissionMode, 'default');assert.deepEqual(await decisions(), ['ask', 'ask']);
+  const edit = canUseTool('Edit', {file_path: path.join(ctx.home, 'src/a.js'), old_string: 'one', new_string: 'two\n'}, {toolUseID: '1'});
+  assert.deepEqual(events.at(-1), {kind: 'approval', id: session+':1', title: 'Edit a.js', body: 'src/a.js\n- one\n+ two', action: true, grant: 'edits'});
+  await thread.command({type: 'decision', request: session+':1', value: 'Allow for task'});
+  assert.equal((await edit).behavior, 'allow');assert.deepEqual(await decisions(), ['allow', 'ask'], 'edits do not cover commands');
+  assert.equal((await canUseTool('Write', {file_path: 'b', content: ''}, {toolUseID: '2'})).behavior, 'allow');
+  q.push(done());await tick();
+  await mode('edits');assert.equal(q.mode, 'acceptEdits');assert.deepEqual(await decisions(), [undefined, 'ask']);
+  await mode('auto');assert.equal(q.mode, 'auto');assert.deepEqual(await decisions(), [undefined, undefined]);
+  await mode('full');assert.equal(q.mode, 'bypassPermissions');assert.deepEqual(await decisions(), [undefined, undefined]);
+  await assert.rejects(mode('yolo'), /does not support/);
+  await thread.close();thread.approvals = 'ask';await ctx.open();
+  assert.equal(thread.mode, 'full', 'the saved mode wins over the default for new threads');
+});
+
+test('auto mode falls back to asking when the model or Claude cannot use it', async t => {
+  const ctx = await setup(t, {approvals: 'auto'}), {sdk, events, mode} = ctx, thread = await ctx.open();
+  await thread.command({type: 'prompt', message: 'Go'});await tick();
+  const q = sdk.queries.at(-1);assert.equal(q.options.permissionMode, 'auto');
+  q.push({...init('claude-1'), permissionMode: 'auto'});await tick();assert.equal(thread.mode, 'auto');
+  q.push({...init('claude-1'), permissionMode: 'default'});await tick();
+  assert.equal(thread.mode, 'ask');assert(events.some(e => e.kind === 'notice' && /Auto mode/.test(e.body)));
+  await mode('auto');
+  await thread.command({type: 'set_model', modelId: 'haiku'});
+  assert.equal(thread.mode, 'edits');assert.equal(q.mode, 'acceptEdits');
+  await assert.rejects(mode('auto'), /Haiku does not support auto/);
 });
 
 test('stopping denies the open question and drops messages that would still run', async t => {
