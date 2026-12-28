@@ -48,6 +48,47 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 
 ## Back up
 
+Uses your Termux home, tools and logins, and unlocks the other harnesses. Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid or GitHub, then run:
+
+```sh
+pkg install nodejs git
+npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
+npm install --prefix ~/sonic --ignore-scripts --save-exact \
+  @earendil-works/pi-coding-agent@1.11.0 \
+  @earendil-works/pi-durable@1.11.0
+pi
+```
+
+Run `/login` in Pi, then open **Settings → Runtime → Termux**, complete the setup steps and tap **Connect to Termux**.
+
+## Harnesses
+
+Pick a harness and model for each new thread. The harness is fixed once you send the first message. Sonic installs the SDKs it needs under `~/sonic`.
+
+| Harness | Sign in | Notes |
+| --- | --- | --- |
+| Pi Durable | In Sonic | Works without Termux |
+| Cursor | Browser, or `CURSOR_API_KEY` | No subagents or reasoning levels |
+| OpenCode | Configure providers in OpenCode | Version 2 only. No reasoning levels. `OPENCODE_SERVER_URL` uses your own server |
+| Claude | Run `claude` in Termux | Uses your Claude settings, MCP servers and hooks. No subagents or plan mode |
+| Antigravity | Google, paste the code back | Needs `agy` 1.5.1+. Separate profile from your terminal. No API keys or Vertex AI |
+
+Sonic does not install the Claude CLI. `claude` must be in `$PREFIX/bin` or `~/.local/bin`.
+
+## Using it
+
+- **Inbox:** running tasks, approvals and failures. Long-press a thread to pin, snooze, settle or archive it.
+- **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
+- **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
+- **Review:** **⋯ → Git changes** for diffs, **⋯ → Preview artifacts** for files.
+
+## Security
+
+- **Edits run without approval.** Shell commands ask first, but are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.
+- Pi provider credentials are encrypted with Android Keystore. That does not protect them from malicious code running as Sonic.
+
+## Back up
+
 Uninstalling deletes private projects and history. **⋯ → Export project ZIP** saves source only: no `.git` or `node_modules`, but it can include secrets such as `.env`.
 
 ## Build
