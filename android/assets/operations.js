@@ -174,5 +174,6 @@ function operationLog(log, add, previewFile) {
     for(const id of active.keys()) finish({id,failed:true,body:'Interrupted before a result arrived.'});
     group=null;
   }
-  return {start,finish,describe,reset};
+  const commandBox=(value,shell)=>codeBox(value,'command',shell?'bash':'',shell?shortCommand(value):value);
+  return {start,finish,describe,reset,commandBox};
 }

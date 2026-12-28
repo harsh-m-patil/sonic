@@ -127,8 +127,11 @@ test('local provider: image prompts and steering, approval, reattachment and his
   fs.unlinkSync(path.join(home,'result.txt'));
   send({type:'prompt',epoch:2,message:'Try again'});
   const denied=await until('approval');
+  // Deny and send: the reason goes first, while the command still blocks the turn.
+  send({type:'steer',epoch:2,message:'write a note instead'});
   send({type:'decision',epoch:2,request:denied.id,value:'Deny'});
   assert((await until('result')).failed);await until('idle');
+  assert.match(JSON.stringify(requests.at(-1).messages),/write a note instead/);
   assert(!fs.existsSync(path.join(home,'result.txt')));
 });
 

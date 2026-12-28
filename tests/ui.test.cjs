@@ -734,7 +734,7 @@ test('replay, tools, approval, retry, abort and disconnect never count as thinki
   think();emit('tool',{id:'1',name:'bash',label:'pwd'});assert($('thought').hidden);
   emit('result',{id:'1',body:'path'});assert($('thought').hidden);
   think();emit('approval',{id:'request',body:'ls'});assert($('thought').hidden);
-  $('content').querySelector('.danger').click();assert($('thought').hidden);
+  $('deny').click();assert($('thought').hidden);
   think();$('send').click();assert($('thought').hidden);
   emit('activity',{body:'Thinking…'});assert($('thought').hidden);
   emit('idle',{aborted:true});assert(!$('messages').querySelector('.thought-line'));
@@ -802,16 +802,45 @@ test('tool rows show titles, hide the project cd and open what needs attention',
   assert.deepEqual(rows().map(r=>!!r.open),[true,false,false]);
 });
 
-test('steering preserves stop and failed directions, approvals can be reopened',()=>{
+test('steering preserves stop and failed directions, a draft from before an approval is kept',()=>{
   const {$,sent,emit,start}=app();start();
   $('ideas').querySelector('button').click();$('send').click();
   $('draft').value='change direction';$('draft').oninput();$('steer').click();
   assert.equal(sent.at(-1).type,'steer');assert.equal($('draft').value,'');
   emit('error',{command:'steer',id:sent.at(-1).id,error:'not queued'});
   assert.equal($('draft').value,'change direction');assert.equal($('send').getAttribute('aria-label'),'Stop');
-  emit('approval',{id:'a1',body:'echo <script>'});assert.equal($('content').querySelector('script'),null);
-  $('close').click();assert(!$('review').hidden);$('review').click();$('content').querySelector('.danger').click();
-  assert.equal(sent.at(-1).request,'a1');assert.equal(sent.at(-1).value,'Deny');assert($('review').hidden);
+  emit('approval',{id:'a1',body:'echo <script>'});assert.equal($('approval').querySelector('script'),null);
+  assert(!$('veil').classList.contains('open'));assert.equal($('deny').textContent,'Deny');$('deny').click();
+  assert.equal(sent.at(-1).request,'a1');assert.equal(sent.at(-1).value,'Deny');assert($('approval').hidden);
+  assert.equal($('draft').value,'change direction');
+});
+
+test('an approval sits above the composer, shows whole commands and can be denied with a reason',()=>{
+  const {$,sent,emit,start}=app();start();
+  const type=text=>{$('draft').value=text;$('draft').oninput();},card=$('approval');
+  const press=label=>Array.from(card.querySelectorAll('button')).find(b=>b.textContent===label).click();
+  type('Fix it');$('send').click();
+  emit('approval',{id:'a1',title:'Run the UI tests',body:`cd ${home}; npm test`});
+  assert(!card.hidden);assert.match(card.textContent,/Run this command\?/);
+  assert.equal($('approvalTitle').textContent,'Run the UI tests');assert.equal(card.querySelector('pre').textContent,'npm test');
+  assert.equal(card.querySelector('.approval-more'),null);
+  assert.equal($('activityLabel').textContent,'Waiting for approval');
+  type('use node instead');assert.equal($('deny').textContent,'Deny and send');
+  type('');assert.equal($('deny').textContent,'Deny');
+  type('use node instead');$('deny').click();
+  assert.deepEqual(sent.slice(-2).map(r=>[r.type,r.message || r.value]),[['steer','use node instead'],['decision','Deny']]);
+  assert.equal($('draft').value,'');assert(card.hidden);
+  // A message that can't be sent must not turn into a denial without its reason.
+  emit('approval',{id:'a2',body:'one\ntwo\nthree\nfour'});type('/compact');
+  const count=sent.length;$('deny').click();assert.equal(sent.length,count);assert(!card.hidden);type('');
+  assert.equal($('approvalTitle').textContent,'Run this command?');assert(card.querySelector('.clipped'));
+  press('Show full command');assert.equal(card.querySelector('.clipped'),null);
+  press('Show less');assert(card.querySelector('.clipped'));
+  press('Allow all commands for this task');assert.equal(sent.at(-1).value,'Allow for task');
+  emit('approval',{id:'a3',body:'WebFetch: https://example.com',action:true,grant:'WebFetch calls'});
+  assert.equal($('approvalTitle').textContent,'Allow this action?');assert.match(card.textContent,/Allow all WebFetch calls for this task/);
+  press('Allow once');assert.equal(sent.at(-1).request,'a3');assert.equal(sent.at(-1).value,'Allow once');
+  emit('approval',{id:'a4',body:'ls'});emit('idle',{aborted:true});assert(card.hidden);
 });
 
 test('a user can launch and steer a subagent, navigate lineage and reopen the parent',()=>{
@@ -1020,8 +1049,8 @@ test('switch running threads without mixing drafts, approvals, steering, or stop
   const reopened=sent.at(-1);assert.equal(reopened.session,a);assert(reopened.epoch>second.epoch);
   emit('ready',{session:a,epoch:reopened.epoch,busy:true});
   emit('approval',{...approval,epoch:reopened.epoch});
-  assert.equal($('content').querySelector('.command').textContent,'echo private');
-  $('content').querySelector('.danger').click();assert.equal(sent.at(-1).session,a);
+  assert.equal($('approval').querySelector('pre').textContent,'echo private');
+  assert.equal($('deny').textContent,'Deny');$('deny').click();assert.equal(sent.at(-1).session,a);
   assert.equal($('draft').value,'First draft');$('steer').click();
   assert.equal(sent.at(-1).type,'steer');assert.equal(sent.at(-1).session,a);
   assert(window.goBack());assert(!$('projects').hidden);
