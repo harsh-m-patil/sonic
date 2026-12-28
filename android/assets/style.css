@@ -200,6 +200,31 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .search-field svg {position:absolute;left:12px;width:18px;color:var(--dim);pointer-events:none}
 .search-field input {padding-left:40px}
 
+/* Settings */
+#preferences .page {margin-top:0;padding-bottom:max(32px,env(safe-area-inset-bottom))}
+#preferences header {position:sticky;top:0;z-index:1;margin-inline:-12px;background:var(--bg)}
+.settings-back {width:44px;padding:0;border-radius:50%}
+.settings-back svg {width:24px;height:24px;transform:rotate(180deg)}
+#preferences h1 {font-size:1.4375rem;letter-spacing:-.035em;margin:4px 0 16px}
+.settings-group {border:1px solid var(--line);border-radius:18px;background:var(--bg-elevated);overflow:hidden}
+.settings-group+.settings-group {margin-top:16px}
+.settings-group .row {min-height:56px;padding:10px 14px;border-radius:0}
+.settings-group .row+.row {border-top:1px solid var(--line)}
+.settings-group .row>svg:first-child {width:20px;height:20px}
+.settings-group .row>.setting-value {flex:0 1 auto;max-width:50%;text-align:right;font-size:.875rem;font-weight:400;color:var(--dim)}
+.settings-group .danger,.settings-group .danger>svg {color:var(--red)}
+.settings-note {margin:8px 4px;font-size:.875rem;line-height:1.45}
+.settings-todo {margin-bottom:24px;padding:16px;border-radius:18px;background:var(--tint)}
+.settings-todo h2 {display:flex;align-items:center;gap:8px}
+.settings-todo h2 svg {color:var(--attention)}
+.settings-todo .line {margin-top:12px;font-size:.9375rem}
+.settings-todo .line span {flex:1}
+.settings-todo button {flex:none;background:var(--primary);color:var(--on-primary)}
+@media (prefers-reduced-motion:no-preference) {
+  .settings-body {animation:settings-in 180ms var(--ease)}
+}
+@keyframes settings-in {from {opacity:0;transform:translateX(16px)}}
+
 /* Thread */
 #chat,#transcript {display:flex;flex-direction:column}
 #chat header {padding:0 4px;gap:0;min-height:54px}

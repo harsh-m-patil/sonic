@@ -95,8 +95,8 @@ function rpc(type, props={}) {
   Device.send(JSON.stringify({type,epoch,id,session:current?.session,...props}));return id;
 }
 function page(id) {
-  for(const item of ['setup','projects','chat']) $(item).hidden=item!==id;
-  if(id!=='setup') store('inboxOpen',id==='projects'?'1':'');
+  for(const item of ['setup','projects','chat','preferences']) $(item).hidden=item!==id;
+  if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
 }
 function toast(text) {
   clearTimeout(toastTimer);
@@ -194,6 +194,7 @@ grip.onpointerup=e=>{
 grip.onlostpointercapture=grip.onpointercancel=e=>{if(drag?.id===e.pointerId) resetDrag()};
 window.goBack=()=>{
   if(sheet){backSheet();return true;}
+  if(settingsOpen()){backSettings();return true;}
   if(!$('suggest').hidden){dismissed=suggestion.start;hideSuggest();return true;}
   if(editing){draft.blur();return true;}
   if(!$('chat').hidden){projects();return true;}
@@ -236,20 +237,15 @@ function manageProvider() {
   if(creating) return toast('Wait for project creation to finish first.');
   persistDraft();startLogin();
 }
-function runtimeOptions() {
-  const wrap=el('div','line levels');
-  wrap.setAttribute('role','group');wrap.setAttribute('aria-label','Runtime');
-  const mode=runtimeMode();
-  for(const [value,label] of [['bundled','Bundled tools'],['termux','Termux']]) {
-    const option=button(label,()=>chooseRuntime(value),value===mode?'selected':'');
-    option.setAttribute('aria-pressed',String(value===mode));wrap.append(option);
-  }
-  return wrap;
-}
 function chooseRuntime(next) {
   if(next===runtimeMode()) return;
   if(busy || runs.size) return toast('Wait for all tasks to finish before changing runtime.');
   if(creating) return toast('Wait for project creation to finish first.');
+  settingsConfirm(next==='termux'?'Switch to Termux?':'Switch to bundled tools?',
+    'Your thread and project lists will be cleared, because each runtime uses its own folders. Your files stay on this phone.',
+    'Switch',()=>switchRuntime(next),'primary');
+}
+function switchRuntime(next) {
   Device.setRuntime(next);provider='';
   // Saved threads point into the other runtime's folders, which this one can't open.
   recent=[];store('threads','[]');pinned.clear();store('projects','[]');store('inboxOpen','');current=null;
@@ -318,7 +314,7 @@ function openCursorSignIn(url) {
     'Sign-in link copied. Paste it in a browser to continue.');
 }
 function refreshCursorViews() {
-  if(sheet==='connection') connectionOptions(false);
+  refreshSettings('cursor');
   if(pickerShows('cursor')) {if(!catalog.cursor && (pickerTab==='cursor' || ownHarness()==='cursor')) loadHarness('cursor');renderPicker();}
 }
 function deliverCursorEvent(e) {
@@ -373,7 +369,7 @@ function applyCursorSnapshot(data) {
 // Google shows a code after sign-in. It is pasted back here.
 let agyLogin=null; // {url} while waiting for the code, {busy} between steps.
 function refreshAgyViews() {
-  if(sheet==='connection') connectionOptions(false);
+  refreshSettings('antigravity');
   if(pickerShows('antigravity')) renderPicker();
 }
 function agyAuth(action,extra={}) {
@@ -400,33 +396,7 @@ function agySignIn() {
     button('Open browser',()=>{Device.copy(agyLogin.url);if(Device.openUrl) Device.openUrl(agyLogin.url);},'secondary'),
     button('Cancel sign-in',()=>agyAuth('cancel'),'secondary')];
 }
-function connectionOptions(refresh=true) {
-  const top=panel.scrollTop;
-  modal('connection',embedded?'Settings':'Termux connected');
-  const permissions=row('shield','Notification permissions','',()=>Device.settings());
-  permissions.append(icon('external'));
-  if(embedded) {
-    panel.append(el('div','caption','Runtime'),runtimeOptions(),
-      el('p','','Bundled tools use Sonic’s private Projects folder and in-app sign-in. Termux uses your existing Pi login, tools and folders.'));
-  }
-  if(standalone()) {
-    const key=row('layers',provider || 'Sign in or add API key',provider?'Switch provider, add an account or sign out':'Connect a model provider to send tasks',manageProvider);
-    key.append(icon('right'));panel.append(el('div','caption','Model provider'),key);
-  }
-  if(termuxRuntime()) {
-    panel.append(el('div','caption','Cursor'));
-    if(cursorAuthSnapshot?.sdkReady) panel.append(cursorAuthNote(),...cursorAuthActions());
-    else panel.append(el('p','','To set up Cursor, choose it when you start a thread.'));
-    if(refresh) rpc('cursor_auth_status');
-    panel.append(el('div','caption','Antigravity'),...agySignIn(),
-      button('Sign out of Antigravity',()=>agyAuth('logout'),'secondary danger'));
-  }
-  panel.append(el('div','caption','Appearance'),appearanceOptions(),permissions);
-  if(standalone()) panel.append(el('div','caption','Project access'),el('p','',accessNote),el('p','',storageNote));
-  if(termuxRuntime()) panel.append(el('p','','Disconnecting closes the bridge and stops agents in all threads.'),button('Disconnect',disconnect,'secondary danger'));
-  if(!refresh) panel.scrollTop=top;
-}
-$('disconnect').onclick=$('workspaceSettings').onclick=()=>connectionOptions();
+$('disconnect').onclick=$('workspaceSettings').onclick=()=>openSettings();
 function saveThread(title) {
   if(!current.title && title) current.title=title.trim().replace(/\s+/g,' ').slice(0,80);
   current.time=Date.now();recent=[current,...recent.filter(t=>t.session!==current.session)];
