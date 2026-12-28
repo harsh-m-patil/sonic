@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
     private int dictationEpoch;
     private boolean imeVisible;
     boolean visible;
+    volatile boolean terminalInput; // Read on the WebView's input thread.
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -84,7 +85,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","vendor/marked.js","vendor/highlight.js","syntax.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","onboarding.js","app.js","context.js","style.css","onboarding.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                for(String asset:new String[]{"index.html","vendor/marked.js","vendor/highlight.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","onboarding.js","app.js","context.js","style.css","onboarding.css","terminal.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -204,6 +205,8 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+        // Set before the terminal takes focus, so the keyboard opens in the right mode.
+        @JavascriptInterface public void terminalInput(boolean on) {terminalInput=on;}
         @JavascriptInterface public void pickImage(int epoch) {runOnUiThread(()->images.pick(epoch));}
         @JavascriptInterface public void paste(int epoch) {runOnUiThread(()->images.paste(epoch));}
         @JavascriptInterface public boolean embedded() {return pocket.embedded();}

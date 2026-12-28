@@ -351,6 +351,7 @@ async function main() {
       child.holds--;retire(child);
     }
   }
+  const terminals=openTerminals(send);
   setupProgress.send=(harness,data)=>send({kind:'harness_progress',harness,...data});
   send({kind:'connected',home:projects,cursor:await cursorAuth.view().catch(()=>({phase:'idle',sdkReady:cursorSdkInstalled(),signedIn:false})),opencode:opencodeRuntimeStatus()});
   try {
@@ -372,6 +373,7 @@ async function main() {
           listHarnessModels(harness,pickerDeps).then(models=>respond({harness,models}),
             err=>send({kind:'error',command:type,id,epoch,session,harness,error:err.message}));
         }
+        else if(!embedded && terminals.handles(type)) terminals.request(req);
         else if(type==='usage') usageReport(req).then(respond,fail);
         // Sign-in downloads agy the first time, then waits for Google.
         else if(type==='agy_auth') agyAuth(req).then(data=>respond({action:req.action,...data}),
@@ -411,6 +413,6 @@ async function main() {
         } else throw Error('Unknown request');
       } catch(err) {fail(err);}
     }
-  } finally {disconnected=true;socket.destroy();login?.close();await Promise.all([...threads.values()].map(release));releaseOpencodeRuntime();}
+  } finally {disconnected=true;terminals.close();socket.destroy();login?.close();await Promise.all([...threads.values()].map(release));releaseOpencodeRuntime();}
 }
 main().catch(err=>{console.error(err.message);process.exitCode=1});

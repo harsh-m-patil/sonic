@@ -41,6 +41,7 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 - **Subagents:** ask an agent to delegate, or use **⋯ → New subagent**. Not every harness can delegate.
 - **Review:** **⋯ → Git changes** for diffs, **⋯ → Preview artifacts** for files.
 - **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev.
+- **Terminal:** the terminal button in the Inbox opens a Termux shell in your home folder, and **⋯ → Terminal** opens one in the thread's project. Shells keep running until you type `exit` or Sonic disconnects.
 
 ## Security
 

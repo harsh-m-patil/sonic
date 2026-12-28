@@ -2,22 +2,28 @@
 // A full page over the Inbox or a thread: a searchable hub, then one page per topic.
 let settingsView='',settingsQuery='',settingsFrom=null,settingsFill=null;
 const settingsOpen=()=>!$('preferences').hidden;
-const settingsScroller=()=>settingsFrom.chat?scroller:$('projects').querySelector('main');
+// A page that covers the Inbox or a thread goes back to it, at the same place.
+const pageScroller=from=>from.chat?scroller:$('projects').querySelector('main');
+function leavingPage() {
+  const from={chat:!$('chat').hidden};
+  from.top=pageScroller(from).scrollTop;return from;
+}
+function returnToPage(from) {
+  if(from.chat && current) {
+    page('chat');
+    if(!busy && phase==='ready') setRun(current.session); // Seen now, so not news.
+    if(following) scroll();else scroller.scrollTop=from.top;
+  } else {
+    projects();pageScroller({}).scrollTop=from.top;
+  }
+}
 
 function openSettings() {
-  settingsFrom={chat:!$('chat').hidden};settingsFrom.top=settingsScroller().scrollTop;
+  settingsFrom=leavingPage();
   settingsQuery='';close();page('preferences');showSettings('');
   if(termuxRuntime()) rpc('cursor_auth_status');
 }
-function closeSettings() {
-  if(settingsFrom.chat && current) {
-    page('chat');
-    if(!busy && phase==='ready') setRun(current.session); // Seen now, so not news.
-    if(following) scroll();else scroller.scrollTop=settingsFrom.top;
-  } else {
-    projects();settingsScroller().scrollTop=settingsFrom.top;
-  }
-}
+const closeSettings=()=>returnToPage(settingsFrom);
 function backSettings() {
   if(!settingsView) return closeSettings();
   const left=settingsView;
