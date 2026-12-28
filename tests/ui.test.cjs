@@ -1112,17 +1112,17 @@ test('a user can launch and steer a subagent, navigate lineage and reopen the pa
   const child={parent,cwd:home,title:'Check tests',session:'child',depth:1,time:Date.now()};
   emit('subagent',{thread:child,busy:true});emit('subagent',{thread:child,busy:true});
   assert.equal($('draft').value,'Parent draft');assert.equal($('projectTitle').textContent,'Build feature');
-  assert.match($('lineage').textContent,/1 subagent · 1 running/);
+  assert.match($('lineage').getAttribute('aria-label'),/1 subagent · 1 running/);
   emit('approval',{session:'child',body:'echo secret',id:'question'});
-  assert.match($('lineage').textContent,/1 to review/);
-  $('lineage').click();const rows=$('content').querySelectorAll('.row');
+  assert.match($('lineage').getAttribute('aria-label'),/1 to review/);
+  $('lineage').click();const rows=$('familyCard').querySelectorAll('.row');
   assert.equal(rows.length,2);assert.match(rows[1].textContent,/Check tests.*Pi Durable.*Review/);
   rows[1].click();assert.equal(sent.at(-1).session,'child');
   emit('state',{session:'child',lineage:{self:child,children:[]}});emit('ready',{busy:true});
-  assert.match($('lineage').textContent,/Parent: Build feature/);
+  assert.match($('lineage').getAttribute('aria-label'),/Parent: Build feature/);
   $('draft').value='Try unit tests';$('draft').oninput();$('steer').click();
   assert.equal(sent.at(-1).session,'child');assert.equal(sent.at(-1).type,'steer');
-  $('lineage').click();$('content').querySelector('.row').click();assert.equal(sent.at(-1).session,parent);
+  $('lineage').click();$('familyCard').querySelector('.row').click();assert.equal(sent.at(-1).session,parent);
   emit('ready',{busy:true});assert.equal($('draft').value,'Parent draft');
   assert.equal(JSON.parse(local.get('threads')).filter(t=>t.parent===parent).length,1);
 });
@@ -1158,13 +1158,13 @@ test('a subagent can use another harness and model, and its logo marks it everyw
   assert.equal(cards[0].querySelector('[data-tone]').getAttribute('data-tone'),'working');
   emit('approval',{session:'one',id:'q',body:'ls'});
   $('lineage').click();
-  const row=[...$('content').querySelectorAll('.row')].find(r=>/Check tests/.test(r.textContent));
+  const row=[...$('familyCard').querySelectorAll('.row')].find(r=>/Check tests/.test(r.textContent));
   assert.deepEqual(logos(row),['#harness-claude']);assert.equal(row.querySelector('[data-tone]').getAttribute('data-tone'),'review');
   emit('idle',{session:'one'});
   assert.deepEqual(logos(row),['#harness-claude'],'a status change keeps the logo');
   assert.equal(row.querySelector('[data-tone]').getAttribute('data-tone'),'done');
   row.click();assert.equal(sent.at(-1).session,'one');assert.equal(sent.at(-1).harness,'claude');
-  emit('ready');assert.deepEqual(logos($('lineage')),['#harness-claude']);assert.match($('lineage').textContent,/Parent: Build feature/);
+  emit('ready');assert.deepEqual(logos($('lineage')),['#harness-claude']);assert.match($('lineage').getAttribute('aria-label'),/Parent: Build feature/);
 });
 
 test('subagents appear live in inbox filters and retain nested lineage on reattach',()=>{
@@ -1176,8 +1176,8 @@ test('subagents appear live in inbox filters and retain nested lineage on reatta
   const b=app([],false,local);b.emit('connected',{home,subagents:[leaf],runs:{parent:false,child:false,leaf:true}});
   assert.equal(b.$('reviewCount').textContent,'1');b.$('inReview').click();b.$('content').querySelector('.row').click();
   assert.equal(b.sent.at(-1).session,'leaf');b.emit('ready',{busy:true});assert(b.$('newSubagent').hidden);
-  b.$('lineage').click();assert.equal(b.$('content').querySelectorAll('.row').length,3);
-  assert.match(b.$('content').textContent,/Task.*Worker.*Leaf/);assert.equal(sent.length,0);
+  b.$('lineage').click();assert.equal(b.$('familyCard').querySelectorAll('.row').length,3);
+  assert.match(b.$('familyCard').textContent,/Task.*Worker.*Leaf/);assert.equal(sent.length,0);
 });
 
 test('archived threads leave every list, keep their state and come back with their subagents',()=>{

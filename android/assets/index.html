@@ -169,9 +169,10 @@
  <header>
   <button id="menu" aria-label="Workspaces and threads"><svg><use href="#right"/></svg></button>
   <div id="workspace"><b id="projectTitle"></b><div class="metadata"><i></i><span id="status">Starting…</span><button id="usage" hidden aria-haspopup="dialog"></button></div></div>
+  <button id="lineage" hidden aria-expanded="false" aria-controls="family"></button>
   <button id="more" aria-label="Thread options" aria-haspopup="dialog"><svg><use href="#moreIcon"/></svg></button>
  </header>
- <button id="lineage" hidden aria-haspopup="dialog"><svg><use href="#branch"/></svg><span></span><svg><use href="#right"/></svg></button>
+ <div id="family" hidden><button id="familyShade" tabindex="-1" aria-label="Close subagents"></button><div id="familyCard"></div></div>
  <main id="transcript" class="scroll">
   <div id="welcome">
    <svg class="logo" aria-hidden="true"><use href="#mark"/></svg>
