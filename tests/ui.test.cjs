@@ -34,6 +34,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     setTimeout: () => 1, clearTimeout() {}, matchMedia: () => ({matches:false}),
     requestAnimationFrame: cb => frames.push(cb), ...browser
   }, {filename:'app.js'});
+  while(frames.length) frames.shift()(); // The app connects after its first frame.
   function emit(kind, props={}) { window.receive({kind,...props}); }
   // New threads have no harness until the user picks a model from one.
   function choose(harness='pi',models=[{id:'local',name:'Example',provider:'example'}]) {
@@ -98,8 +99,7 @@ test('only an explicit embedded true uses native provider APIs and first-launch 
 });
 
 test('Termux runtime keeps setup steps and does not auto-connect',()=>{
-  const {$,sent,start}=app([],false,null,{}, {embedded:()=>true,runtime:()=>'termux',setRuntime:()=>{}});
-  start();
+  const {$,sent}=app([],false,null,{}, {embedded:()=>true,runtime:()=>'termux',setRuntime:()=>{}});
   assert.deepEqual(sent,[]);
   assert(!$('steps').hidden);assert(!$('copySetup').hidden);
   assert.match($('connect').textContent,/Connect to Termux/);
@@ -111,7 +111,8 @@ test('standalone setup starts automatically, allows retry and guides key setup w
   const {$,sent,emit,connect,native,document}=standalone();
   assert.deepEqual(sent,[{type:'connect'}]);assert(!$('setup').hidden && $('connect').disabled);
   assert.match($('setupNote').textContent,/first time/);
-  assert.doesNotMatch(document.body.textContent,/Termux|\/login/);
+  const shown=document.body.cloneNode(true);shown.querySelectorAll('[hidden]').forEach(node=>node.remove());
+  assert.doesNotMatch(shown.textContent,/Termux|\/login/);
   assert.equal(document.querySelector('[aria-label*="Termux"]'),null);
   emit('offline',{error:'Could not unlock API key'});
   assert.match($('problem').textContent,/unlock/);assert(!$('connect').disabled);
@@ -1116,8 +1117,8 @@ test('a user can launch and steer a subagent, navigate lineage and reopen the pa
   emit('approval',{session:'child',body:'echo secret',id:'question'});
   assert.match($('lineage').getAttribute('aria-label'),/1 to review/);
   $('lineage').click();const rows=$('familyCard').querySelectorAll('.row');
-  assert.equal(rows.length,2);assert.match(rows[1].textContent,/Check tests.*Pi Durable.*Review/);
-  rows[1].click();assert.equal(sent.at(-1).session,'child');
+  assert.equal(rows.length,1);assert.match(rows[0].textContent,/Check tests.*Pi Durable.*Review/);
+  rows[0].click();assert.equal(sent.at(-1).session,'child');assert($('family').hidden);
   emit('state',{session:'child',lineage:{self:child,children:[]}});emit('ready',{busy:true});
   assert.match($('lineage').getAttribute('aria-label'),/Parent: Build feature/);
   $('draft').value='Try unit tests';$('draft').oninput();$('steer').click();
@@ -1177,6 +1178,10 @@ test('subagents appear live in inbox filters and retain nested lineage on reatta
   assert.equal(b.$('reviewCount').textContent,'1');b.$('inReview').click();b.$('content').querySelector('.row').click();
   assert.equal(b.sent.at(-1).session,'leaf');b.emit('ready',{busy:true});assert(b.$('newSubagent').hidden);
   b.$('lineage').click();assert.equal(b.$('familyCard').querySelectorAll('.row').length,3);
+  assert(b.window.goBack());assert(b.$('family').hidden,'back closes the subagent list');assert(!b.$('chat').hidden);
+  b.$('lineage').click();b.$('lineage').click();assert(b.$('family').hidden,'the badge toggles it');
+  b.$('lineage').click();b.$('familyShade').click();assert(b.$('family').hidden,'a tap outside closes it');
+  b.$('lineage').click();
   assert.match(b.$('familyCard').textContent,/Task.*Worker.*Leaf/);assert.equal(sent.length,0);
 });
 

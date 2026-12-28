@@ -11,7 +11,9 @@ TOOLS ?= $(ROOT)/build/tools
 ANDROID_JAR ?= $(ROOT)/build/android.jar
 export TOOLS ANDROID_JAR
 
-NODE_TEST := TMPDIR=/tmp node --test $(ROOT)/tests/*.test.cjs
+# Termux has no /tmp.
+TEST_TMP := $(if $(wildcard /tmp/.),/tmp,$(PREFIX)/tmp)
+NODE_TEST := TMPDIR=$(TEST_TMP) node --test $(ROOT)/tests/*.test.cjs
 
 .PHONY: help all build smoke serve dev runtime test test-deps clean
 
