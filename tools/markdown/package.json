@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "ghostty-web": "0.4.0-next.66.gf027daf",
     "highlight.js": "11.10.0",
     "marked": "18.4.4",
     "mermaid": "13.0.0"

@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data:; connect-src https://api.svgl.app; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data:; connect-src https://api.svgl.app; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Sonic</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="onboarding.css">
+<link rel="stylesheet" href="terminal.css">
 <script src="vendor/marked.js" defer></script>
 <script src="vendor/highlight.js" defer></script>
 <script src="syntax.js" defer></script>
@@ -23,6 +24,7 @@
 <script src="suggest.js" defer></script>
 <script src="settings.js" defer></script>
 <script src="usage.js" defer></script>
+<script src="terminal.js" defer></script>
 <script src="onboarding.js" defer></script>
 <script src="app.js" defer></script>
 <script src="context.js" defer></script>
@@ -123,6 +125,7 @@
    <button id="disconnect" aria-label="Sonic · Appearance, notifications and Termux connection"><svg><use href="#mark"/></svg></button>
    <span class="spacer"></span>
    <button id="inboxSearch" aria-label="Search agents and folders"><svg><use href="#search"/></svg></button>
+   <button id="openTerminal" aria-label="Open terminal"><svg><use href="#terminal"/></svg></button>
    <button id="browse" aria-label="Open folder to start a new thread"><svg><use href="#addFolder"/></svg></button>
   </header>
   <h1>Inbox</h1>
@@ -191,6 +194,16 @@
   </div>
  </footer>
 </section>
+<section id="shell" aria-label="Terminal" hidden>
+ <header>
+  <button id="shellBack" class="settings-back" aria-label="Close terminal"><svg><use href="#right"/></svg></button>
+  <b id="shellTitle"></b>
+  <button id="shellCopy" class="icon-btn" aria-label="Copy terminal text"><svg><use href="#copy"/></svg></button>
+  <button id="shellPaste" class="icon-btn" aria-label="Paste"><svg><use href="#clipboard"/></svg></button>
+ </header>
+ <div id="shellScreen"></div>
+ <div id="shellKeys" role="toolbar" aria-label="Terminal keys"></div>
+</section>
 <section id="preferences" class="scroll" aria-label="Settings" hidden><div class="page"></div></section>
 <section id="onboard" aria-label="Get started" hidden>
  <div class="scene"><div class="hills"></div><div class="ground"></div>
@@ -220,6 +233,7 @@
   <button class="row" id="newSubagent"><svg><use href="#branch"/></svg>New subagent</button>
   <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Preview artifacts</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
+  <button class="row" id="threadTerminal"><svg><use href="#terminal"/></svg>Terminal</button>
   <button class="row" id="threadState"><svg><use href="#pin"/></svg>Pin, snooze, settle or archive</button>
   <button class="row" id="context"><svg><use href="#gauge"/></svg>Context usage</button>
   <button class="row" id="chooseModel"><svg><use href="#down"/></svg>Harness and model</button>

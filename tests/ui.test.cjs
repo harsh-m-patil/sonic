@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -1587,4 +1587,41 @@ test('usage explains a failure and offers another try',()=>{
   assert.match($('preferences').textContent,/Disk problem/);
   const before=sent.length;[...$('preferences').querySelectorAll('button')].find(b=>b.textContent==='Try again').click();
   assert.equal(sent.length,before+1);
+});
+
+test('the terminal types, holds Ctrl, replays quietly and returns to the thread',async()=>{
+  let term;
+  class Terminal {
+    cols=40;rows=20;written=[];modes={applicationCursorKeysMode:false};textarea={focus() {}};
+    constructor() {term=this;}
+    loadAddon() {} open() {} focus() {} blur() {} reset() {this.written=[];} scrollToBottom() {} onResize() {}
+    onData(type) {this.type=type;}
+    paste(text) {this.type(text);}
+    write(data,done) {this.written.push(data);this.done=done;}
+  }
+  const {$,sent,emit,window,start}=app([],false,null,{getComputedStyle:()=>({getPropertyValue:()=>''})});
+  window.GhosttyWeb={Terminal,FitAddon:class {fit() {}},init:async()=>{}};
+  start();$('more').click();$('threadTerminal').click();
+  await new Promise(setImmediate);
+  assert(!$('shell').hidden);assert($('chat').hidden);
+  const opened=sent.at(-1),last=()=>sent.at(-1),key=text=>[...$('shellKeys').children].find(b=>b.textContent===text);
+  assert.equal(opened.type,'terminal_open');assert.equal(opened.cwd,home);assert.equal(opened.cols,40);
+  emit('terminal',{id:'stale',data:'no'});assert.deepEqual(term.written,[]);
+  emit('terminal',{id:opened.id,replay:true,data:'old'});
+  term.type('\x1b[0n');assert.equal(last(),opened,'answers to replayed output are not typed');
+  term.done();
+  emit('terminal',{id:opened.id,data:'new'});term.done();
+  assert.equal(last().type,'terminal_ack');assert.equal(last().size,3);
+  term.type('l');assert.equal(last().data,'l');
+  key('Ctrl').click();assert.equal(key('Ctrl').getAttribute('aria-pressed'),'true');
+  term.type('c');assert.equal(last().data,'\x03');assert.equal(key('Ctrl').getAttribute('aria-pressed'),'false');
+  key('↑').click();assert.equal(last().data,'\x1b[A');
+  term.modes.applicationCursorKeysMode=true;key('↑').click();assert.equal(last().data,'\x1bOA');
+  emit('attachment',{epoch:-2,text:'pasted'});assert.equal(last().data,'pasted');
+  assert(window.goBack());assert(!$('chat').hidden);assert.equal(last().type,'terminal_detach');
+});
+
+test('the bundled runtime has no terminal',()=>{
+  const {$}=standalone('openai');
+  assert($('openTerminal').hidden);assert($('threadTerminal').hidden);
 });

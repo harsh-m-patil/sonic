@@ -53,7 +53,7 @@ let preview, following=true, toastTimer, startupTimer, pendingText='', streamFra
 let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
 let pendingImages=[], reconnectImages, threadTokens=0, outcome='Ready';
-setupAttachments();setupSuggest();
+setupAttachments();setupSuggest();setupTerminal();
 function store(key,value) {
   try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.');}
 }
@@ -65,6 +65,7 @@ window.systemThemeChanged=()=>{
   document.documentElement.dataset.theme=appearance==='system'?(dark?'dark':'light'):appearance;
   if(typeof clearHarnessIcons==='function') clearHarnessIcons();
   refreshPicker();
+  if(terminal) terminal.options.theme=terminalTheme();
 };
 systemTheme.addEventListener?.('change',window.systemThemeChanged);
 window.systemThemeChanged();
@@ -96,7 +97,7 @@ function rpc(type, props={}) {
 }
 function page(id) {
   if(rolling) id='onboard'; // The app loads behind the first run.
-  for(const item of ['setup','projects','chat','preferences','onboard']) $(item).hidden=item!==id;
+  for(const item of ['setup','projects','chat','shell','preferences','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
 }
 function toast(text) {
@@ -199,6 +200,7 @@ window.goBack=()=>{
     if($('rollBack').hidden) return false;
     $('rollBack').click();return true;
   }
+  if(terminalOpen()){leaveTerminal();return true;}
   if(settingsOpen()){backSettings();return true;}
   if(!$('suggest').hidden){dismissed=suggestion.start;hideSuggest();return true;}
   if(editing){draft.blur();return true;}
@@ -281,6 +283,7 @@ function applyRuntimeUI() {
   $('addProvider').onclick=$('chatProvider').onclick=manageProvider;
   $('providerIntro').hidden=termuxRuntime() || !!provider;
   $('chatProvider').hidden=termuxRuntime() || !!provider;
+  $('openTerminal').hidden=$('threadTerminal').hidden=stand; // The bundled tools have no terminal.
   $('welcomeNote').textContent=stand?accessNote:'Agents can edit files directly. You’ll review commands before they run in Termux.';
   if($('exportZip')) $('exportZip').hidden=termuxRuntime();
   if(!stand) {
@@ -1090,7 +1093,10 @@ function scroll() {
 $('latest').onclick=()=>{following=true;$('latest').hidden=true;scroll()};
 // Rotation, resizing a split-screen window and changing keyboard height are
 // not dismissals. Only collapse on blur or an actual IME visibility change.
-window.imeDismissed=()=>{if(!sheet) (editing?draft:$('quickDraft')).blur()};
+window.imeDismissed=()=>{
+  if(terminalOpen()) terminal?.blur(); // So the next tap brings the keyboard back.
+  else if(!sheet) (editing?draft:$('quickDraft')).blur();
+};
 // Follow the latest message through the composer transition, unless the user scrolled up.
 if(window.ResizeObserver) new window.ResizeObserver(scroll).observe(scroller);
 else window.addEventListener('resize',()=>{if(!$('chat').hidden) scroll()});
@@ -1223,12 +1229,14 @@ window.receive=e=>{
     if(e.busy) toast(`${HARNESSES[agentHarness(t)]} subagent: ${t.title}`);
     return;
   }
+  if(e.kind==='attachment' && e.epoch===TERMINAL_PASTE) return pasteTerminal(e);
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
   if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
   if(e.kind==='claude_setup' || e.kind==='error' && e.command==='claude_setup') return claudeResult(e);
   if(e.kind==='usage' || e.kind==='error' && e.command==='usage') return usageResult(e);
+  if(e.kind==='terminal' || e.kind==='terminal_exit' || e.kind==='error' && e.command?.startsWith('terminal_')) return terminalEvent(e);
   if(e.kind==='termux_access') return rollAccess(e);
   if(e.kind==='termux_setup') return rollSetup(e);
   if(e.kind==='harness_progress') return harnessProgress(e);
@@ -1241,7 +1249,7 @@ window.receive=e=>{
     case 'offline':
       // Keep unsent photos in memory for the same thread across a key change.
       if(standalone() && current && images.length) reconnectImages={session:current.session,images};
-      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();syncThought();persistDraft();current=null;close();page('setup');
+      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();syncThought();persistDraft();current=null;close();dropTerminal();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
       if(standalone()) {
