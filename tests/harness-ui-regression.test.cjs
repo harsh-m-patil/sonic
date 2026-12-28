@@ -56,3 +56,10 @@ test('provider icons with harness.js clear starting state', () => {
   ctx.emit('ready');
   assert.equal(ctx.$('status').textContent, 'Ready');
 });
+test('the WebView serves every script and style the page loads', () => {
+  const read = file => fs.readFileSync(path.join(__dirname, '../android', file), 'utf8');
+  const served = /shouldInterceptRequest[\s\S]*?new String\[\]\{([^}]*)\}/.exec(read('src/MainActivity.java'))[1];
+  for (const [, asset] of read('assets/index.html').matchAll(/<(?:script src|link rel="stylesheet" href)="([^"]+)"/g)) {
+    assert.ok(served.includes(`"${asset}"`), asset);
+  }
+});
