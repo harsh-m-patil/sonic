@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -1255,4 +1255,73 @@ test('all models loads only this harness until another is opened, and keeps the 
   emit('state',{harness:'claude',model:claudeModels[1],level:null});emit('levels',{levels:[]});
   assert.equal($('content').querySelector('.effort'),null);
   tab(ui,'cursor').click();assert.equal(listings(),1);
+});
+
+function composer(harness='pi') {
+  const ui=app(),{$,start,emit,sent}=ui;start();
+  if(harness!=='pi') emit('state',{harness,model:{id:'local',name:'Example'}});
+  const editor=$('draft');
+  editor.setRangeText=(text,from,to)=>{editor.value=editor.value.slice(0,from)+text+editor.value.slice(to);editor.selectionStart=editor.selectionEnd=from+text.length;};
+  const type=text=>{if(ui.document.activeElement!==editor) editor.focus();editor.value=text;editor.selectionStart=editor.selectionEnd=text.length;editor.oninput();};
+  const key=name=>{let used=false;editor.onkeydown({key:name,preventDefault:()=>used=true});return used;};
+  const names=()=>$('suggest').hidden?[]:[...$('suggest').querySelectorAll('button>span')].map(s=>s.firstChild.textContent);
+  const pills=()=>[...$('mirror').querySelectorAll('.pill')].map(p=>p.textContent);
+  const offer=()=>emit('commands',{id:sent.findLast(r=>r.type==='commands').id,skills:[{name:'review-ui',description:'Check the UI'},{name:'animate',description:''}],commands:[{name:'init',description:'Set up'}]});
+  return {...ui,editor,type,key,names,pills,offer};
+}
+
+test('/ offers commands and skills only at the start; a picked one becomes a pill',()=>{
+  const {type,key,names,pills,offer,editor,sent,$}=composer();
+  type('/');assert.equal(names()[0],'new');assert.match($('suggest').textContent,/Loading skills/);offer();
+  assert(['compact','init','animate'].every(name=>names().includes(name)));
+  type('/rvw');assert.deepEqual(names(),['review-ui']);
+  assert(key('Enter'));assert.equal(editor.value,'/review-ui ');assert($('suggest').hidden);
+  assert.deepEqual(pills(),['/review-ui']);
+  type('/review-ui the header');$('send').click();
+  assert.equal(sent.at(-1).message,'/review-ui the header');assert.deepEqual(sent.at(-1).skills,['review-ui']);
+  assert.deepEqual(pills(),[]);
+  type('look at /');assert($('suggest').hidden);
+  assert.equal(sent.filter(r=>r.type==='commands').length,1,'lists load once per thread');
+});
+
+test('$ offers only skills anywhere, and leaves prices and variables alone',()=>{
+  const {type,key,names,pills,offer,editor,$,window}=composer();
+  type('fix this with $');offer();assert.deepEqual(names(),['review-ui','animate']);
+  assert(key('ArrowDown') && key('Tab'));assert.equal(editor.value,'fix this with $animate ');
+  assert.deepEqual(pills(),['$animate']);
+  type('it costs $5');assert($('suggest').hidden);assert(!key('Enter'));assert.deepEqual(pills(),[]);
+  type('then $animate.');assert.deepEqual(pills(),['$animate']);
+  type('try $re');assert(window.goBack());assert($('suggest').hidden);assert.equal($('composer').dataset.mode,'editing');
+  type('try $rev');assert($('suggest').hidden,'stays closed for this word');
+  type('try $rev and $a');assert.deepEqual(names(),['animate']);
+});
+
+test('@ searches files, ignores late results and keeps pills with the draft',()=>{
+  const {type,names,pills,editor,sent,emit,$,local}=composer();
+  type('open @ap');const old=sent.at(-1);assert.equal(old.type,'files');assert.equal(old.query,'ap');
+  type('open @app');const now=sent.at(-1);
+  emit('files',{id:now.id,files:['src/app.js','my app/']});emit('files',{id:old.id,files:['late']});
+  assert.deepEqual(names(),['app.js','my app']);
+  $('suggest').querySelectorAll('button')[1].click();
+  assert.equal(editor.value,'open @"my app/" ');assert.deepEqual(pills(),['@"my app/"']);
+  assert([...local.keys()].some(k=>k.startsWith('picks:')));
+  type('mail me@app');assert($('suggest').hidden);
+  type('open @"my app/" now');$('send').click();
+  assert.deepEqual(Object.keys(sent.at(-1)).filter(k=>['skills','command','compact'].includes(k)),[]);
+});
+
+test('Sonic’s own commands run instead of being sent, and keep the rest of the draft',()=>{
+  const {type,editor,sent,$,emit,names}=composer();
+  type('/compact');$('send').click();assert(!sent.some(r=>r.type==='prompt'));assert.match($('toast').textContent,/Nothing to compact/);
+  type('hi');$('send').click();emit('idle');
+  type('/compact keep names');$('send').click();
+  assert.equal(sent.at(-1).type,'prompt');assert.equal(sent.at(-1).compact,true);
+  type('/model');$('steer').click();assert.match($('toast').textContent,/isn’t available/);assert.equal(editor.value,'/model');
+  emit('idle');
+  type('/context');$('send').click();assert.equal(sent.at(-1).type,'context');assert.equal(editor.value,'');$('close').click();
+  const count=sent.filter(r=>r.type==='prompt').length;
+  type('/new try again');$('send').click();
+  assert.equal(editor.value,'try again');assert.equal($('veil').dataset.view,'models');
+  assert.equal(sent.filter(r=>r.type==='prompt').length,count);
+  const other=composer('cursor');other.type('/comp');assert(!other.names().includes('compact'));
 });

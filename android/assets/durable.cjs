@@ -215,11 +215,11 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
     const levels=()=>current?ai.getSupportedThinkingLevels(current):[];
     if(! (await root.entries({},1,undefined,ctx)).items.length) await importLegacy(dir,session,root,engine);
     watch=await root.watch(ctx,{min:150,max:300});
+    let compacting=false;
     let view=watch.value,partial='',busy=!!view.docs['pi.live']?.run,activity='',failed=false;
     async function update(next,replay=false) {
       const live=next.docs['pi.live'] || {};
       const entries=await transcriptEntries(root,view,next,replay,ctx);
-      const messages=entries.flatMap(entry=>entry.model || []);
       view=next;
       if(replay) {
         state();
@@ -229,7 +229,8 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
         emit({kind:'history',partial:false,tokens:total+legacy});
         partial='';shown=null;activity='';
       }
-      const rows=messages.flatMap(m=>message(m,replay));
+      const rows=entries.flatMap(entry=>entry.kind==='pi.compaction' ? [{kind:'notice',body:'Context compacted.'}] :
+        (entry.model || []).flatMap(m=>message(m,replay)));
       let budget=6*maxImageChars;
       for(const row of rows.slice().reverse()) if(row.images) {
         for(const image of row.images) budget-=image.data.length;
@@ -250,7 +251,7 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
       if(live.runFailure && live.runFailure.reason!=='aborted' && (replay || wasBusy && !busy) && !rows.some(r=>r.error)) {
         emit({kind:'answer',body:'',history:replay,error:live.runFailure.detail || live.runFailure.reason});
       }
-      if(replay) emit({kind:'ready',busy,stopping});
+      if(replay) emit({kind:'ready',busy:busy || compacting,stopping});
       if(!busy) {
         pending=null;shown=null;activity='';
         if(!replay && wasBusy) {
@@ -321,6 +322,25 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
       });
       return {used:estimate.estimateContextTokens(messages).tokens,max:current?.contextWindow,sizes};
     }
+    async function compact({message}) {
+      if(busy || compacting) throw Error('Wait for the current turn to finish.');
+      compacting=true;
+      emit({kind:'user',body:message});
+      emit({kind:'activity',body:'Compacting context…',thinking:false});
+      let outcome;
+      try {
+        const task=await root.compact(message.replace(/^\/compact\s*/,'') || undefined,ctx);
+        ({outcome}=(await harness.waitForTask(task,ctx)).state);
+        await updates;
+      } catch(err) {outcome={status:'failed',error:err};}
+      if(closing) return;
+      compacting=stopping=false;
+      const aborted=outcome.status==='aborted',failed=!aborted && outcome.status!=='completed';
+      const reason=outcome.error?.message || 'Could not compact this thread.';
+      if(failed) emit({kind:'answer',body:'',error:login?login.redact(reason):reason});
+      else if(!aborted && !outcome.result?.submissionId) emit({kind:'notice',body:'Nothing to compact yet. Pi keeps the most recent messages as they are.'});
+      emit({kind:'idle',aborted,failed});
+    }
     async function command(req) {
       switch(req.type) {
         case 'get_state':return state();
@@ -355,6 +375,8 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
         case 'abort':stopping=true;granted=false;await root.abort(ctx);return;
         case 'prompt':case 'steer': {
           if(!current) throw Error(embedded?'Sign in to a provider or add an API key in Sonic.':'No model available. Run /login in Pi and reopen the thread.');
+          if(req.compact) return void compact(req).catch(err=>emit({kind:'error',command:'prompt',error:err.message}));
+          if(compacting) throw Error('Wait until the context is compacted.');
           const steering=req.type==='steer';
           const content=req.images?.length?[...(req.message?[{type:'text',text:req.message}]:[]),...req.images]:req.message;
           await root.submit({type:'input',content,...(steering?{whenBusy:'steer',whenIdle:'reject'}:{whenBusy:'reject'})},ctx);
@@ -362,6 +384,6 @@ async function openDurable(dir,{cwd,session},emit,launch,seed,deps) {
         }
       }
     }
-    return {close,command,context,startTask,report,isBusy:()=>busy,replay};
+    return {close,command,context,startTask,report,isBusy:()=>busy || compacting,replay};
   } catch(err) {await close();throw err;}
 }

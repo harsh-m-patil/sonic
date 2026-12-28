@@ -18,6 +18,8 @@
 <script src="login.js" defer></script>
 <script src="harness.js" defer></script>
 <script src="effort.js" defer></script>
+<script src="fuzzy.js" defer></script>
+<script src="suggest.js" defer></script>
 <script src="app.js" defer></script>
 <script src="context.js" defer></script>
 </head>
@@ -171,7 +173,9 @@
   <div id="composer">
    <button id="collapse" aria-label="Dismiss keyboard" hidden></button>
    <div id="attachments" class="photos" aria-live="polite"></div>
-   <textarea id="draft" rows="1" maxlength="64000" placeholder="Follow up…" aria-label="Message" aria-keyshortcuts="Control+Enter Meta+Enter" enterkeyhint="enter" autocorrect="off" spellcheck="false"></textarea>
+   <div id="suggest" class="scroll" role="listbox" aria-label="Suggestions" hidden></div>
+   <div id="mirror" aria-hidden="true"></div>
+   <textarea id="draft" rows="1" maxlength="64000" placeholder="Follow up…" aria-label="Message" aria-controls="suggest" aria-autocomplete="list" aria-keyshortcuts="Control+Enter Meta+Enter" enterkeyhint="enter" autocorrect="off" spellcheck="false"></textarea>
    <button id="attachMenu" class="icon-btn" aria-label="Add attachment" aria-haspopup="dialog"><svg><use href="#plus"/></svg></button>
    <button id="model" aria-haspopup="dialog"></button>
    <button id="steer" hidden>Steer</button>

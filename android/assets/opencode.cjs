@@ -107,7 +107,7 @@ async function openOpencode(dir, thread, emit, deps) {
   let modelRecord, endpoint, stopTimer;
   let threadTokens = 0, turnTokens = 0;
   let sent = false; // The running turn has reached the server.
-  let busy = false, stopping = false, closing = false, granted = false;
+  let busy = false, stopping = false, closing = false, granted = false, compacting = false;
   const approvals = []; // Parallel calls can all ask. Show one at a time.
   const tools = new Map(); // Call id -> name, then input as well.
   const subscriptions = [];
@@ -176,7 +176,7 @@ async function openOpencode(dir, thread, emit, deps) {
     if (!busy) return;
     clearTimeout(stopTimer);
     const aborted = stopping;
-    busy = sent = stopping = granted = false;
+    busy = sent = stopping = granted = compacting = false;
     approvals.length = 0;
     if (turnTokens) emit({kind: 'answer', body: '', tokens: turnTokens});
     threadTokens += turnTokens;
@@ -259,6 +259,13 @@ async function openOpencode(dir, thread, emit, deps) {
       case 'session.compaction.started':
         emit({kind: 'activity', body: 'Compacting context…', thinking: false});
         break;
+      case 'session.compaction.ended':
+        emit({kind: 'notice', body: 'Context compacted.'});
+        if (compacting) settle();
+        break;
+      case 'session.compaction.failed':
+        if (compacting) settle(data.error.message);
+        break;
       case 'session.retry.scheduled':
         emit({kind: 'activity', body: 'Retrying: '+data.error.message, thinking: false});
         break;
@@ -275,10 +282,16 @@ async function openOpencode(dir, thread, emit, deps) {
     }
   }
 
-  const send = async ({message, images}, delivery) => (await connect()).session.prompt({
-    sessionID: opencodeSessionId, text: message ?? '', delivery,
-    files: images?.map(image => ({uri: `data:${image.mimeType};base64,${image.data}`})),
-  });
+  async function send({message, images, command, compact}, delivery) {
+    const {session: api} = await connect(), sessionID = opencodeSessionId;
+    if (compact) {
+      compacting = true;
+      return api.compact({sessionID});
+    }
+    const input = {sessionID, delivery, files: images?.map(image => ({uri: `data:${image.mimeType};base64,${image.data}`}))};
+    if (command) return api.command({...input, name: command, text: message.slice(command.length+1).trim()});
+    return api.prompt({...input, text: message ?? ''});
+  }
 
   async function prompt(req) {
     busy = true;
@@ -381,6 +394,12 @@ async function openOpencode(dir, thread, emit, deps) {
     return opencodeContext(await client.session.context({sessionID: opencodeSessionId}), modelRecord?.context);
   }
 
+  async function offers() {
+    const client = await connect();
+    const [skills, commands] = await Promise.all([client.skill.list({location}), client.command.list({location})]);
+    return {skills: skills.data, commands: commands.data};
+  }
+
   async function command(req) {
     switch (req.type) {
       case 'get_state':
@@ -421,7 +440,7 @@ async function openOpencode(dir, thread, emit, deps) {
     }
   }
 
-  return {command, replay, context, close, selection: () => ({model: modelRecord}), isBusy: () => busy};
+  return {command, replay, context, offers, close, selection: () => ({model: modelRecord}), isBusy: () => busy};
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

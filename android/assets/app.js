@@ -53,7 +53,7 @@ let preview, following=true, toastTimer, startupTimer, pendingText='', streamFra
 let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
 let pendingImages=[], reconnectImages, threadTokens=0, outcome='Ready';
-setupAttachments();
+setupAttachments();setupSuggest();
 function store(key,value) {
   try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.');}
 }
@@ -194,6 +194,7 @@ grip.onpointerup=e=>{
 grip.onlostpointercapture=grip.onpointercancel=e=>{if(drag?.id===e.pointerId) resetDrag()};
 window.goBack=()=>{
   if(sheet){backSheet();return true;}
+  if(!$('suggest').hidden){dismissed=suggestion.start;hideSuggest();return true;}
   if(editing){draft.blur();return true;}
   if(!$('chat').hidden){projects();return true;}
   return false;
@@ -593,7 +594,7 @@ function open(thread,resume=false,model=null) {
   persistDraft();current=thread;epoch++;store('active',JSON.stringify(current));
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
   busy=stopping=false;levels=level=null;syncThought();updateMenu();
-  draft.value=localStorage.getItem('draft:'+current.session) || '';
+  draft.value=localStorage.getItem('draft:'+current.session) || '';loadPicks();
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
@@ -1033,17 +1034,19 @@ function resize() {
   $('send').disabled=!choosing && phase!=='ready' || stopping || (!busy && (!canSend || needsProvider()));
   $('steer').hidden=!busy || !canSend || stopping || needsProvider();
   $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
+  paintPills();
 }
-draft.onfocus=()=>{editing=true;resize()};
-draft.onblur=()=>{editing=false;resize()};
+draft.onfocus=()=>{editing=true;resize();updateSuggest()};
+draft.onblur=()=>{editing=false;resize();hideSuggest()};
 $('collapse').onclick=()=>draft.blur();
-draft.oninput=()=>{resize();persistDraft()};
+draft.oninput=()=>{resize();persistDraft();updateSuggest()};
 // Keep the insertion point and IME when tapping inline actions. Keyboard
 // navigation can still move focus to the buttons normally.
 for(const id of ['send','steer','paste','attachMenu','model','dictate','collapse']) $(id).onmousedown=e=>{
   if(document.activeElement===draft) e.preventDefault();
 };
 draft.onkeydown=e=>{
+  if(suggestKey(e)) return;
   if(e.isComposing || e.keyCode===229 || !(e.ctrlKey || e.metaKey)) return;
   if(e.key==='Enter') {
     e.preventDefault();
@@ -1117,12 +1120,13 @@ function takeDraft() {
   if(importing || phase!=='ready' || (!message && !images.length) || needsProvider()) return;
   if(images.length>imageLimit) return toast('Remove images to send up to three at once.');
   if(images.length && selectedModel?.vision===false) return toast('Choose a model that supports images.');
-  const payload=images.length ? {message,images} : {message};
+  const payload={message,...(images.length?{images}:{}),...messageExtras(message)};
   // A submitted draft is finished: release focus/IME and return to the bottom bar.
   // Only collapse after validation so rejected drafts remain editable.
   draft.value='';editing=false;draft.blur();persistDraft();setImages([]);return payload;
 }
 $('send').onclick=()=>{
+  if(!busy && runCommand()) return;
   if(phase==='choose') return showPicker(); // The draft stays in the editor.
   if(busy){stopping=true;approval=null;setRun(current.session,'Stopping');rpc('abort');sync();return;}
   const payload=takeDraft();if(!payload) return;
@@ -1132,7 +1136,7 @@ $('send').onclick=()=>{
   $('projectTitle').textContent=current.title;sync();rpc('prompt',payload);
 };
 $('steer').onclick=()=>{
-  if(!busy || stopping) return;
+  if(!busy || stopping || runCommand()) return;
   const payload=takeDraft();if(!payload) return;
   reactivate(current.session);saveRecent();steering.set(rpc('steer',payload),payload);
 };
@@ -1143,6 +1147,8 @@ function problem(e) {
   if(['changes','artifacts','artifact'].includes(e.command)) return reviewResult(e);
   if(e.command==='diff') return diffResult(e);
   if(e.command==='context') return contextResult(e);
+  if(e.command==='commands') return offersResult(e);
+  if(e.command==='files') return filesResult(e);
   if(e.command?.startsWith('cursor_')) {
     refreshCursorViews();
     if(e.error) toast(e.error);
@@ -1257,6 +1263,8 @@ window.receive=e=>{
     case 'changes':case 'artifacts':case 'artifact':reviewResult(e);break;
     case 'diff':diffResult(e);break;
     case 'context':contextResult(e);break;
+    case 'commands':offersResult(e);break;
+    case 'files':filesResult(e);break;
     case 'closed':setRun(current.session,null,'Failed');failed(e.error);break;
     case 'error':problem(e);break;
     case 'state':

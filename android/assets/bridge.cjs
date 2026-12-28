@@ -309,6 +309,7 @@ async function main() {
       const emit=event=>{
         if(threads.get(session)!==thread || thread.closing) return;
         const background=thread!==selected;
+        if(event.kind==='user' && event.body) event={...event,body:visibleText(event.body)};
         if(!background || ['approval','idle','closed'].includes(event.kind))
           send({...event,session,epoch:thread.epoch});
         if(event.kind==='closed') release(thread);
@@ -384,6 +385,8 @@ async function main() {
         }
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
         else if(type==='context') child.context().then(respond,fail);
+        else if(type==='commands') listOffers(child).then(respond,fail);
+        else if(type==='files') findFiles(child,req.query).then(respond,fail);
         else if(type==='changes') changes(child.cwd).then(data=>{child.list={id,files:data.files};respond(data);},fail);
         else if(type==='diff') diff(child,req).then(respond,fail);
         else if(type==='artifacts') respond(artifacts(child.cwd,req.path));
@@ -392,6 +395,7 @@ async function main() {
           if((type==='prompt' || type==='steer') && req.images!=null &&
              (!Array.isArray(req.images) || req.images.length>3 || !req.images.every(validImage)))
             throw Error('Use up to three PNG, JPEG, WebP or GIF images, 1 MiB each.');
+          if(req.skills && (type==='prompt' || type==='steer')) req.message=await withSkills(child,req.message,req.skills);
           // Preparing a subagent can start another harness. Keep serving requests.
           if(type==='subagent') child.command(req).catch(fail);
           else await child.command(req);

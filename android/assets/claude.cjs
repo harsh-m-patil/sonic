@@ -5,6 +5,8 @@
 const CLAUDE_SHELL_TOOLS = 'Bash|PowerShell|Monitor';
 // Sonic has no question or plan sheet, so don't offer tools that wait for one.
 const CLAUDE_NO_UI_TOOLS = ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'];
+// Sonic has its own, or they need Claude's terminal.
+const CLAUDE_HIDDEN = ['clear', 'exit', 'login', 'logout'];
 const CLAUDE_DENIED = 'Command not approved. Do not retry it.';
 
 function claudeTool(format, block) {
@@ -64,7 +66,15 @@ function claudeHistory(messages, format) {
       for (const block of blocks) {
         if (block.type === 'tool_result') rows.push(format.result(block.tool_use_id, block, !!block.is_error));
       }
-      const body = format.text(blocks), imageCount = blocks.filter(b => b.type === 'image').length;
+      let body = format.text(blocks);
+      const imageCount = blocks.filter(b => b.type === 'image').length;
+      // Claude stores a command it ran as tags, and a summary as if the user had sent it.
+      const name = /<command-name>\s*(\/[^<]+?)\s*<\/command-name>/.exec(body)?.[1];
+      if (name) body = (name+' '+(/<command-args>([\s\S]*?)<\/command-args>/.exec(body)?.[1] || '')).trim();
+      if (/^This session is being continued from a previous conversation/.test(body)) {
+        rows.push({kind: 'notice', body: 'Context compacted.'});
+        continue;
+      }
       if ((body || imageCount) && !/^\[Request interrupted|^<(command|local-command|system-reminder|task-notification)/.test(body)) {
         rows.push({kind: 'user', body, history: true, ...(imageCount ? {imageCount} : {})});
       }
@@ -206,6 +216,12 @@ async function openClaude(dir, thread, emit, deps) {
     const {totalTokens: used, maxTokens: max, categories} = await query.getContextUsage({detail: 'summary'});
     return {used, max, rows: categories.filter(c => c.kind === 'used'), reserve: categories.find(c => c.kind === 'buffer')?.tokens};
   }
+  // Makes no model request either.
+  async function offers() {
+    if (!await ready() || !query) throw Error('Claude is stopping. Try again.');
+    const list = (await query.supportedCommands()).filter(c => !CLAUDE_HIDDEN.includes(c.name) && !c.name.startsWith('__'));
+    return {skills: list.filter(c => !c.builtin), commands: list.filter(c => c.builtin)};
+  }
   function stop() {
     const own = query;
     query = null;
@@ -236,6 +252,7 @@ async function openClaude(dir, thread, emit, deps) {
     switch (message.type) {
       case 'system':
         if (message.subtype === 'status' && message.status === 'compacting') emit({kind: 'activity', body: 'Compacting context…', thinking: false});
+        else if (message.subtype === 'compact_boundary') emit({kind: 'notice', body: 'Context compacted.'});
         else if (message.subtype === 'api_retry') emit({kind: 'activity', body: 'Retrying…', thinking: false});
         else if (message.subtype === 'local_command_output') emit({kind: 'answer', body: message.content});
         break;
@@ -374,7 +391,7 @@ async function openClaude(dir, thread, emit, deps) {
   }
 
   return {
-    command, replay, context,
+    command, replay, context, offers,
     selection: () => ({model: saved.model, level: saved.effort}),
     isBusy: () => busy,
     close: async () => {
