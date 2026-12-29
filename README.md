@@ -39,6 +39,7 @@ Without a working `claude`, **Settings → Agents → Claude → Set up Claude**
 
 - **Inbox:** running tasks, approvals and failures. Open **Attention** or **Review** to answer approvals: swipe right to allow once, left to deny. Drag a thread sideways to archive it, or long-press it to pin, snooze or settle.
 - **Approvals:** the button beside the context ring sets what a thread does without asking: **Ask**, **Accept edits** (default), **Auto** (Claude only, using Claude's own safety check) or **Full access**. Subagents inherit it. Set the default for new threads in **Settings → Approvals**.
+- **Routines:** **⋯ → Make routine**, or **Routines** in the Inbox, runs a prompt once, on an interval (15 minutes or more) or on a cron schedule, each time in a new thread. Type the time with the task, as in “every weekday at 9am, summarize new commits”, or pick it below. When a run needs approval it either waits and notifies you or is denied. Runs don’t overlap, scheduled runs are capped per day, and failures back off, pausing the routine after 5 in a row. A run missed while the phone was off happens once when it returns.
 - **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
 - **Subagents:** ask an agent to delegate to any harness and model.
 - **Review:** **⋯ → Git changes** shows each file against the last commit, staged or not. **⋯ → Files** browses the project.

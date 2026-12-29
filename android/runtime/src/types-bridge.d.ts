@@ -8,6 +8,7 @@ interface BridgeProcessError extends Error { code?: string | number; stderr?: st
 interface BridgeRequest extends SonicRequest {
   image?: NonNullable<SonicRequest['images']>[number];
   cwd?: string; name?: string; url?: string; approvals?: string; model?: ModelInfo;
+  unattended?: 'pause' | 'deny';
   cols?: number; rows?: number; size?: number; off?: string[];
 }
 
@@ -51,6 +52,8 @@ type BridgeTurn = PromiseWithResolvers<string> & {body?: string; error?: string}
 interface BridgeThread extends HarnessRuntime {
   cwd: string; session: string; harness: HarnessId; dir: string; holds: number;
   approvals?: string; mode: ApprovalMode; epoch?: number;
+  /** Set on routine runs: deny instead of asking, and held open until idle. */
+  autoDeny?: boolean; routine?: boolean;
   opening: Promise<unknown>; closing?: Promise<unknown>;
   tools: SonicTool[]; note: string;
   files?: {time: number; list: Promise<string[]>};

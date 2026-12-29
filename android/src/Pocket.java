@@ -11,7 +11,9 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.UUID;
 import java.util.concurrent.*;
 
 // Own the authenticated socket independently of the Activity. While a user-
@@ -40,6 +42,9 @@ public final class Pocket extends Application {
     private final HashMap<String,String> results=new HashMap<>();
     private final HashMap<String,JSONObject> newThreads=new HashMap<>();
     boolean running() {return !runs.isEmpty();}
+    Routines routines;
+    private final HashMap<String,String> routineRuns=new HashMap<>(); // Session -> routine.
+    private final ArrayList<String> due=new ArrayList<>(); // Waiting for the runtime.
     private boolean signingIn;
     boolean signingIn() {return signingIn;}
     // Keep Pi's callback listener or device poller alive while a browser is foregrounded.
@@ -56,7 +61,8 @@ public final class Pocket extends Application {
     }
     // Held only while a task is working, not while every task waits for the user.
     private void updateWakeLock() {
-        boolean wanted=runs.containsValue(false) && keepAwake();
+        // Nobody is there to wake a scheduled run, so it always holds the lock.
+        boolean wanted=runs.containsValue(false) && (keepAwake() || !routineRuns.isEmpty());
         if(wanted && !wakeLock.isHeld()) wakeLock.acquire();
         else if(!wanted && wakeLock.isHeld()) wakeLock.release();
     }
@@ -83,6 +89,9 @@ public final class Pocket extends Application {
         notifications=getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel("tasks","Agent activity",NotificationManager.IMPORTANCE_LOW));
         notifications.createNotificationChannel(new NotificationChannel("alerts","Results and approvals",NotificationManager.IMPORTANCE_DEFAULT));
+        routines=new Routines(this);
+        routines.interrupted();
+        routines.rearm(false);
     }
     Notification notification(String title,String message,boolean ongoing) {
         Intent intent=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -121,14 +130,63 @@ public final class Pocket extends Application {
         if(ui!=null && ui.visible) Toast.makeText(this,message,Toast.LENGTH_LONG).show();
         else alert(4,"Task may stop",message);
     }
-    private void end(String session,boolean error,boolean stopped) {
+    // Runs a routine in a new thread, starting the runtime if nothing else has.
+    void routineDue(String id,boolean manual) {
+        JSONObject r=routines.find(id);
+        if(r==null) return;
+        if(!manual) {
+            long at=r.optLong("nextAt");
+            if(r.optBoolean("paused") || at==0 || at>System.currentTimeMillis()+1000) return;
+            routines.advance(r);
+        }
+        String skip=routines.running(r)?"The previous run was still going.":
+            !manual && routines.startedToday(r)>=r.optInt("maxPerDay")?"Daily run limit reached.":
+            !r.optString("runtime").equals(bundledRuntime()?"bundled":"termux")?"Made for the other runtime. Switch in Settings, or edit it.":"";
+        if(!skip.isEmpty()) {
+            routines.record(r,"","skipped",skip);routinesChanged();
+            if(!manual) routineAlert(r,"Routine skipped",skip);
+            return;
+        }
+        String session=UUID.randomUUID().toString(),request;
+        try {
+            request=new JSONObject().put("type","routine").put("session",session).put("cwd",r.getString("cwd"))
+                .put("harness",r.getString("harness")).put("model",r.optJSONObject("model")).put("level",r.optString("level"))
+                .put("approvals",r.getString("approvals")).put("unattended",r.getString("unattended"))
+                .put("message",r.getString("prompt")).toString();
+        } catch(JSONException e) {return;}
+        routines.record(r,session,"running","");
+        routineRuns.put(session,id);
+        routinesChanged();
+        begin(session);
+        if(current==null) {main.removeCallbacks(retry);retries=0;start();}
+        if(connected!=null) send(request);
+        else due.add(request);
+    }
+    void routinesChanged() {if(ui!=null) ui.emit("{\"kind\":\"routines\"}");}
+    private void routineAlert(JSONObject r,String title,String message) {
+        if(ui!=null && ui.visible || !notifications.areNotificationsEnabled()) return;
+        notifications.notify(r.optString("id"),5,notification(title+": "+r.optString("name"),message,false));
+    }
+    private void finishRoutine(String id,String session,boolean error,boolean stopped,String note) {
+        JSONObject r=routines.finish(id,session,stopped?"stopped":error?"failed":"done",note);
+        if(r==null) return;
+        routinesChanged();
+        if(stopped) return;
+        boolean paused=error && r.optBoolean("paused") && r.optInt("failures")>=Schedule.MAX_FAILURES;
+        routineAlert(r,error?"Routine failed":"Routine finished",paused?"Paused after repeated failures.":
+            error?"Open Sonic to review the error.":"Its reply is ready in Sonic.");
+    }
+    private void end(String session,boolean error,boolean stopped) {end(session,error,stopped,"");}
+    private void end(String session,boolean error,boolean stopped,String note) {
         if(runs.remove(session)==null) return;
+        String routine=routineRuns.remove(session);
+        if(routine!=null) finishRoutine(routine,session,error,stopped,note);
         updateWakeLock();
         if(!running() && !signingIn) stopService(new Intent(this,TaskService.class));
         if(!runs.containsValue(true)) notifications.cancel(3);
         if(!stopped) {
             if(ui==null) results.put(session,error?"Failed":"Finished");
-            alert(2,error?"Task failed":"Task complete",error?"Open Sonic to review the error.":"Your reply is ready in Sonic.");
+            if(routine==null) alert(2,error?"Task failed":"Task complete",error?"Open Sonic to review the error.":"Your reply is ready in Sonic.");
         }
     }
     private void attachInbox(JSONObject event) throws JSONException {
@@ -179,6 +237,9 @@ public final class Pocket extends Application {
     private void close(String reason,int retrySeconds) {
         Link link=current;current=null;connected=thread=null;
         if(link!=null) link.close();
+        due.clear();
+        for(String session:new ArrayList<>(routineRuns.keySet()))
+            finishRoutine(routineRuns.remove(session),session,true,reason.isEmpty(),reason);
         if(running()) {
             runs.clear();updateWakeLock();stopService(new Intent(this,TaskService.class));notifications.cancel(3);
             if(!reason.isEmpty()) alert(2,"Connection lost",reason);
@@ -192,11 +253,13 @@ public final class Pocket extends Application {
         try {
             JSONObject e=new JSONObject(line);
             String session=e.optString("session");
+            boolean flush=false;
             switch(e.optString("kind")) {
                 case "connected":
                     connected=line;connectedAt=SystemClock.elapsedRealtime();
                     Diagnosis.add(log,"connected");
                     if(ui!=null) {attachInbox(e);line=e.toString();}
+                    flush=true;
                     break;
                 case "subagent":
                     JSONObject child=e.getJSONObject("thread");
@@ -205,10 +268,19 @@ public final class Pocket extends Application {
                     if(e.optBoolean("busy")) begin(id);
                     break;
                 case "ready": if(e.optBoolean("busy")) begin(session);break;
-                case "approval": runs.replace(session,true);updateWakeLock();approvalAlert();break;
+                case "approval":
+                    runs.replace(session,true);updateWakeLock();
+                    JSONObject waiting=routines.find(routineRuns.get(session));
+                    if(waiting!=null) routineAlert(waiting,"Approval needed","The routine is paused until you answer.");
+                    else approvalAlert();
+                    break;
                 case "closed": end(session,true,false);break;
-                case "error": if("prompt".equals(e.optString("command"))) end(session,true,false);break;
+                case "error": if("prompt".equals(e.optString("command"))) end(session,true,false,e.optString("error"));break;
                 case "idle": end(session,e.optBoolean("failed"),e.optBoolean("aborted"));break;
+            }
+            if(flush) {
+                for(String request:due) send(request);
+                due.clear();
             }
         } catch(JSONException e){offline("Invalid bridge response.");return;}
         if(ui!=null) ui.emit(line);

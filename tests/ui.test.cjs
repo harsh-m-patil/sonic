@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -2052,4 +2052,106 @@ test('settings switch the wake lock and open the diagnostic report',()=>{
   assert.equal(awake.getAttribute('aria-checked'),'false');
   assert.deepEqual({...sent.at(-1)},{type:'keepAwake',on:false});
   prefs($,'Diagnostic report').click();assert.equal(sent.at(-1).type,'diagnostics');
+});
+
+// Android stores and fires routines; this stands in for it.
+function withRoutines(routines=[]) {
+  const native={routines,saved:[],run:[],problem:''};
+  const ui=app([],false,null,{}, {
+    routines:()=>JSON.stringify(native.routines),
+    saveRoutine:text=>{if(!native.problem) native.saved.push(JSON.parse(text));return native.problem;},
+    routineTimes:()=>JSON.stringify([Date.now()+3600000]),
+    pauseRoutine:()=>'',deleteRoutine:id=>native.routines=native.routines.filter(r=>r.id!==id),
+    runRoutine:id=>native.run.push(id)
+  });
+  return {...ui,native};
+}
+const morning={id:'r1',name:'Morning summary',prompt:'Summarize new commits.',cwd:home+'/app',harness:'pi',
+  model:{provider:'example',id:'local',name:'Example'},approvals:'edits',unattended:'deny',type:'cron',spec:'0 9 * * 1-5',
+  maxPerDay:24,paused:false,nextAt:Date.now()+3600000,failures:0,runs:[]};
+
+const routineChoice=($,key,title)=>{
+  $('content').querySelector(`[data-choice=${key}]`).click();
+  if(title) [...$('content').querySelectorAll('.routine-stage button')].find(b=>b.textContent.startsWith(title)).click();
+};
+const writeRoutine=($,text)=>{$('routinePrompt').value=text;$('routinePrompt').oninput();};
+
+test('a routine made from a thread keeps its project, agent and model, and reads its schedule from the text',()=>{
+  const {$,start,native}=withRoutines();start();
+  $('draft').value='Run the tests';
+  $('more').click();$('makeRoutine').click();
+  assert.equal($('routinePrompt').value,'Run the tests');
+  writeRoutine($,'Run the tests every day at 9:30pm');
+  assert.equal($('content').querySelector('.routine-mirror .pill').textContent,'every day at 9:30pm');
+  assert.equal($('content').querySelectorAll('.routine-runs li').length,1);
+  $('routineName').value='Nightly';$('routineName').oninput();
+  const save=()=>$('content').querySelector('.routine-save').click();
+  native.problem='This schedule never runs.';save();
+  assert.match($('content').textContent,/never runs/);
+  native.problem='';save();
+  const [saved]=native.saved;
+  assert.deepEqual([saved.name,saved.prompt,saved.cwd,saved.harness,saved.model.id,saved.type,saved.spec,saved.unattended],
+    ['Nightly','Run the tests',home,'pi','local','cron','30 21 * * *','pause']);
+});
+
+test('typed schedules are read at the start or end of a task',()=>{
+  const {$,start,native}=withRoutines();start();
+  for(const [text,prompt,type,spec] of [
+    ['Every weekday at 9am, summarize commits','Summarize commits','cron','0 9 * * 1-5'],
+    ['on Tue and Fri at 18:30 ship it','Ship it','cron','30 18 * * 2,5'],
+    ['Tidy up at noon every weekend.','Tidy up','cron','0 12 * * 0,6'],
+    ['check mail every 6 hours','Check mail','interval','360'],
+    ['cron 0 9 1 * * pay bills','Pay bills','cron','0 9 1 * *'],
+    // Not schedules: words mid-task, and a time that doesn't exist.
+    ['Summarize the daily standup notes','Summarize the daily standup notes','cron','0 9 * * 1-5'],
+    ['Ship every day at 45pm','Ship every day at 45pm','cron','0 9 * * 1-5']
+  ]) {
+    $('newRoutine').click();writeRoutine($,text);$('content').querySelector('.routine-save').click();
+    const saved=native.saved.at(-1);
+    assert.deepEqual([saved.prompt,saved.name,saved.type,saved.spec],[prompt,prompt,type,spec],text);
+  }
+});
+
+test('editing a routine keeps what was not changed, and a picked schedule wins over the text',()=>{
+  const daily={...morning,prompt:'Post the digest every day',model:{...morning.model},level:'high',spec:'30 18 * * 1,4',maxPerDay:4};
+  const {$,emit,native}=withRoutines([daily]);emit('connected',{home});
+  const edit=()=>{
+    $('allRoutines').click();[...$('content').querySelectorAll('.row')].find(b=>b.textContent.includes('Morning summary')).click();
+    [...$('content').querySelectorAll('button')].find(b=>b.textContent==='Edit').click();
+  };
+  const save=()=>{$('content').querySelector('.routine-save').click();return native.saved.at(-1);};
+  edit();writeRoutine($,'Post the digest every day');
+  const same=save();
+  for(const key of ['id','name','prompt','cwd','harness','level','approvals','unattended','type','spec','maxPerDay']) assert.equal(same[key],daily[key],key);
+  edit();writeRoutine($,'Every Monday, post the digest');routineChoice($,'schedule','Every day');
+  routineChoice($,'approvals','Full access');
+  const changed=save();
+  assert.deepEqual([changed.prompt,changed.spec,changed.approvals],['Every Monday, post the digest','0 9 * * *','full']);
+});
+
+test('routine runs get their own Inbox section, and results from while the app was closed',()=>{
+  const run={session:'11111111-1111-1111-1111-111111111111',status:'failed',time:Date.now()};
+  const {$,emit,native,local}=withRoutines([{...morning,runs:[run]}]);
+  emit('connected',{home});
+  assert.match($('routineRuns').textContent,/Morning summary/);
+  assert.doesNotMatch($('recent').textContent,/Morning summary/);
+  const stored=()=>JSON.parse(local.get('threads')).find(t=>t.session===run.session);
+  assert.deepEqual([stored().routine,stored().harness,stored().result],['r1','pi','Failed']);
+  // A new run arrives while the app is open.
+  const next={session:'22222222-2222-2222-2222-222222222222',status:'running',time:Date.now()};
+  native.routines=[{...morning,runs:[next,run]}];emit('routines');
+  assert.equal($('workingCount').textContent,'1');
+  emit('idle',{session:next.session});
+  native.routines=[{...morning,runs:[{...next,status:'done'},run]}];emit('routines');
+  assert.equal(JSON.parse(local.get('threads')).filter(t=>t.routine).length,2);
+});
+
+test('a saved routine shows its schedule and history, and can run now',()=>{
+  const {$,emit,native}=withRoutines([{...morning,runs:[{session:'',status:'skipped',note:'Daily run limit reached.',time:Date.now()}]}]);
+  emit('connected',{home});
+  $('allRoutines').click();assert.match($('content').textContent,/Weekdays at 9/);
+  [...$('content').querySelectorAll('.row')].find(b=>b.textContent.includes('Morning summary')).click();
+  assert.match($('content').textContent,/Daily run limit reached/);
+  [...$('content').querySelectorAll('button')].find(b=>b.textContent==='Run now').click();
+  assert.deepEqual(native.run,['r1']);
 });

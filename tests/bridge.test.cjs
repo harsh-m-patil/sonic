@@ -897,3 +897,22 @@ test('composer: files, skills given to the model but not shown, and compaction',
   send({type:'prompt',epoch:2,message:'/compact',compact:true});
   assert.match((await until('notice')).body,/Nothing to compact|compacted/);await until('idle');
 });
+
+test('a routine runs unopened in a new thread, denying or waiting on approvals as told',{timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  const requests=await mockProvider(t,home,(_,n)=>n%2?{command:'echo ran > routine.txt'}:{content:'Reported'});
+  const routine=unattended=>({type:'routine',session:randomUUID(),cwd:home,harness:'pi',approvals:'edits',unattended,message:'Check'});
+  const file=path.join(home,'routine.txt');
+  const deny=routine('deny');send(deny);
+  // Nothing but the outcome reaches Android: no approval to answer.
+  const idle=await next('idle');
+  assert.equal(idle.session,deny.session);assert(!idle.failed);
+  assert(!fs.existsSync(file));assert.match(JSON.stringify(requests.at(-1).messages),/not approved/);
+  const pause=routine('pause');send(pause);
+  const approval=await until('approval');assert.equal(approval.session,pause.session);
+  send({type:'decision',session:pause.session,request:approval.id,value:'Allow once'});
+  assert.equal((await until('idle')).session,pause.session);
+  assert.equal(fs.readFileSync(file,'utf8'),'ran\n');
+  send({type:'routine',session:randomUUID(),cwd:path.join(home,'gone'),harness:'pi',message:'Check'});
+  assert.equal((await next('error')).command,'prompt');
+});

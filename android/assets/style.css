@@ -851,3 +851,49 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 .code-tools button.code-wrap {margin-left:auto;padding-inline:16px}
 .code-tools button.selected {background:var(--tint);color:var(--accent)}
 .code-tools output {min-width:3ch;text-align:center;font-size:.875rem;font-variant-numeric:tabular-nums}
+
+/* Routines */
+.routine-prompt {max-height:9em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.875rem;color:var(--dim)}
+[data-view=routineForm] #content {display:flex;flex-direction:column;height:min(74vh,600px);margin-inline:-8px;overflow:hidden}
+.routine-stage {flex:1;min-height:80px;padding:0 8px 12px}
+.routine-stage .caption {margin:4px 0;color:var(--soft)}
+.routine-stage .caption:not(:first-child) {margin-top:16px}
+.routine-stage .row {min-height:48px;padding-block:8px}
+.routine-stage input {margin-top:8px}
+.routine-stage .routine-name {margin:0;padding:0;background:none;border-radius:0;font-size:1.375rem;letter-spacing:-.035em;font-weight:600}
+.routine-stage .routine-name:focus {box-shadow:inset 0 -1px 0 var(--accent)}
+.routine-stage .routine-name::placeholder {color:var(--ink)}
+.routine-stage .harness-tabs {margin:4px -8px;padding-inline:8px}
+.routine-note {margin:0 0 16px}
+.routine-hint {margin:12px 0 0;font-size:.8125rem;line-height:1.5;color:var(--soft)}
+.routine-runs {list-style:none;margin:0;padding:0}
+.routine-runs li {position:relative;display:flex;justify-content:space-between;gap:12px;padding:9px 0 9px 24px;font-size:.9375rem;color:var(--soft);font-variant-numeric:tabular-nums}
+.routine-runs b {font-weight:450;color:var(--dim)}
+.routine-runs li:first-child b {font-weight:550;color:var(--ink)}
+.routine-runs li::before {content:'';position:absolute;left:3px;top:17px;width:8px;height:8px;border-radius:50%;background:var(--line)}
+.routine-runs li:first-child::before {background:var(--accent)}
+.routine-runs li:not(:last-child)::after {content:'';position:absolute;left:6px;top:29px;bottom:-13px;width:2px;background:var(--line)}
+.routine-limit {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;font-size:.9375rem}
+.routine-limit input {width:76px;margin:0;text-align:center}
+.routine-box {flex:none;margin-top:8px;padding:6px;border-radius:26px;background:var(--code);box-shadow:inset 0 0 0 1px var(--line)}
+/* The mark sits behind the text, so both must wrap alike. */
+.routine-field {position:relative}
+.routine-field textarea,.routine-mirror {height:92px;padding:8px 10px;font-size:1rem;line-height:24px;white-space:pre-wrap;overflow-wrap:break-word;scrollbar-width:none}
+.routine-field textarea {position:relative}
+.routine-mirror {position:absolute;inset:0;overflow:hidden;color:transparent;pointer-events:none}
+.routine-bar {display:flex;align-items:center;gap:4px}
+.routine-tool {flex:none;gap:6px;min-width:44px;padding:0 10px;border-radius:var(--pill);font-size:.8125rem;color:var(--dim)}
+.routine-tool svg {width:17px;height:17px}
+.routine-tool .harness-icon {width:20px;height:20px;background:transparent}
+.routine-tool .harness-icon svg {width:100%;height:100%}
+.routine-tool span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.routine-when {flex:0 1 auto;background:var(--panel)}
+.routine-project {flex:0 2 auto;padding-inline:8px}
+.routine-tool.found {background:var(--tint);color:var(--accent)}
+.routine-tool[aria-expanded=true] {box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink)}
+.routine-save {margin-left:auto;color:var(--bg);background:radial-gradient(circle,var(--ink) 17.5px,transparent 18.5px)}
+.routine-save svg {width:18px;height:18px;stroke-width:2.2}
+@media (prefers-reduced-motion:no-preference) {
+  .routine-enter {animation:routine-in 180ms var(--ease)}
+}
+@keyframes routine-in {from {opacity:0;transform:translateY(6px)}}
