@@ -17,6 +17,11 @@ mkdir classes
 # Pinned JS for the embedded runtime (Pi only). Keep in sync with package-lock.json.
 bash "$ROOT/tools/runtime/npm-ci.sh"
 node "$ROOT/tools/runtime/package.cjs"
+# TypeScript modules of the runtime, built into build/ts.
+npm ci --prefix "$APP/runtime" --ignore-scripts
+node "$APP/runtime/node_modules/typescript/bin/tsc" -p "$APP/runtime"
+node "$APP/runtime/build.mjs"
+cp "$APP/runtime/node_modules/effect/LICENSE" bundle/effect-LICENSE.txt
 # The app runs this one file from the APK. See assets/runtime-loader.cjs.
 while read -r name; do cat "$APP/assets/$name"; echo; done < "$APP/assets/runtime-files.txt" > bundle/runtime.cjs
 node --check bundle/runtime.cjs

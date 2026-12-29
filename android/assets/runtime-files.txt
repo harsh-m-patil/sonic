@@ -6,7 +6,7 @@ opencode-sdk.cjs
 opencode-runtime.cjs
 claude-sdk.cjs
 antigravity-runtime.cjs
-codex-runtime.cjs
+../../build/ts/codex-runtime.cjs
 harness.cjs
 usage.cjs
 terminal.cjs

@@ -7,7 +7,7 @@ const path = require('node:path');
 const assets = path.join(__dirname, '../android/assets');
 const read = name => fs.readFileSync(path.join(assets, name), 'utf8');
 const bridge = read('bridge.cjs').replace(/\nmain\(\)[\s\S]*$/, '');
-const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'cursor-sdk.cjs', 'opencode-sdk.cjs', 'opencode-runtime.cjs', 'claude-sdk.cjs', 'antigravity-runtime.cjs', 'codex-runtime.cjs', 'harness.cjs', 'subagent.cjs', 'claude.cjs', 'antigravity.cjs'].map(read), bridge].join('\n');
+const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'cursor-sdk.cjs', 'opencode-sdk.cjs', 'opencode-runtime.cjs', 'claude-sdk.cjs', 'antigravity-runtime.cjs', '../../build/ts/codex-runtime.cjs', 'harness.cjs', 'subagent.cjs', 'claude.cjs', 'antigravity.cjs'].map(read), bridge].join('\n');
 
 const session = '00000000-0000-4000-8000-000000000001';
 const models = [{value: 'default', displayName: 'Default', supportsEffort: true, supportedEffortLevels: ['low', 'high'], supportsAutoMode: true},
@@ -74,7 +74,7 @@ test('every runtime source is listed for the bundle', () => {
   const assets = path.join(__dirname, '../android/assets');
   const listed = read('runtime-files.txt').trim().split('\n');
   const sources = fs.readdirSync(assets).filter(name => name.endsWith('.cjs') && name !== 'runtime-loader.cjs');
-  assert.deepEqual(listed.filter(name => name !== 'fuzzy.js').sort(), sources.sort());
+  assert.deepEqual(listed.filter(name => name !== 'fuzzy.js' && !name.startsWith('../../build/')).sort(), sources.sort());
 });
 
 test('Claude is refused in the bundled runtime and explained when missing from Termux', async t => {
