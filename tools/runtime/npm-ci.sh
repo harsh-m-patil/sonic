@@ -1,3 +1,3 @@
 #!/usr/bin/env bash
 set -eu
-npm ci --prefix "$(dirname "$0")" --ignore-scripts
+bash "$(dirname "$0")/../npm-cached.sh" "$(dirname "$0")" ci --ignore-scripts

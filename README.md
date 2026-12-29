@@ -65,17 +65,17 @@ Uninstalling deletes private projects and history. **⋯ → Export project ZIP*
 
 ## Build
 
-Needs an ARM64 host with JDK 21, Node 22.19+, an API 35 `android.jar` at `build/android.jar`, `aapt` and `zipalign` in `build/tools/bin/`, and `d8` and `apksigner`. In Termux:
+Needs an ARM64 host with JDK 21, Node 22.19+, Bun 1.3+, an API 35 `android.jar` at `build/android.jar`, `aapt` and `zipalign` in `build/tools/bin/`, and `d8` and `apksigner`. In Termux:
 
 ```sh
-pkg install nodejs npm git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates make binutils
+pkg install nodejs npm bun git bash ripgrep fd grep sed findutils diffutils coreutils curl gawk ca-certificates make binutils
 make build    # Sonic.apk
 make smoke    # offline APK checks
 make serve    # serve the APK on localhost
 make test     # install test dependencies and run tests
 ```
 
-`make help` lists all targets. Override `ANDROID_JAR` and `TOOLS` if needed.
+Builds reuse installed dependencies and the packaged runtime until their inputs change; `make clean` discards both. `make help` lists all targets. Override `ANDROID_JAR` and `TOOLS` if needed.
 
 Keep `build/pocket.jks` so updates install over old builds. These are debug-signed local builds: before publishing, replace the signing key and meet the license obligations of bundled binaries (see `build/bundled-packages.txt`).
 

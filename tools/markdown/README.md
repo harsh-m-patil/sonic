@@ -11,7 +11,7 @@
 `build.sh` generates them into `build/web-assets/vendor/`. To generate them alone:
 
 ```sh
-npm ci --prefix tools/markdown --ignore-scripts
+bun install --cwd tools/markdown --frozen-lockfile --ignore-scripts
 node tools/markdown/vendor.cjs
 ```
 

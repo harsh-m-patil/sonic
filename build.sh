@@ -16,18 +16,17 @@ cd "$STAGE"
 mkdir classes
 # Pinned JS for the embedded runtime (Pi only). Keep in sync with package-lock.json.
 bash "$ROOT/tools/runtime/npm-ci.sh"
-node "$ROOT/tools/runtime/package.cjs"
+bash "$ROOT/tools/runtime/cached-package.sh" "$TOOLS/bin/aapt"
 # The runtime is TypeScript in android/runtime. The app runs it from the APK as one
 # file: see assets/runtime-loader.cjs.
-npm ci --prefix "$APP/runtime" --ignore-scripts
+bun install --cwd "$APP/runtime" --frozen-lockfile --ignore-scripts
 node "$APP/runtime/node_modules/typescript/bin/tsc" -p "$APP/runtime"
 node "$APP/runtime/build.mjs" "$PWD/bundle/runtime.cjs"
 node --check bundle/runtime.cjs
 cp "$APP/runtime/node_modules/effect/LICENSE" bundle/effect-LICENSE.txt
 # Pinned WebView libraries (Marked, Highlight.js, Mermaid), generated into build/web-assets.
-npm ci --prefix "$ROOT/tools/markdown" --ignore-scripts
+bun install --cwd "$ROOT/tools/markdown" --frozen-lockfile --ignore-scripts
 node "$ROOT/tools/markdown/vendor.cjs"
-cp runtime/packages.txt "$ROOT/build/bundled-packages.txt"
 for script in "$APP"/assets/*.js "$ROOT"/build/web-assets/vendor/*.js; do node --check "$script"; done
 for script in "$APP"/assets/*.cjs; do node --check "$script"; done
 "$TOOLS/bin/aapt" package -f -M "$MANIFEST" --custom-package dev.pipocket.app -S "$APP/res" -A "$APP/assets" -A "$ROOT/build/web-assets" -A bundle -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code "$CODE" --version-name "$VERSION" -J classes -m -F unsigned.apk
@@ -44,7 +43,8 @@ else
   echo "Install d8 (Termux: pkg install d8) or place d8.jar at $TOOLS/share/java/d8.jar" >&2
   exit 1
 fi
-"$TOOLS/bin/aapt" add unsigned.apk classes.dex lib/arm64-v8a/*.so
+"$TOOLS/bin/aapt" add unsigned.apk classes.dex
+node "$ROOT/tools/runtime/zip-merge.cjs" unsigned.apk libs.zip
 "$TOOLS/bin/zipalign" -f 4 unsigned.apk aligned.apk
 KEYSTORE=$ROOT/build/pocket.jks
 if [ ! -e "$KEYSTORE" ]; then
