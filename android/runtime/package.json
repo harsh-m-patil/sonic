@@ -1,0 +1,10 @@
+{
+  "name": "sonic-runtime-ts",
+  "private": true,
+  "dependencies": {
+    "@types/node": "24.19.5",
+    "effect": "4.2.2",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  }
+}

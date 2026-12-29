@@ -6,7 +6,9 @@ const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const asset = name => fs.readFileSync(path.join(__dirname,'../android/assets',name),'utf8');
-const source = asset('runtime-files.txt').trim().split('\n').map(asset).join('\n');
+// The smoke test has the APK's bundle. Otherwise join the sources as build.sh does.
+const source = fs.existsSync(path.join(__dirname,'../android/assets/runtime.cjs')) ? asset('runtime.cjs') :
+  asset('runtime-files.txt').trim().split('\n').map(asset).join('\n');
 const loader = asset('runtime-loader.cjs');
 
 // A minimal APK: a ZIP holding the runtime, with the local header padding zipalign adds.
