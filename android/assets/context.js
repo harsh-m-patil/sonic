@@ -74,4 +74,4 @@ function contextResult(e) {
   if(!max) notes.push('The size of this model’s context window is unknown.');
   panel.replaceChildren(total,bar,list,...notes.map(note=>el('p','context-note',note)));
 }
-$('usage').onclick=$('context').onclick=$('ring').onclick=showContext;
+$('usage').onclick=$('ring').onclick=showContext;

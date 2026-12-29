@@ -241,7 +241,7 @@ test('first quick draft can create a project, waits for a key and survives nativ
   $('content').querySelector('.primary').click();emit('createProject',{id:sent.at(-1).id,cwd:projects+'/Calc'});
   const last=sent.at(-1);assert.equal($('quickDraft').value,'');assert.equal($('draft').value,'Build a calculator');
   assert.equal(last.type,'open');assert.equal(last.harness,'pi');emit('ready');
-  assert(!$('chatProvider').hidden && $('send').disabled && $('newSubagent').disabled);
+  assert(!$('chatProvider').hidden && $('send').disabled);
   $('chatProvider').click();assert.equal(native.dialogs,1);
   native.provider='openai';emit('offline',{error:''});connect();
   assert.equal($('draft').value,'Build a calculator');
@@ -593,7 +593,7 @@ test('thread usage includes tool-only turns, never double-counts replay, and res
 test('context usage shows reported and estimated breakdowns, refreshes after a turn and ignores stale replies',()=>{
   const {$,start,emit,sent}=app();start();
   const rows=()=>[...$('content').querySelectorAll('li')].map(li=>[...li.querySelectorAll('span')].map(s=>s.textContent));
-  $('more').click();$('context').click();
+  $('ring').click();
   const first=sent.at(-1);assert.equal(first.type,'context');assert.match($('content').textContent,/Reading/);
   emit('context',{id:'old',used:1,max:2,rows:[]});assert.match($('content').textContent,/Reading/);
   emit('context',{id:first.id,used:156400,max:200000,reserve:20000,rows:[{name:'System prompt',tokens:1600},{name:'Empty',tokens:0},{name:'Conversation',tokens:154000}]});
@@ -608,7 +608,7 @@ test('context usage shows reported and estimated breakdowns, refreshes after a t
   $('content').querySelector('button').click();
   emit('context',{id:sent.at(-1).id,used:1000,sizes:{user:300},rest:'System prompt and tools'});
   assert.deepEqual(rows(),[['System prompt and tools','~700'],['Your messages','~300']]);assert.match($('content').textContent,/unknown/);
-  $('content').replaceChildren();$('close').click();$('more').click();$('context').click();
+  $('content').replaceChildren();$('close').click();$('ring').click();
   emit('context',{id:sent.at(-1).id,used:0,rows:[]});assert.match($('content').textContent,/Nothing to show yet/);
 });
 
@@ -676,10 +676,10 @@ test('composer compacts after sending and steering, while preserving unsent draf
   assert.equal(mode(),'filled');assert.equal(editor.value,'unsent');assert(!$('send').hidden);
 });
 
-test('thread options open the model picker; dictation inserts text without submitting',()=>{
-  const {$,start,emit,sent}=app();start();
+test('thread options drop down and drill into thread actions; dictation inserts text without submitting',()=>{
+  const {$,start,emit,sent,window}=app();start();
   $('more').click();assert(!$('threadActions').hidden);
-  $('chooseModel').click();assert($('threadActions').hidden);assert.equal($('veil').dataset.view,'models');
+  assert.equal($('veil').dataset.view,'options');
   $('close').click();
   const editor=$('draft');editor.selectionStart=editor.selectionEnd=0;
   editor.setRangeText=text=>{editor.value=text};
@@ -689,6 +689,12 @@ test('thread options open the model picker; dictation inserts text without submi
   $('dictate').click();emit('attachment',{epoch,text:'hello'});
   assert.equal(editor.value,'hello');assert(!$('send').disabled);
   assert(!sent.some(r=>r.type==='prompt'));
+  $('draft').value='Hello';$('draft').oninput();$('send').click();
+  $('more').click();$('threadState').click();
+  assert($('threadActions').hidden);assert.equal($('veil').dataset.view,'options');assert.match($('content').textContent,/Archive thread/);
+  assert(window.goBack());assert(!$('threadActions').hidden,'back returns to the menu');
+  assert(window.goBack());assert.equal($('veil').getAttribute('aria-hidden'),'true');
+  emit('idle');
 });
 
 test('editor leaves newlines and IME composition alone and never repeats a send or steer',()=>{
@@ -1097,20 +1103,17 @@ test('approvals: the composer button changes the thread, settings change new thr
   assert.equal(rows()[1].getAttribute('aria-current'),'true');
   rows()[2].click();assert.equal(sent.at(-1).type,'set_approvals');assert.equal(sent.at(-1).mode,'full');
   state('full');assert.equal($('access').dataset.mode,'full');
-  state('auto','claude',{id:'opus',auto:true});$('chooseAccess').click();assert(names().includes('Auto'));$('close').click();
+  state('auto','claude',{id:'opus',auto:true});$('access').click();assert(names().includes('Auto'));$('close').click();
   state('edits','claude',{id:'old',auto:false});$('access').click();assert(!names().includes('Auto'));$('close').click();
   $('disconnect').click();prefs($,'Approvals').click();prefs($,'Ask').click();
   assert.equal(local.get('approvals'),'ask');assert.equal(prefs($,'Ask').getAttribute('aria-current'),'true');
 });
 
-test('a user can launch and steer a subagent, navigate lineage and reopen the parent',()=>{
+test('a user can open and steer a subagent, navigate lineage and reopen the parent',()=>{
   const {$,emit,start,sent,local}=app();start();
   const parent=sent.at(-1).session;
   $('draft').value='Build feature';$('draft').oninput();$('send').click();
   $('draft').value='Parent draft';$('draft').oninput();
-  $('more').click();assert(!$('newSubagent').disabled);$('newSubagent').click();
-  $('subtask').value='Check tests';$('subtask').oninput();$('content').querySelector('.primary').click();
-  assert.equal(sent.at(-1).type,'subagent');assert.equal(sent.at(-1).session,parent);
   const child={parent,cwd:home,title:'Check tests',session:'child',depth:1,time:Date.now()};
   emit('subagent',{thread:child,busy:true});emit('subagent',{thread:child,busy:true});
   assert.equal($('draft').value,'Parent draft');assert.equal($('projectTitle').textContent,'Build feature');
@@ -1130,23 +1133,9 @@ test('a user can launch and steer a subagent, navigate lineage and reopen the pa
 });
 
 test('a subagent can use another harness and model, and its logo marks it everywhere',()=>{
-  const {$,emit,start,sent,window}=app();start();
+  const {$,emit,start,sent}=app();start();
   const parent=sent.at(-1).session,logos=node=>[...node.querySelectorAll('.harness-logo use')].map(u=>u.getAttribute('href')).filter(id=>id.startsWith('#harness-'));
   $('draft').value='Build feature';$('draft').oninput();$('send').click();
-  $('newSubagent').click();$('subtask').value='Check tests';$('subtask').oninput();
-  assert.deepEqual(logos($('subagentModel')),['#harness-pi']);assert.match($('subagentModel').textContent,/Same model/);
-  $('subagentModel').click();
-  $('content').querySelector('[data-tab=claude]').click();
-  assert.equal(sent.at(-1).type,'harness_models');assert.equal(sent.at(-1).harness,'claude');
-  emit('harness_models',{harness:'claude',models:[{id:'haiku',name:'Haiku',provider:'claude'}]});
-  assert.doesNotMatch($('content').textContent,/starts a new thread/);
-  assert(window.goBack());assert.equal($('subtask').value,'Check tests','back returns to the task');
-  $('subagentModel').click();$('content').querySelector('[data-tab=claude]').click();$('content').querySelector('.model-row').click();
-  assert.match($('subagentModel').textContent,/Claude.*Haiku/);assert.deepEqual(logos($('subagentModel')),['#harness-claude']);
-  $('content').querySelector('.primary').click();
-  const {type,session,message,harness,model}=sent.at(-1);
-  assert.deepEqual({type,session,message,harness,model},{type:'subagent',session:parent,message:'Check tests',harness:'claude',model:{provider:'claude',id:'haiku'}});
-
   const child=(id,title,harness)=>({parent,cwd:home,title,session:id,depth:1,time:Date.now(),harness});
   emit('subagent',{busy:true,thread:{...child('one','Check tests','claude'),model:{id:'haiku',name:'Haiku'}}});
   emit('subagent',{busy:true,thread:child('two','Review UI','cursor')});
@@ -1177,7 +1166,7 @@ test('subagents appear live in inbox filters and retain nested lineage on reatta
   assert.equal($('workingCount').textContent,'2');assert.match($('content').textContent,/Worker.*Pi Durable subagent of Task/);
   const b=app([],false,local);b.emit('connected',{home,subagents:[leaf],runs:{parent:false,child:false,leaf:true}});
   assert.equal(b.$('reviewCount').textContent,'1');b.$('inReview').click();b.$('content').querySelector('.row').click();
-  assert.equal(b.sent.at(-1).session,'leaf');b.emit('ready',{busy:true});assert(b.$('newSubagent').hidden);
+  assert.equal(b.sent.at(-1).session,'leaf');b.emit('ready',{busy:true});
   b.$('lineage').click();assert.equal(b.$('familyCard').querySelectorAll('.row').length,3);
   assert(b.window.goBack());assert(b.$('family').hidden,'back closes the subagent list');assert(!b.$('chat').hidden);
   b.$('lineage').click();b.$('lineage').click();assert(b.$('family').hidden,'the badge toggles it');

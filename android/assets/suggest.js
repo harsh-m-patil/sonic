@@ -5,11 +5,10 @@
 const APP_COMMANDS=[
   {name:'new',description:'Start a new thread in this folder',symbol:'edit',button:'new'},
   {name:'compact',description:'Summarize the conversation to free up context',symbol:'archive'},
-  {name:'model',description:'Choose the harness, model and reasoning',symbol:'layers',button:'chooseModel'},
-  {name:'context',description:'See what fills the context window',symbol:'gauge',button:'context'},
+  {name:'model',description:'Choose the harness, model and reasoning',symbol:'layers',button:'model'},
+  {name:'context',description:'See what fills the context window',symbol:'gauge',button:'ring'},
   {name:'changes',description:'Review Git changes',symbol:'branch',button:'changes'},
   {name:'artifacts',description:'Browse and edit files',symbol:'file',button:'artifacts'},
-  {name:'subagent',description:'Start a linked thread for a task',symbol:'branch',button:'newSubagent'},
   {name:'threads',description:'Switch threads or folders',symbol:'bubble',button:'menu'}
 ];
 const COMPACTING=['pi','claude','opencode']; // The others have no way to ask for it.
@@ -18,7 +17,7 @@ let picks=new Map(); // Chosen token -> its kind, so pills survive before the li
 let suggestion=null; // {sigil, query, start, end, index, items}
 let dismissed=-1, fileSearch={};
 
-const appCommands=()=>APP_COMMANDS.filter(c=>(c.name!=='compact' || COMPACTING.includes(ownHarness())) && (c.name!=='subagent' || !(current?.depth>=2)));
+const appCommands=()=>APP_COMMANDS.filter(c=>(c.name!=='compact' || COMPACTING.includes(ownHarness())));
 function loadPicks() {
   offers={skills:[],commands:[]};fileSearch={};dismissed=-1;
   try {picks=new Map(JSON.parse(localStorage.getItem('picks:'+current.session) || '[]'));} catch {picks=new Map();}
@@ -81,11 +80,10 @@ function runCommand() {
   }
   const target=$(id);
   if(target.disabled) return refuse(`${first.raw} isn’t available right now.`);
-  if(name==='subagent' && rest) store('subtask:'+current.session,rest);
-  const keep=name==='subagent'?'':rest; // Nothing typed after a command is lost.
-  draft.value=name==='new'?'':keep;persistDraft();editing=false;draft.blur();resize();
+  draft.value=name==='new'?'':rest; // Nothing typed after a command is lost.
+  persistDraft();editing=false;draft.blur();resize();
   target.onclick();
-  if(name==='new' && keep) {draft.value=keep;persistDraft();resize();}
+  if(name==='new' && rest) {draft.value=rest;persistDraft();resize();}
   return true;
 }
 

@@ -477,31 +477,6 @@ function showLineage() {
   $('family').hidden=false;$('lineage').setAttribute('aria-expanded','true');
   historyRows(list,()=>familyTree().filter(t=>!root || t.session!==current.session),{tree:true});
 }
-// The harness and model for the next manual subagent, per parent. Empty means the parent's.
-const agentChoices=new Map();
-function newSubagent() {
-  const choice=agentChoices.get(current.session),harness=choice?.harness || ownHarness();
-  if(harness==='pi' && standalone() && !provider) return manageProvider();
-  modal('subagent','New subagent');
-  const task=el('textarea');task.id='subtask';task.maxLength=16000;
-  task.placeholder='What should the subagent do?';task.setAttribute('aria-label','Subagent task');
-  task.value=localStorage.getItem('subtask:'+current.session) || '';
-  const start=button('Start subagent',()=>{
-    const message=task.value.trim();if(!message) return;
-    if(!recent.some(t=>t.session===current.session)) saveThread();
-    if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
-    rpc('subagent',{message,...choice && {harness,model:{provider:choice.provider,id:choice.id}}});store('subtask:'+current.session,'');close();
-  },'primary');
-  task.oninput=()=>{start.disabled=!task.value.trim();store('subtask:'+current.session,task.value);};
-  start.disabled=!task.value.trim();
-  const engine=row(harnessMark(harness),HARNESSES[harness],choice?choice.name || choice.id:'Same model as this thread',()=>
-    showPicker(m=>{agentChoices.set(current.session,m);newSubagent();},harness));
-  engine.id='subagentModel';engine.append(icon('right'));
-  engine.setAttribute('aria-label',`Harness and model: ${agentLabel({harness,model:choice})}. Change`);
-  panel.append(el('p','path',pathLabel(current.cwd)),task,engine,el('p','','Starts a separate thread with the same files, not the chat history. Open it to steer or review commands.'),start);
-  task.focus();
-}
-
 function subtree(t,seen=new Set()) {
   if(seen.has(t.session)) return [];
   seen.add(t.session);
@@ -655,8 +630,12 @@ function unarchiveThread(t) {
   }
   refreshThreadViews();
 }
-function showThreadMenu(t) {
-  modal('threadMenu',t.title || 'New thread');
+function showThreadMenu(t,dropdown=false) {
+  if(dropdown) {
+    showThreadOptions('Manage thread');$('threadActions').hidden=true;
+    const back=row('right','Manage thread','',()=>$('more').click());back.classList.add('menu-back');
+    panel.append(back,el('hr'));back.focus({preventScroll:true});
+  } else modal('threadMenu',t.title || 'New thread');
   const add=(image,title,note,action,disabled=false)=>{
     const item=row(image,title,note,action);item.disabled=disabled;panel.append(item);
   };
@@ -726,11 +705,10 @@ function inboxDictation(e) {
 function setupInbox() {
   $('lineage').onclick=()=>closeFamily() || showLineage();
   $('familyShade').onclick=closeFamily;
-  $('newSubagent').onclick=newSubagent;
   $('archived').onclick=showArchived;
   $('threadState').onclick=()=>{
     const t=recent.find(row=>row.session===current?.session);
-    if(t) showThreadMenu(t);
+    if(t) showThreadMenu(t,true);
   };
   for(const [id,filter] of Object.entries(inboxFilters)) $(id).onclick=()=>showAgents(filter);
   $('inboxSearch').onclick=()=>showAgents(inboxFilters.allAgents,true);

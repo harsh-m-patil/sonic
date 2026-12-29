@@ -75,7 +75,7 @@ function showApprovals() {
     close();if(current?.session===session && mode!==approvals) rpc('set_approvals',{mode});
   }));
 }
-$('access').onclick=$('chooseAccess').onclick=showApprovals;
+$('access').onclick=showApprovals;
 let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
 let thoughtStart=null, thoughtTimer;
 const tools=operationLog(log,add,previewFile), steering=new Map();
@@ -156,7 +156,7 @@ function toast(text,undo) {
 }
 let trigger, drag, spring;
 function backSheet() {
-  if(sheet==='artifact' && reviewBack) reviewBack(); else if(sheet==='models' && pickFor) newSubagent(); else close();
+  if(sheet==='artifact' && reviewBack) reviewBack(); else if(sheet==='options' && $('threadActions').hidden) $('more').click(); else close();
 }
 function modal(id,title) {
   closeFamily();
@@ -699,13 +699,18 @@ function failed(error) {
   if(termuxRuntime()) log.append(button('Disconnect',disconnect));
   $('welcome').hidden=true;
 }
+// The thread menu drops from its button. The composer and header already hold
+// the model, approvals and context usage.
+function showThreadOptions(title='Thread options') {
+  modal('options',title);
+  const {bottom,right}=$('more').getBoundingClientRect?.() || {};
+  if(bottom) {veil.style.setProperty('--menu-top',bottom+'px');veil.style.setProperty('--menu-right',Math.max(8,innerWidth-right)+'px');}
+}
 $('more').onclick=()=>{
-  modal('options',base(current.cwd));
-  const saved=recent.find(t=>t.session===current.session);
-  $('threadState').hidden=!saved;
-  panel.append(el('p','',ownHarness()?'This thread runs on '+HARNESSES[ownHarness()]+'.':'Choose a harness to start this thread.'));
+  showThreadOptions();
+  $('threadState').hidden=!recent.some(t=>t.session===current.session);
+  $('new').focus({preventScroll:true});
 };
-$('chooseModel').onclick=()=>phase==='ready'?showAllModels():showPicker();
 $('new').onclick=()=>open({cwd:current.cwd,session:uuid()});
 $('menu').onclick=()=>{
   modal('threads','Workspaces');
@@ -730,7 +735,7 @@ $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
 const FAVORITES_KEY='favoriteModels';
 // Models per harness: {loading}, {models} or {error}. `live` marks a request
 // answered by the open thread rather than by the picker's own listing.
-let catalog={}, pickerTab='', pickerProvider='', pickerQuery='', pickFor=null; // pickFor: choosing for a subagent.
+let catalog={}, pickerTab='', pickerProvider='', pickerQuery='';
 let effort=null, wantedLevel=null, quietLevel=''; // The open slider, a favorite's level to restore, and that request.
 const picked=new Map(); // Session -> model to set once its harness opens.
 function favoriteHarness(f) {
@@ -785,7 +790,7 @@ function refreshPicker() {
 }
 // The usual changes: reasoning and favorites, in a small menu above the composer.
 function showQuick() {
-  pickFor=null;modal('quick','Model and reasoning');placeQuick();resize();
+  modal('quick','Model and reasoning');placeQuick();resize();
   rpc('get_available_thinking_levels');renderQuick();
 }
 function placeQuick() {
@@ -795,8 +800,8 @@ function placeQuick() {
   if(bottom) veil.style.setProperty('--quick',Math.max(0,innerHeight-bottom)+58+'px');
 }
 globalThis.addEventListener?.('resize',placeQuick);
-function showPicker(choose=null,tab=ownHarness()) {
-  pickFor=choose;pickerTab=!tab || tab==='all' || harnessIds().includes(tab)?tab:'pi';pickerProvider=pickerQuery='';
+function showPicker(tab=ownHarness()) {
+  pickerTab=!tab || tab==='all' || harnessIds().includes(tab)?tab:'pi';pickerProvider=pickerQuery='';
   modal('models','Harness and model');
   if(phase==='ready') {
     // The open thread already has its engine running. Ask it directly.
@@ -813,7 +818,7 @@ function showTab(id) {
   const tab=panel.querySelector('.harness-tab.selected');
   tab?.focus({preventScroll:true});tab?.scrollIntoView?.({block:'nearest',inline:'nearest'});
 }
-const showAllModels=()=>showPicker(null,harnessIds().length>1?'all':ownHarness());
+const showAllModels=()=>showPicker(harnessIds().length>1?'all':ownHarness());
 $('model').onclick=()=>phase==='ready'?showQuick():showPicker();
 function catalogResult(e) {
   if(!HARNESSES[e.harness]) return;
@@ -829,7 +834,7 @@ function liveModels(result) {
   if(pickerShows(id)) renderPicker();
 }
 const activeModel=()=>selectedModel && {harness:ownHarness(),provider:selectedModel.provider,id:selectedModel.id};
-const isActiveModel=m=>!pickFor && !!selectedModel && sameModel(activeModel(),m);
+const isActiveModel=m=>!!selectedModel && sameModel(activeModel(),m);
 // Reasoning is saved with a favorite, so picking it later restores both.
 function commitLevel(value) {
   level=value;wantedLevel=null;sync();
@@ -844,7 +849,6 @@ function applyWantedLevel() {
   if(value!==level) quietLevel=rpc('set_thinking_level',{level:value});
 }
 function pickModel(m) {
-  if(pickFor) return pickFor(m);
   const own=ownHarness(),model={provider:m.provider,id:m.id},started=threadStarted();
   if(isActiveModel(m) && phase==='ready') {
     if(m.level && m.level!==level && levels?.includes(m.level)) commitLevel(m.level);
@@ -960,7 +964,7 @@ function harnessSetup(id) {
 function harnessHeading(id) {
   const heading=el('div','harness-heading');
   heading.append(harnessMark(id),el('b','',HARNESSES[id]));
-  if(!pickFor && threadStarted()) heading.append(el('small','',id===ownHarness()?'This thread':'Starts a new thread'));
+  if(threadStarted()) heading.append(el('small','',id===ownHarness()?'This thread':'Starts a new thread'));
   return heading;
 }
 function renderPicker() {
@@ -971,11 +975,11 @@ function renderPicker() {
   const chipsLeft=panel.querySelector('.harness-tabs')?.scrollLeft || 0,typing=document.activeElement?.type==='search';
   const tabs=el('div','harness-tabs'),list=el('div','model-list');list.dataset.tab=tab;
   tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Harnesses');
-  if(own && !pickFor && ids.length>1) harnessTab(tabs,{id:'all',label:'All'});
+  if(own && ids.length>1) harnessTab(tabs,{id:'all',label:'All'});
   harnessTab(tabs,{id:'favorites',label:'Favorites',iconNode:icon(favorites?'starOn':'star')});
   for(const id of ids) harnessTab(tabs,{id,label:HARNESSES[id],iconNode:harnessMark(id)});
   panel.replaceChildren(tabs,list);tabs.scrollLeft=chipsLeft;
-  const dock=!pickFor && phase==='ready' && effortPanel();
+  const dock=phase==='ready' && effortPanel();
   if(dock) panel.append(dock);
   if(!tab) {list.append(harnessList());return;}
   const setup=favorites?null:harnessSetup(all?own:tab);
@@ -1045,7 +1049,7 @@ function syncThought(thinking=false) {
   }
   thoughtStart=Date.now();
   const tick=()=>{
-    $('thoughtElapsed').textContent=thoughtDuration();
+    $('thoughtElapsed').textContent=thoughtDuration();paintJump();
     thoughtTimer=setTimeout(tick,1000);
   };
   tick();
@@ -1065,7 +1069,14 @@ function updateActivity(next,thinking=false) {
   syncThought(thinking && phase==='ready' && busy && !stopping && !approval && !tool);
   const label=$('activityLabel');
   if(label.textContent!==title) label.textContent=title;
-  syncApproval();
+  syncApproval();paintJump();scroll();
+}
+// Scrolled up, the status line is out of view, so the jump button says what's going on.
+function paintJump() {
+  const state=!busy || approval?'':stopping?'Stopping':thoughtStart!==null?'Thinking '+thoughtDuration():
+    tools.describe()?'Working':activity==='Writing a reply…'?'Writing':'Working';
+  const label=$('latest').querySelector('span');
+  if(label.textContent!==state) label.textContent=state;
 }
 // Approvals sit above the composer, so the conversation stays readable.
 let docked=null;
@@ -1081,7 +1092,10 @@ function decide(request,value) {
 }
 function syncApproval() {
   const dock=$('approval');
-  document.querySelector('.activity-line').classList.toggle('quiet',!!approval);
+  // A running tool's row, a streaming reply and the approval card already show
+  // what's happening, so the status line is only read aloud.
+  const shown=!!approval || !stopping && (!!tools.describe() || !!preview && activity==='Writing a reply…');
+  document.querySelector('.activity-line').classList.toggle('quiet',shown);
   if(docked!==approval) {
     docked=approval;dock.hidden=!approval;dock.replaceChildren();
     if(approval) approvalCard(dock,approval);
@@ -1123,13 +1137,11 @@ function sync() {
     $('model').replaceChildren(harness?harnessMark(harness):icon('layers'),el('span','',modelName),...(shownLevel?[el('em','',shownLevel)]:[]),icon('down'));
     $('model').setAttribute('aria-label',choosing?'Choose a harness and model':
       `${HARNESSES[harness] || 'Harness'}, model and reasoning: ${modelName}${shownLevel?', '+shownLevel:''}`);
-    $('chooseModel').disabled=$('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('artifacts').disabled=$('context').disabled=$('usage').disabled=!ready;
+    $('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('artifacts').disabled=$('usage').disabled=!ready;
     const [modeName,modeIcon]=APPROVALS[approvals] || APPROVALS.edits;
     $('access').replaceChildren(icon(modeIcon));$('access').dataset.mode=approvals;
     $('access').setAttribute('aria-label','Approvals: '+modeName);
-    $('access').disabled=$('chooseAccess').disabled=!ready || !approvals;
-    $('newSubagent').disabled=!ready || stopping || needsProvider();
-    $('newSubagent').hidden=current?.depth>=2;
+    $('access').disabled=!ready || !approvals;
     $('chatProvider').hidden=!needsProvider();
     $('welcome').hidden=!(ready || choosing) || !!log.childElementCount || busy;
     $('activity').hidden=!busy && phase!=='starting';
@@ -1475,7 +1487,7 @@ window.receive=e=>{
       else if(preview) preview.remove();
       if(!e.history) {updateActivity('Working…');requestRingMidRun();}
       preview=null;if(e.error) add(el('div','error',e.error));scroll();break;
-    case 'notice':add(el('div','notice',e.body));updateActivity(e.body);break;
+    case 'notice':add(el('div','notice',e.body));updateActivity('Working…');break;
     case 'tool':tools.start(e);updateActivity();scroll();break;
     case 'result':tools.finish(e);updateActivity('Reviewing results…');scroll();break;
     case 'idle':

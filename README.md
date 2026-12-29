@@ -38,9 +38,9 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 ## Using it
 
 - **Inbox:** running tasks, approvals and failures. Open **Attention** or **Review** to answer approvals: swipe right to allow once, left to deny. Drag a thread sideways to archive it, or long-press it to pin, snooze or settle.
-- **Approvals:** **⋯ → Approvals**, or the button beside the context ring, sets what a thread does without asking: **Ask**, **Accept edits** (default), **Auto** (Claude only, using Claude's own safety check) or **Full access**. Subagents inherit it. Set the default for new threads in **Settings → Approvals**.
+- **Approvals:** the button beside the context ring sets what a thread does without asking: **Ask**, **Accept edits** (default), **Auto** (Claude only, using Claude's own safety check) or **Full access**. Subagents inherit it. Set the default for new threads in **Settings → Approvals**.
 - **Composer:** `/` for commands and skills, `$` for skills, `@` for files. **Steer** redirects a running task.
-- **Subagents:** ask an agent to delegate to any harness and model, or use **⋯ → New subagent**.
+- **Subagents:** ask an agent to delegate to any harness and model.
 - **Review:** **⋯ → Git changes** shows each file against the last commit, staged or not. **⋯ → Files** browses the project.
 - **Comments:** tap a line to comment on it, then tap a line number to extend the selection. Comments wait in the composer and go with your next message.
 - **Editing:** tap **Edit** in any open file. Sonic warns before replacing a file that changed after you opened it. Files up to 512 KB, UTF-8 only.

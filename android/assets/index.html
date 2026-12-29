@@ -206,12 +206,12 @@
    <div id="ideas"></div>
   </div>
   <div id="messages" aria-live="polite"></div>
- </main>
- <footer>
-  <button id="latest" hidden aria-label="Jump to latest message"><svg><use href="#up"/></svg></button>
-  <div class="line activity-line">
+  <div class="activity-line">
    <div id="activity" hidden role="status"><i></i><span id="activityLabel"></span><span id="thought" aria-hidden="true" hidden><span id="thoughtElapsed"></span></span></div>
   </div>
+ </main>
+ <footer>
+  <button id="latest" hidden aria-label="Jump to latest message"><span></span><svg><use href="#up"/></svg></button>
   <section id="approval" aria-labelledby="approvalTitle" hidden></section>
   <button id="chatProvider" hidden>Connect a provider to send tasks<svg><use href="#right"/></svg></button>
   <div id="composer">
@@ -298,14 +298,12 @@
  </header>
  <div id="threadActions" hidden>
   <button class="row" id="new"><svg><use href="#edit"/></svg>New thread</button>
-  <button class="row" id="newSubagent"><svg><use href="#branch"/></svg>New subagent</button>
+  <hr>
   <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Files</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
   <button class="row" id="threadTerminal"><svg><use href="#terminal"/></svg>Terminal</button>
-  <button class="row" id="threadState"><svg><use href="#pin"/></svg>Pin, snooze, settle or archive</button>
-  <button class="row" id="context"><svg><use href="#gauge"/></svg>Context usage</button>
-  <button class="row" id="chooseAccess"><svg><use href="#shield"/></svg>Approvals</button>
-  <button class="row" id="chooseModel"><svg><use href="#down"/></svg>Harness and model</button>
+  <hr>
+  <button class="row" id="threadState"><svg><use href="#pin"/></svg>Manage thread<svg><use href="#right"/></svg></button>
  </div>
  <div id="content" class="scroll"></div>
 </section></div>

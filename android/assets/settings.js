@@ -158,7 +158,7 @@ const SETTINGS_PAGES={
     settingsGroup(...approvalRows(Object.keys(APPROVALS).filter(id=>id!=='auto' || termuxRuntime()),defaultApprovals(),
       mode=>{store('approvals',mode);refreshSettings('approvals');}).children),
     settingsNote((termuxRuntime()?'Only Claude has Auto. Other agents use Accept edits instead. ':'')+
-      'Change an open thread from its ⋯ menu. Threads you’ve already started keep their own setting.')]},
+      'Change an open thread with the button beside its context ring. Threads you’ve already started keep their own setting.')]},
   usage:{title:()=>'Usage',render:()=>usagePage()},
   appearance:{title:()=>'Appearance',render:()=>appearancePage()},
   privacy:{title:()=>'Privacy and access',render:()=>[
