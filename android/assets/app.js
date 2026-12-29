@@ -165,7 +165,7 @@ function modal(id,title) {
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
   $('workspaceSettings').hidden=id!=='threads';
-  grip.hidden=id==='quick';$('threadActions').hidden=id!=='options';
+  grip.hidden=id==='quick' || id==='options';$('threadActions').hidden=id!=='options';
   panel.replaceChildren();panel.scrollTop=0;
   veil.inert=false;veil.setAttribute('aria-hidden','false');veil.classList.add('open');
   $('close').focus({preventScroll:true});

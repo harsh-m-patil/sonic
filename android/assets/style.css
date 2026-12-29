@@ -581,7 +581,8 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #veil,#shade {position:fixed;inset:0}
 #veil {z-index:2;display:flex;align-items:flex-end;justify-content:center;visibility:hidden;pointer-events:none;transition:visibility 0s 220ms}
 #shade {background:var(--shade);opacity:0;transition:opacity 220ms var(--slide)}
-#sheet {width:100%;max-width:620px;max-height:96%;display:flex;flex-direction:column;background:var(--sheet);border-radius:24px 24px 0 0;padding:0 var(--gutter) max(12px,env(safe-area-inset-bottom));transform:translateY(100%);transition:transform 220ms var(--slide);box-shadow:0 -24px 64px #0006}
+/* Positioned, or the shade paints over a sheet that has no transform and takes its taps. */
+#sheet {position:relative;width:100%;max-width:620px;max-height:96%;display:flex;flex-direction:column;background:var(--sheet);border-radius:24px 24px 0 0;padding:0 var(--gutter) max(12px,env(safe-area-inset-bottom));transform:translateY(100%);transition:transform 220ms var(--slide);box-shadow:0 -24px 64px #0006}
 #veil.open {visibility:visible;pointer-events:auto;transition-delay:0s}
 .open #shade {opacity:1;transition-duration:280ms}
 .open #sheet {transform:translateY(0);transition-duration:280ms}

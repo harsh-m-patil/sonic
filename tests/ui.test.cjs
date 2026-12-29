@@ -679,7 +679,7 @@ test('composer compacts after sending and steering, while preserving unsent draf
 test('thread options drop down and drill into thread actions; dictation inserts text without submitting',()=>{
   const {$,start,emit,sent,window}=app();start();
   $('more').click();assert(!$('threadActions').hidden);
-  assert.equal($('veil').dataset.view,'options');
+  assert.equal($('veil').dataset.view,'options');assert($('grip').hidden,'the dropdown has no sheet header');
   $('close').click();
   const editor=$('draft');editor.selectionStart=editor.selectionEnd=0;
   editor.setRangeText=text=>{editor.value=text};
