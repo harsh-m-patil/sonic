@@ -15,6 +15,24 @@ function sonicRuntimeRoot() {
   return roots.find(root => fs.existsSync(path.join(root, 'node_modules', '@earendil-works', 'pi-durable'))) || roots[0];
 }
 
+// Node's spawn is not covered by termux-exec, so a wrapper script needs its
+// interpreter named. A native binary runs directly.
+function termuxLaunch(file, args) {
+  const head = Buffer.alloc(2);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
+  return head.toString('latin1') === '#!' ? [path.join(process.env.PREFIX, 'bin', 'bash'), [file, ...args]] : [file, args];
+}
+// Termux's shell commands rely on it for paths such as /usr/bin/env.
+function termuxExec(env) {
+  if (process.platform === 'android' && !env.LD_PRELOAD) {
+    const preload = ['libtermux-exec-ld-preload.so', 'libtermux-exec.so']
+      .map(name => path.join(process.env.PREFIX, 'lib', name)).find(file => fs.existsSync(file));
+    if (preload) env.LD_PRELOAD = preload;
+  }
+  return env;
+}
+
 // Reuse compiled engine code between launches. Not an environment variable: the
 // agents' own Node commands would inherit it.
 function enableCodeCache() {

@@ -1,7 +1,7 @@
 'use strict';
 // Settings → Usage: tokens each agent used, and what they would cost at API prices.
 // Slots are fixed per agent, so a color never changes meaning between ranges.
-const USAGE_SLOTS={pi:1,claude:2,opencode:3,cursor:4,antigravity:5};
+const USAGE_SLOTS={pi:1,claude:2,opencode:3,cursor:4,antigravity:5,codex:6};
 const USAGE_DAYS=90,USAGE_PARTS=[['input','Input'],['output','Output'],['cacheRead','Cache reads'],['cacheWrite','Cache writes']];
 let usageData=null,usageError='',usageRequest='',usageStarts=[],usageRange=30,usageMetric='tokens',usageDay=null,usageFill=null;
 
@@ -135,7 +135,7 @@ function limitMeter(harness,{name,used,resets,note}) {
   return item;
 }
 const NO_LIMITS={claude:'No plan limits. They come with a Claude subscription, not an API key.',
-  opencode:'No plan limits. They come with OpenCode Go or a Console workspace.',antigravity:'Antigravity reported no limits.'};
+  opencode:'No plan limits. They come with OpenCode Go or a Console workspace.',codex:'No plan limits. They come with a ChatGPT sign-in.',antigravity:'Antigravity reported no limits.'};
 function limitsContent() {
   const {agents,silent=[],answers={},error}=limits;
   const retry=()=>button('Try again',()=>{requestLimits();limitsFill();},'secondary');

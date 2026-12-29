@@ -2,7 +2,7 @@
 // Plan limits for Settings → Usage. Every source here answers without a model request.
 // Cursor's SDK and Pi have no way to read them.
 // Each limit is {name, used, resets, note}: percent used, and milliseconds or null.
-const LIMIT_SOURCES = {claude: claudeLimits, antigravity: agyLimits, opencode: opencodeLimits};
+const LIMIT_SOURCES = {claude: claudeLimits, codex: codexLimits, antigravity: agyLimits, opencode: opencodeLimits};
 const AGY_USAGE = [1, 5, 31]; // Older releases send `/usage` to the model.
 
 async function claudeLimits() {
@@ -48,6 +48,27 @@ async function agyLimits() {
     return {plan: session._meta?.antigravity?.tier?.name, limits: agyQuota(text)};
   } finally {
     acp.close();
+  }
+}
+
+const codexWindow = minutes => minutes === 300 ? '5 hours' : minutes === 10080 ? '7 days' :
+  !minutes ? 'Limit' : minutes % 1440 ? Math.round(minutes/60)+' hours' : minutes/1440+' days';
+async function codexLimits() {
+  const server = await codexStart(process.env.HOME);
+  try {
+    // An API key is billed by use and has no plan limits.
+    const account = await codexAccount(server);
+    if (account?.type !== 'chatgpt') return {limits: []};
+    const {rateLimits, rateLimitsByLimitId} = await server.request('account/rateLimits/read');
+    const groups = Object.values(rateLimitsByLimitId || {});
+    const plan = account.planType;
+    return {plan: plan && plan[0].toUpperCase()+plan.slice(1), limits: (groups.length ? groups : [rateLimits]).flatMap(group =>
+      [group.primary, group.secondary].filter(Boolean).map(window => ({
+        name: codexWindow(window.windowDurationMins)+(groups.length > 1 && group.limitName ? ', '+group.limitName : ''),
+        used: window.usedPercent, resets: window.resetsAt ? window.resetsAt*1000 : null,
+      })))};
+  } finally {
+    server.close();
   }
 }
 

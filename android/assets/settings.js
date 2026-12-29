@@ -73,6 +73,12 @@ function antigravityState() {
   const entry=catalog.antigravity;
   return entry?.models?'Signed in':/not signed in/i.test(entry?.error || '')?'Not signed in':'';
 }
+// Like Antigravity, use what the model list showed.
+function codexState() {
+  if(codexLogin) return 'Signing in…';
+  const entry=catalog.codex;
+  return entry?.models?'Signed in':/not signed in/i.test(entry?.error || '')?'Not signed in':'';
+}
 // What stops you from working, each with the action that fixes it.
 function settingsTodo() {
   const todo=[];
@@ -80,7 +86,7 @@ function settingsTodo() {
     if(!provider) todo.push(['Connect a model provider to send tasks','Connect',manageProvider]);
     return todo;
   }
-  for(const [id,state] of [['cursor',cursorState()],['antigravity',antigravityState()]]) {
+  for(const [id,state] of [['cursor',cursorState()],['codex',codexState()],['antigravity',antigravityState()]]) {
     const waiting=state==='Signing in…';
     if(waiting || state==='Not signed in')
       todo.push([`${waiting?'Finish signing in':'Sign in'} to ${HARNESSES[id]}`,waiting?'Continue':'Sign in',()=>showSettings(id)]);
@@ -122,7 +128,7 @@ const SETTINGS_PAGES={
         plainRow(mark,name,'Uses your Pi login in Termux');
       if(!termux) return plainRow(mark,name,'Needs the Termux runtime');
       if(!SETTINGS_PAGES[id]) return plainRow(mark,name,harnessNotes[id]);
-      return settingsPageLink(id,mark,'',id==='cursor'?cursorState():id==='claude'?claudeLabel():antigravityState());
+      return settingsPageLink(id,mark,'',id==='cursor'?cursorState():id==='claude'?claudeLabel():id==='codex'?codexState():antigravityState());
     });
     return [settingsGroup(...rows),settingsNote(termux?'Choose an agent when you start a thread.':'To use more agents, switch to Termux in Runtime.')];
   }},
@@ -137,6 +143,11 @@ const SETTINGS_PAGES={
   }},
   cursor:{title:()=>'Cursor',parent:'agents',render:()=>cursorAuthSnapshot?.sdkReady?[cursorAuthNote(),...cursorAuthActions()]:
     [el('p','','To set up Cursor, choose it when you start a thread.')]},
+  codex:{title:()=>'Codex',parent:'agents',render() {
+    const state=codexState();
+    return [...(state==='Signed in'?[el('p','','Codex is ready. It shares its sign-in with `codex` in Termux.')]:codexSignIn()),
+      ...(codexLogin || state==='Not signed in'?[]:[button('Sign out of Codex',()=>codexAuth('logout'),'secondary danger')])];
+  }},
   antigravity:{title:()=>'Antigravity',parent:'agents',render() {
     const state=antigravityState();
     return [...(state==='Signed in'?[el('p','','You’re signed in to Antigravity.')]:agySignIn()),

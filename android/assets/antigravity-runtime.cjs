@@ -26,21 +26,14 @@ function agyCommand() {
   });
 }
 
-// Node's spawn is not covered by termux-exec, so a wrapper script needs its
-// interpreter named. Google's Android build runs directly.
-function agyLaunch(args) {
-  const file = agyCommand(), head = Buffer.alloc(2);
-  const fd = fs.openSync(file, 'r');
-  try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
-  return head.toString('latin1') === '#!' ? [path.join(process.env.PREFIX, 'bin', 'bash'), [file, ...args]] : [file, args];
-}
+const agyLaunch = args => termuxLaunch(agyCommand(), args);
 
 function agyArgs(...extra) {
   return ['acp', '--gemini-dir', agyProfile(), '--app-data-dir', 'antigravity-acp', ...extra];
 }
 
 function agyEnv() {
-  const prefix = process.env.PREFIX, env = {...process.env};
+  const env = {...process.env};
   // Sonic signs in with a Google account. Don't let other credentials take over.
   for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT',
     'GOOGLE_CLOUD_LOCATION', 'GOOGLE_CLOUD_QUOTA_PROJECT', 'GOOGLE_GENAI_USE_VERTEXAI', 'GCLOUD_PROJECT',
@@ -49,14 +42,8 @@ function agyEnv() {
   env.AGY_ACP_FORCE_FILE_STORAGE = env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
   env.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
   env.SSH_CONNECTION = '127.0.0.1 0 127.0.0.1 0'; // Print the sign-in link instead of opening it.
-  env.SHELL ||= path.join(prefix, 'bin', 'bash');
-  // Termux's shell commands rely on it for paths such as /usr/bin/env.
-  if (process.platform === 'android' && !env.LD_PRELOAD) {
-    const preload = ['libtermux-exec-ld-preload.so', 'libtermux-exec.so']
-      .map(name => path.join(prefix, 'lib', name)).find(file => fs.existsSync(file));
-    if (preload) env.LD_PRELOAD = preload;
-  }
-  return env;
+  env.SHELL ||= path.join(process.env.PREFIX, 'bin', 'bash');
+  return termuxExec(env);
 }
 
 // A profile of Sonic's own keeps permission rules in ~/.gemini from approving

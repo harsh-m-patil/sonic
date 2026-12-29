@@ -1489,7 +1489,7 @@ test('every harness shows its embedded logo without a network request',()=>{
   let fetched=0;
   const ui=app([],false,null,{fetch:async()=>{fetched++;return {ok:false};}}),{$,document}=ui;newThread(ui);
   const logos=[...$('content').querySelectorAll('.harness-tab .harness-logo use')].map(u=>u.getAttribute('href'));
-  assert.deepEqual(logos,['#harness-pi','#harness-cursor','#harness-opencode','#harness-claude','#harness-antigravity']);
+  assert.deepEqual(logos,['#harness-pi','#harness-cursor','#harness-opencode','#harness-claude','#harness-codex','#harness-antigravity']);
   for(const href of logos) assert(document.querySelector(href),href);
   assert.equal(fetched,0);
   ui.choose('cursor',[auto]);assert.equal($('model').querySelector('use').getAttribute('href'),'#harness-cursor');
@@ -1736,6 +1736,19 @@ test('Claude is set up in one tap, with progress, failure and sign-in',()=>{
   emit('claude_setup',{action:'status',status:{installed:true,managed:true,version:'2.1.9',signedIn:true}});
   emit('harness_models',{harness:'claude',models:[{id:'default',name:'Default'}]});
   assert.match(words.textContent,/Claude is ready/);tap('Start building');assert(!$('projects').hidden);
+});
+
+test('Codex signs in through the browser from the model picker',()=>{
+  const {emit,words,tap,sent}=connectedRun();
+  tap('Codex');
+  emit('error',{command:'harness_models',harness:'codex',error:'Codex is not signed in.'});
+  tap('Sign in to Codex');
+  assert(sent.some(m=>m.type==='codex_auth' && m.action==='start'));
+  emit('codex_auth',{action:'start',url:'https://auth.openai.com/oauth/authorize?x=1'});
+  tap('Open browser');
+  emit('codex_auth',{action:'done',signedIn:true});
+  assert(!words.textContent.includes('Open browser'));
+  assert(sent.filter(m=>m.type==='harness_models' && m.harness==='codex').length>1);
 });
 
 test('installs show what they are doing instead of a silent wait',()=>{

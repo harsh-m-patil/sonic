@@ -8,7 +8,7 @@
   --compact:#414141; --compact-button:#505050; --compact-ink:#ddd;
   --attention:#f0ad3d; --failed:#f58a83; --working:#6fb0ff; --review:#c79bff; --done:#6fcf97;
   --red:#f0a39e; --error:#3a2426; --shade:#040508c0;
-  --cursor-logo:#edecec; --opencode-bg:#131010; --opencode-fill:#5a5858; --opencode-logo:#fff;
+  --cursor-logo:#edecec; --codex-logo:#edecec; --opencode-bg:#131010; --opencode-fill:#5a5858; --opencode-logo:#fff;
   --hl-keyword:#c6a8ff; --hl-string:#9ad4c4; --hl-number:#e7c58a; --hl-symbol:#f0a39e;
   --hl-title:#80b4fa; --hl-attr:#c6a8ff; --hl-built_in:#9ad4c4; --hl-meta:#bcbcbc;
   --slot-1:#338ced; --slot-2:#e76624; --slot-3:#00a888; --slot-4:#d28e05;
@@ -28,7 +28,7 @@
   --compact:#fff; --compact-button:#eef0f4; --compact-ink:#525863;
   --attention:#96600a; --failed:#b3403d; --working:#2465bd; --review:#7a45c4; --done:#1f7a4a;
   --red:#b3403d; --error:#fdecea; --shade:#13171f40;
-  --cursor-logo:#26251e; --opencode-bg:#fdfcfc; --opencode-fill:#e6e5e6; --opencode-logo:#17181c;
+  --cursor-logo:#26251e; --codex-logo:#111; --opencode-bg:#fdfcfc; --opencode-fill:#e6e5e6; --opencode-logo:#17181c;
   --hl-keyword:#6b3fc7; --hl-string:#1f6f55; --hl-number:#9a6700; --hl-symbol:#b3403d;
   --hl-title:#2f5fad; --hl-attr:#6b3fc7; --hl-built_in:#1f6f55; --hl-meta:#525863;
   --slot-1:#257de0; --slot-2:#f47230; --slot-3:#00b894; --slot-4:#f2a600;

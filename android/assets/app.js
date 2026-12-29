@@ -39,7 +39,7 @@ let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map(); // Session -> status, independent of the displayed transcript.
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, levels;
 let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOpenedCursorUrl='';
-const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude',antigravity:'Antigravity'};
+const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude',codex:'Codex',antigravity:'Antigravity'};
 // The bundled tools ship Pi only. The other harnesses run from Termux.
 const harnessIds=()=>termuxRuntime()?Object.keys(HARNESSES):['pi'];
 const harnessNotes={
@@ -47,6 +47,7 @@ const harnessNotes={
   cursor:'Uses your Cursor account and its models.',
   opencode:'Uses the model providers set up in OpenCode.',
   claude:'Uses the Claude CLI you signed in to in Termux.',
+  codex:'Uses your ChatGPT account or Codex’s own setup in Termux.',
   antigravity:'Uses your Google account and its Antigravity models.'
 };
 // What an agent may do without asking. A thread keeps its own mode; new ones start with the default.
@@ -447,6 +448,38 @@ function agyResult(e) {
     if(pickerShows('antigravity') && harnessWanted('antigravity')) loadHarness('antigravity');
   }
   refreshAgyViews();
+}
+let codexLogin=null; // {url} while the browser signs in, {busy} between steps.
+function refreshCodexViews() {
+  refreshSettings('codex');
+  if(pickerShows('codex')) renderPicker();
+  if(rolling) drawRoll();
+}
+function codexAuth(action) {
+  codexLogin={...codexLogin,busy:action};rpc('codex_auth',{action});refreshCodexViews();
+}
+function codexResult(e) {
+  delete harnessWork.codex;
+  if(e.error) {codexLogin=null;toast(e.error);}
+  else if(e.url) {
+    codexLogin={url:e.url};openCodexSignIn();
+  } else {
+    codexLogin=null;delete catalog.codex;
+    if(e.action!=='cancel') toast(e.signedIn?'Signed in to Codex.':'Signed out of Codex.');
+    if((pickerShows('codex') || rollShows('codex')) && harnessWanted('codex')) loadHarness('codex');
+  }
+  refreshCodexViews();
+}
+function openCodexSignIn() {
+  Device.copy(codexLogin.url);if(Device.openUrl) Device.openUrl(codexLogin.url);
+}
+function codexSignIn() {
+  if(codexLogin?.busy && harnessWork.codex) return [progressBar('codex',harnessWork.codex),button('Cancel sign-in',()=>codexAuth('cancel'))];
+  if(codexLogin?.busy) return [el('p','',codexLogin.busy==='start'?'Preparing sign-in… The first time, this installs Codex.':'Working…')];
+  if(!codexLogin?.url) return [button('Sign in to Codex',()=>codexAuth('start'),'primary')];
+  return [el('p','','Sign in with ChatGPT in your browser, then come back. The link is copied too.'),
+    button('Open browser',openCodexSignIn,'secondary'),
+    button('Cancel sign-in',()=>codexAuth('cancel'),'secondary')];
 }
 function agySignIn() {
   if(agyLogin?.busy && harnessWork.antigravity) return [progressBar('antigravity',harnessWork.antigravity),button('Cancel sign-in',()=>agyAuth('cancel'))];
@@ -888,6 +921,7 @@ function harnessSetup(id) {
       start.hidden=cursorAuthSnapshot.inFlow;
       box.append(cursorAuthNote(),start,...rest);
     } else if(id==='antigravity' && /not signed in/.test(entry.error)) box.append(...agySignIn());
+    else if(id==='codex' && /not signed in/.test(entry.error)) box.append(...codexSignIn());
     else box.append(el('p','error',entry.error),button('Try again',()=>showTab(id)));
     return box;
   }
@@ -902,6 +936,7 @@ function harnessSetup(id) {
       'No models from Pi yet. In Termux run `pi`, use /login, then reconnect Sonic.'):
       id==='cursor'?'Cursor returned no models for this account.':
       id==='claude'?'Claude returned no models. Run `claude` in Termux and check your sign-in.':
+      id==='codex'?'Codex returned no models for this account.':
       id==='antigravity'?'Antigravity returned no models for this account.':'No models yet. Set up a model provider with the OpenCode CLI.'));
     box.append(id==='pi' && standalone()?button('Manage providers',manageProvider):button('Try again',()=>{delete catalog[id];showTab(id);}));
     return box;
@@ -1293,6 +1328,7 @@ window.receive=e=>{
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
   if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
+  if(e.kind==='codex_auth' || e.kind==='error' && e.command==='codex_auth') return codexResult(e);
   if(e.kind==='claude_setup' || e.kind==='error' && e.command==='claude_setup') return claudeResult(e);
   if(e.kind==='usage' || e.kind==='error' && e.command==='usage') return usageResult(e);
   if(e.kind==='limits' || e.kind==='error' && e.command==='limits') return limitsResult(e);

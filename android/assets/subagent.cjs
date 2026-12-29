@@ -34,6 +34,7 @@ function harnessReady(id, login) {
     case 'cursor': return cursorSdkInstalled();
     case 'opencode': return opencodeRuntimeStatus().ready;
     case 'claude': return claudeSdkInstalled() && !!claudeCommand();
+    case 'codex': return !!codexCommand();
     case 'antigravity': return !!agyCommand();
   }
 }
