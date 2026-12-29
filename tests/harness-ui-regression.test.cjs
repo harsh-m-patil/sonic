@@ -63,3 +63,11 @@ test('the WebView serves every script and style the page loads', () => {
     assert.ok(served.includes(`"${asset}"`), asset);
   }
 });
+
+test('provider logos are embedded in the page', () => {
+  const {document} = parseHTML(html);
+  const logos = vm.runInNewContext(asset('harness.js')+';PROVIDER_LOGOS', {});
+  for (const logo of Object.values(logos)) assert.ok(document.getElementById('provider-'+logo), logo);
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+});

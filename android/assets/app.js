@@ -109,7 +109,6 @@ window.systemThemeChanged=()=>{
   const dark=globalThis.Device?.systemDark?.() ?? systemTheme.matches;
   document.documentElement.dataset.theme=appearance==='system'?(dark?'dark':'light'):appearance;
   applyCodeTheme();
-  if(typeof clearHarnessIcons==='function') clearHarnessIcons();
   refreshPicker();
   if(terminal) terminal.options.theme=terminalTheme();
 };

@@ -669,7 +669,6 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 .picker-provider {flex:none;margin:4px 10px 0;justify-content:flex-start;font-size:.8125rem;color:var(--dim)}
 [data-view=models] .search-field {flex:none;margin:0}
 .harness-icon {flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:var(--tint)}
-.harness-svg,.harness-svg svg {width:100%;height:100%;display:block}
 .harness-fallback {font:550 .875rem var(--mono);color:var(--accent)}
 .model-row {align-items:center;padding:8px 6px 8px 12px;gap:4px;min-height:54px;border-radius:12px}
 .model-row-body {flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;text-align:left}
