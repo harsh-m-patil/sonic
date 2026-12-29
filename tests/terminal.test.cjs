@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const read = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
+const {read} = require('../android/runtime/source.cjs');
 
 // Runs real shells through a stand-in for Termux's login command.
 function terminals(t) {
@@ -16,7 +16,7 @@ function terminals(t) {
   fs.writeFileSync(path.join(bin, 'login'), `#!${path.join(bin, 'sh')}\nPS1='$ ' exec ${path.join(bin, 'sh')}\n`, {mode: 0o755});
   const events = [], waiting = new Set();
   const send = event => {events.push(event);for (const check of waiting) check();};
-  const api = new Function('require', 'process', 'folder', read('runtime-prelude.cjs')+read('terminal.cjs')+'\nreturn openTerminals;')(
+  const api = new Function('require', 'process', 'folder', read('runtime-prelude.ts')+read('terminal.ts')+'\nreturn openTerminals;')(
     require, {env: {...process.env, PREFIX: prefix, HOME: prefix}}, cwd => cwd)(send);
   t.after(() => {api.close();fs.rmSync(prefix, {recursive: true, force: true});});
   const text = id => events.filter(e => e.id === id && e.data).map(e => e.data).join('');

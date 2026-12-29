@@ -52,7 +52,7 @@ public final class Smoke {
                 throw new IOException("Cache not reused");
             Path assets=Files.createDirectories(base.resolve("android/assets"));
             for(ZipEntry entry:Collections.list(apk.entries())) { // The tests read the bridge sources.
-                if(!entry.getName().matches("assets/([^/]+\\.cjs|fuzzy\\.js)")) continue;
+                if(!entry.getName().matches("assets/runtime(-loader)?\\.cjs")) continue;
                 try(InputStream in=apk.getInputStream(entry)) {Files.copy(in,base.resolve("android").resolve(entry.getName()));}
             }
         }
@@ -67,10 +67,10 @@ public final class Smoke {
               git init --template= .; git add test.txt; git status --short
               test -x "$GIT_EXEC_PATH/git-remote-https"`],{stdio:'inherit'});
             """;
-        run(EmbeddedRuntime.process(runtime,home,tmp,check,0));
+        run(EmbeddedRuntime.process(runtime,home,tmp,check));
         Path test=Files.createDirectory(base.resolve("tests")).resolve("bridge.test.cjs");
         Files.copy(Path.of("tests/bridge.test.cjs"),test);
-        ProcessBuilder tests=EmbeddedRuntime.process(runtime,home,tmp,"",0);
+        ProcessBuilder tests=EmbeddedRuntime.process(runtime,home,tmp,"");
         tests.command(tests.command().get(0),"--test","--test-name-pattern=^embedded:",test.toString());
         run(tests);
     }

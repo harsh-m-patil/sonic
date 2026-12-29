@@ -9,7 +9,7 @@ const session = '00000000-0000-4000-8000-000000000001';
 const pocket = path.join(dir, 'pocket');
 fs.mkdirSync(pocket, {recursive: true});
 
-const harnessSource = fs.readFileSync(path.join(__dirname, '../android/assets/harness.cjs'), 'utf8')
+const harnessSource = require('../android/runtime/source.cjs').read('harness.ts')
   .replace(/^'use strict';\n/, '')
   .replace(/const fs = require\('node:fs'\);\n/, '')
   .replace(/const path = require\('node:path'\);\n/, '');

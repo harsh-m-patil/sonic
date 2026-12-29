@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const read = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
+const {read} = require('../android/runtime/source.cjs');
 const {parseModelRef, formatModelRef, opencodeContext, opencodeHistory, listOpencodeModels} =
-  new Function(read('opencode.cjs')+'\n;return {parseModelRef,formatModelRef,opencodeContext,opencodeHistory,listOpencodeModels};')();
+  new Function(read('opencode.ts')+'\n;return {parseModelRef,formatModelRef,opencodeContext,opencodeHistory,listOpencodeModels};')();
 const tokens = {input: 100, output: 20, reasoning: 0, cache: {read: 80, write: 0}};
 const tool = (id, state) => ({type: 'tool', id, name: 'shell', state: {input: {command: 'ls'}, ...state}});
 
@@ -36,11 +36,11 @@ test('saved messages keep tools, failures and images', () => {
 });
 
 test('ask mode reviews edits as well as commands; full access answers by itself', async () => {
-  const full = read('opencode.cjs'), events = [], replies = [], thread = {mode: 'ask'};
+  const full = read('opencode.ts'), events = [], replies = [], thread = {mode: 'ask'};
   const rules = full.slice(full.indexOf('  const rule = '), full.indexOf('  // The server may have restarted'));
   const gate = full.slice(full.indexOf('  const showApproval ='), full.indexOf('  function settle('));
   const asking = full.slice(full.indexOf('  function ask('), full.indexOf('  function receive('));
-  const {ask, tools, approvals, permissions} = new Function('fs', 'path', 'thread', 'emit', 'connect', read('harness.cjs')+`
+  const {ask, tools, approvals, permissions} = new Function('fs', 'path', 'thread', 'emit', 'connect', read('harness.ts')+`
     const mcpName='sonic_1',session='s',cwd='/w',stopping=false,granted=new Set(),approvals=[],tools=new Map(),format={};
     const opencodeTool=()=>({title:undefined});
     ${rules}${gate}${asking}
@@ -82,8 +82,8 @@ test('OpenCode 1 is skipped in favor of an OpenCode 2 CLI', async t => {
     fs.writeFileSync(file, `#!${process.execPath}\nconsole.log('${version}')`, {mode: 0o755});
     return file;
   };
-  const find = () => new Function('require', 'process', read('runtime-prelude.cjs')+read('sonic-path.cjs')+
-    "\nconst run=require('node:util').promisify(execFile);\n"+read('opencode-sdk.cjs')+'\n;return findOpencodeCli();')(
+  const find = () => new Function('require', 'process', read('runtime-prelude.ts')+read('sonic-path.ts')+
+    "\nconst run=require('node:util').promisify(execFile);\n"+read('opencode-sdk.ts')+'\n;return findOpencodeCli();')(
     require, {...process, env: {HOME: home, PREFIX: path.join(home, 'usr')}, platform: process.platform, arch: process.arch});
   cli('.sonic/opencode/bin/opencode', '1.19.6');
   assert.equal(await find(), undefined);

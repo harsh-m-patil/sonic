@@ -1,22 +1,23 @@
 'use strict';
 // Local Cursor agent via @cursor/sdk (t3code CursorAgentSdk pattern: create/resume, onDelta, onToolApproval).
-async function loadSqliteStore() {
+function loadSqliteStore(home?: string): Promise<CursorSqliteModule>;
+async function loadSqliteStore(): Promise<CursorSqliteModule> {
   await ensureCursorSdkInstalled();
   return import(pathToFileURL(cursorSdkEntry('sqlite.js')).href);
 }
 
-function toolResultBody(toolCall) {
+function toolResultBody(toolCall: {result?: CursorToolResult} | undefined): string {
   const result = toolCall?.result;
   if (!result) return '';
   if (result.error) return String(result.error.message || result.error).slice(0, 32000);
-  const ok = result.success || result;
+  const ok: CursorToolOutput = result.success || result;
   if (ok.output !== undefined) return String(ok.output).slice(0, 32000);
   if (ok.contents !== undefined) return String(ok.contents).slice(0, 32000);
   if (ok.content !== undefined) return String(ok.content).slice(0, 32000);
   return JSON.stringify(ok).slice(0, 32000);
 }
 
-function sdkUserContent(message, images) {
+function sdkUserContent(message: string | undefined, images: ImageBlock[] | undefined): CursorUserContent {
   const text = message ?? '';
   if (!images?.length) return text;
   return {
@@ -28,7 +29,7 @@ function sdkUserContent(message, images) {
 const ACTIVE_RUN_RE = /run-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 // @cursor/sdk text-delta slices are append-only; some transports resend cumulative snapshots.
-function cursorTextDelta(partial, chunk) {
+function cursorTextDelta(partial: string, chunk: string | undefined): {partial: string; delta: string} {
   if (!chunk) return {partial, delta: ''};
   if (partial && chunk.startsWith(partial)) {
     return {partial: chunk, delta: chunk.slice(partial.length)};
@@ -36,30 +37,30 @@ function cursorTextDelta(partial, chunk) {
   return {partial: partial + chunk, delta: chunk};
 }
 
-function cursorFinalAnswerText(partial, result) {
+function cursorFinalAnswerText(partial: string, result: CursorRunResult | undefined): string {
   return partial || result?.result || '';
 }
 
-function parseActiveRunId(message) {
+function parseActiveRunId(message: string | undefined): string | undefined {
   return String(message).match(ACTIVE_RUN_RE)?.[0];
 }
 
-function isActiveRunConflict(err) {
-  return /already has active run/i.test(String(err?.message));
+function isActiveRunConflict(err: unknown): boolean {
+  return /already has active run/i.test(String((err as SonicErrorLike | undefined)?.message));
 }
 
-function isAbortError(err) {
-  let current = err;
-  const seen = new Set();
+function isAbortError(err: unknown): boolean {
+  let current: unknown = err;
+  const seen = new Set<unknown>();
   while (current && typeof current === 'object' && !seen.has(current)) {
-    if (current.name === 'AbortError') return true;
+    if ((current as SonicErrorLike).name === 'AbortError') return true;
     seen.add(current);
-    current = current.cause;
+    current = (current as SonicErrorLike).cause;
   }
   return false;
 }
 
-async function cancelRunHandle(run) {
+async function cancelRunHandle(run: CursorRunHandle): Promise<void> {
   try {
     await run.cancel();
   } catch (err) {
@@ -67,13 +68,13 @@ async function cancelRunHandle(run) {
   }
 }
 
-function isRunningRunStatus(status) {
+function isRunningRunStatus(status: string | undefined): boolean {
   return status === 'running' || status === 'RUNNING';
 }
 
 // Local stores list runs oldest-first; walk every page (t3 CursorAgentSdk pattern).
-async function cancelRunningRuns(Agent, agentId, apiKey) {
-  let cursor;
+async function cancelRunningRuns(Agent: CursorAgentApi, agentId: string, apiKey: string) {
+  let cursor: string | undefined;
   try {
     do {
       const page = await Agent.listRuns(agentId, {
@@ -92,7 +93,7 @@ async function cancelRunningRuns(Agent, agentId, apiKey) {
   } catch {}
 }
 
-function mergeInterruptedPrompt(interrupted, message, images) {
+function mergeInterruptedPrompt(interrupted: CursorPrompt | null, message: string | undefined, images: ImageBlock[] | undefined): CursorPrompt {
   if (!interrupted) return {message: message ?? '', images};
   const priorText = interrupted.message ?? '';
   const newText = message ?? '';
@@ -108,68 +109,73 @@ function mergeInterruptedPrompt(interrupted, message, images) {
   return {message: body, images: images?.length ? images : interrupted.images};
 }
 
-function rowsFromSdkMessage(msg, format, history = false) {
+function rowsFromSdkMessage(msg: CursorSdkMessage, format: SonicFormat, history = false): SonicEvent[] {
   if (msg.type === 'user' || msg.type === 'assistant') {
     const body = msg.message;
     const role = msg.type;
-    const content = body?.content ?? body;
+    const content = (body as CursorMessageBody | undefined)?.content ?? body;
     if (role === 'user') {
       const text = typeof content === 'string' ? content
         : Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text).join('\n') : '';
       return [{kind: 'user', body: text, history}];
     }
-    const rows = [{kind: 'answer', body: format.text(content), history, tokens: 0}];
+    const rows: SonicEvent[] = [{kind: 'answer', body: format.text(content), history, tokens: 0}];
     if (Array.isArray(content)) {
       for (const block of content) {
-        if (block.type === 'tool_use') rows.push(format.tool(block.id, block.name, block.input));
+        if (block.type === 'tool_use') rows.push(format.tool(block.id!, block.name!, block.input));
       }
     }
     return rows;
   }
   if (msg.type === 'tool_call') {
     const failed = msg.status === 'error';
-    return [format.result(msg.call_id, {content: [{type: 'text', text: toolResultBody({result: msg.result})}]}, failed)];
+    return [format.result(msg.call_id!, {content: [{type: 'text', text: toolResultBody({result: msg.result})}]}, failed)];
   }
   return [];
 }
 
 // Protobuf field number -> values, numbers or bytes.
-function protoFields(bytes = []) {
-  const out = {};
+type ProtoValue = number | Uint8Array;
+function protoFields(bytes: Uint8Array | number[] = []): Record<number, ProtoValue[]> {
+  const out: Record<number, ProtoValue[]> = {};
   let i = 0;
   const varint = () => {
-    let n = 0, scale = 1, b;
+    let n = 0, scale = 1, b: number;
     do { b = bytes[i++]; n += (b & 127)*scale; scale *= 128; } while (b & 128);
     return n;
   };
   while (i < bytes.length) {
     const tag = varint(), type = tag & 7;
     if (type && type !== 2) break;
-    let value = varint();
-    if (type) value = bytes.subarray(i, i += value);
+    let value: ProtoValue = varint();
+    if (type) value = (bytes as Uint8Array).subarray(i, i += value as number);
     (out[tag >>> 3] ??= []).push(value);
   }
   return out;
 }
 
 // Cursor's inputTokens is the whole prompt, cache included.
-function cursorUsage({inputTokens = 0, outputTokens: output = 0, cacheReadTokens: cacheRead = 0, cacheWriteTokens: cacheWrite = 0}) {
+function cursorUsage({inputTokens = 0, outputTokens: output = 0, cacheReadTokens: cacheRead = 0, cacheWriteTokens: cacheWrite = 0}: CursorUsage) {
   return {input: Math.max(0, inputTokens-cacheRead-cacheWrite), output, cacheRead, cacheWrite};
 }
 
 // The checkpoint's token_details (5): used (1), max (2), breakdown (3) > categories (3) > id, label, tokens.
 // The SDK has no public type for it. Without it, use the last model call.
-function cursorContext(bytes, lastCall) {
-  const {1: used, 2: max, 3: breakdown} = protoFields(protoFields(bytes)[5]?.[0]);
+function cursorContext(bytes: Uint8Array | undefined, lastCall: number): {used: number; max?: number; rows: CursorContextRow[]} {
+  const {1: used, 2: max, 3: breakdown} = protoFields(protoFields(bytes)[5]?.[0] as Uint8Array | undefined);
   if (!used) return {used: lastCall, rows: []};
-  const rows = (protoFields(breakdown?.[0])[3] || []).map(row => {
-    const {1: id, 2: name, 3: tokens} = protoFields(row);
-    return {id: String(Buffer.from(id?.[0] || '')), name: String(Buffer.from(name?.[0] || '')), tokens: tokens?.[0] || 0};
+  const rows = (protoFields(breakdown?.[0] as Uint8Array | undefined)[3] || []).map(row => {
+    const {1: id, 2: name, 3: tokens} = protoFields(row as Uint8Array);
+    return {
+      id: String(Buffer.from((id?.[0] || '') as Uint8Array | string)),
+      name: String(Buffer.from((name?.[0] || '') as Uint8Array | string)),
+      tokens: (tokens?.[0] || 0) as number,
+    };
   });
-  return {used: used[0], max: max?.[0], rows};
+  return {used: used[0] as number, max: max?.[0] as number | undefined, rows};
 }
 
-async function listCursorModels(Cursor, apiKey) {
+async function listCursorModels(Cursor: CursorClient, apiKey: string): Promise<CursorModel[]> {
   const list = await Cursor.models.list({apiKey});
   return list.map(m => ({
     id: m.id,
@@ -179,62 +185,60 @@ async function listCursorModels(Cursor, apiKey) {
   }));
 }
 
-async function openCursor(dir, thread, emit, deps) {
+async function openCursor(dir: string, thread: SonicThread, emit: Emit, deps: CursorOpenDeps): Promise<HarnessRuntime> {
   const {cwd, session} = thread;
   const {format, cursorAuth, home} = deps;
   const apiKey = await cursorAuth.requireApiKey();
   const sdk = await loadCursorSdk();
   const {Agent, Cursor} = sdk;
   const {SqliteLocalAgentStore} = await loadSqliteStore(home);
-  const meta = readMeta(dir, session);
+  const meta = readMeta(dir, session) as CursorMeta;
   const stateRoot = path.join(dir, 'cursor-state');
   const store = await SqliteLocalAgentStore.open({workspaceRef: cwd, stateRoot});
 
   let modelId = meta.modelId || 'auto';
-  let modelRecord;
-  let agent;
-  let activeRun;
+  let modelRecord: CursorModel | undefined;
+  let agent!: CursorAgent;
+  let activeRun: CursorRunHandle | undefined;
   let partial = '';
   let busy = false;
   let stopping = false;
-  const granted = new Set(); // Kinds of work allowed until the turn ends.
-  const approvals = []; // Parallel calls can all ask. Show one at a time.
+  const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
+  const approvals: CursorApprovalItem[] = []; // Parallel calls can all ask. Show one at a time.
   let threadTokens = 0, turnTokens = 0;
   let lastCall = 0;
   let closing = false;
-  /** @type {{ message: string, images?: object[] } | null} */
-  let interruptedPrompt = readMeta(dir, session).interruptedPrompt ?? null;
-  /** @type {{ message: string, images?: object[] } | null} */
-  let lastOutboundPrompt = null;
+  let interruptedPrompt: CursorPrompt | null = (readMeta(dir, session) as CursorMeta).interruptedPrompt ?? null;
+  let lastOutboundPrompt: CursorPrompt | null = null;
 
   const instructions =
     'You are Sonic, a coding assistant in Termux on Android. Work in '+cwd+
     '. Inspect files before editing. Ask before destructive changes. Never retry a denied command.'+thread.note;
-  const customTools = Object.fromEntries(thread.tools.map(({name, description, inputSchema, call}) =>
+  const customTools: {[name: string]: CursorCustomTool} = Object.fromEntries(thread.tools.map(({name, description, inputSchema, call}): [string, CursorCustomTool] =>
     [name, {description, inputSchema, execute: (args, {signal}) => call(args, signal)}]));
 
   const showApproval = () => {
     if (approvals.length) emit({kind: 'approval', id: approvals[0].id, ...approvals[0].card});
   };
-  function answerApproval(item, allow) {
+  function answerApproval(item: CursorApprovalItem, allow: boolean) {
     const index = approvals.indexOf(item);
     if (index < 0) return;
     approvals.splice(index, 1);
     item.resolve(allow ? {kind: 'approved'} : {kind: 'rejected', reason: deniedNote(item.kind)});
     if (index === 0) showApproval();
   }
-  function approvalCard({kind, toolCallId, ...request}) {
+  function approvalCard({kind, toolCallId, ...request}: CursorApprovalRequest): CursorApprovalCard {
     if (kind === 'shell') return {body: request.command};
     if (kind === 'write') return editReview(cwd, request.path, String(request.diff || ''));
-    if (kind === 'delete') return {...editReview(cwd, request.path, []), title: 'Delete '+path.basename(request.path)};
+    if (kind === 'delete') return {...editReview(cwd, request.path, []), title: 'Delete '+path.basename(request.path!)};
     return {action: true, grant: 'other actions', body: kind+': '+(request.path || JSON.stringify(request).slice(0, 2000))};
   }
-  const toolApproval = () => async (request, {signal} = {}) => {
-    const kind = {shell: 'commands', write: 'edits', delete: 'edits'}[request.kind] || 'actions';
+  const toolApproval = () => async (request: CursorApprovalRequest, {signal}: {signal?: AbortSignal} = {}): Promise<CursorApprovalDecision> => {
+    const kind = ({shell: 'commands', write: 'edits', delete: 'edits'} as Partial<Record<string, string>>)[request.kind] || 'actions';
     if (granted.has(kind) || !mustAsk(thread.mode, kind)) return {kind: 'approved'};
     if (stopping || closing) return {kind: 'rejected', reason: deniedNote(kind)};
-    return new Promise(resolve => {
-      const item = {id: session+':'+(request.toolCallId || randomUUID()), kind, card: approvalCard(request), resolve};
+    return new Promise<CursorApprovalDecision>(resolve => {
+      const item: CursorApprovalItem = {id: session+':'+(request.toolCallId || randomUUID()), kind, card: approvalCard(request), resolve};
       signal?.addEventListener('abort', () => answerApproval(item, false), {once: true});
       approvals.push(item);
       if (approvals.length === 1) showApproval();
@@ -243,7 +247,7 @@ async function openCursor(dir, thread, emit, deps) {
 
   const listModels = () => listCursorModels(Cursor, apiKey);
 
-  function pickLocalModelId(models, preferred) {
+  function pickLocalModelId(models: CursorModel[], preferred: string | undefined): string {
     if (!models.length) {
       throw Error('No Cursor models are available. Check sign-in and network access from Termux.');
     }
@@ -252,7 +256,7 @@ async function openCursor(dir, thread, emit, deps) {
     return named?.id || models[0].id;
   }
 
-  function modelOptions() {
+  function modelOptions(): CursorAgentOptions {
     if (!modelId || modelId === 'auto') {
       throw Error('Cursor model not selected. Open Model settings or reopen the thread.');
     }
@@ -260,24 +264,24 @@ async function openCursor(dir, thread, emit, deps) {
     return {apiKey, local, instructions, model: {id: modelId}};
   }
 
-  function sendOptions(overrides = {}) {
+  function sendOptions(overrides: Partial<CursorSendOptions> = {}): CursorSendOptions {
     const {local, model, ...rest} = overrides;
     return {
-      onDelta: async ({update}) => applyUpdate(update),
+      onDelta: async ({update}: {update: CursorUpdate}) => applyUpdate(update),
       model: model ?? {id: modelId},
       ...rest,
       local: {onToolApproval: toolApproval(), ...local},
     };
   }
 
-  async function openAgent() {
+  async function openAgent(): Promise<CursorAgent> {
     const options = modelOptions();
-    let instance;
+    let instance: CursorAgent | undefined;
     if (meta.agentId) {
       try {
         instance = await Agent.resume(meta.agentId, options);
       } catch (err) {
-        if (err?.name !== 'AgentNotFoundError') throw err;
+        if ((err as SonicErrorLike | undefined)?.name !== 'AgentNotFoundError') throw err;
       }
     }
     if (!instance) {
@@ -288,7 +292,7 @@ async function openCursor(dir, thread, emit, deps) {
     return instance;
   }
 
-  function applyUpdate(update) {
+  function applyUpdate(update: CursorUpdate): void {
     switch (update.type) {
       case 'text-delta': {
         const {partial: next, delta} = cursorTextDelta(partial, update.text);
@@ -325,32 +329,32 @@ async function openCursor(dir, thread, emit, deps) {
     }
   }
 
-  function clearInterruptedPrompt() {
+  function clearInterruptedPrompt(): void {
     if (!interruptedPrompt) return;
     interruptedPrompt = null;
-    const meta = readMeta(dir, session);
+    const meta = readMeta(dir, session) as CursorMeta;
     if (!meta.interruptedPrompt) return;
     const {interruptedPrompt: dropped, ...rest} = meta;
     writeMeta(dir, session, rest);
   }
 
-  function persistInterruptedPrompt(record) {
+  function persistInterruptedPrompt(record: CursorPrompt): void {
     interruptedPrompt = record;
     writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', interruptedPrompt: record});
   }
 
-  function rejectApprovals() {
+  function rejectApprovals(): void {
     for (const item of approvals.splice(0)) item.resolve({kind: 'rejected', reason: deniedNote(item.kind)});
   }
 
   // The app adds these to the thread's total, so send each token once.
-  function unsentTokens() {
+  function unsentTokens(): number {
     const tokens = turnTokens;
     turnTokens = 0;
     return tokens;
   }
 
-  async function runToIdle(run) {
+  async function runToIdle(run: CursorRunHandle): Promise<void> {
     activeRun = run;
     busy = true;
     let turnFailed = false;
@@ -380,12 +384,12 @@ async function openCursor(dir, thread, emit, deps) {
     }
   }
 
-  async function startSend(payload, opts) {
+  async function startSend(payload: CursorUserContent, opts: CursorSendOptions): Promise<CursorRunHandle> {
     try {
       return await agent.send(payload, opts);
     } catch (err) {
       if (!isActiveRunConflict(err)) throw err;
-      const stale = parseActiveRunId(err?.message);
+      const stale = parseActiveRunId((err as SonicErrorLike | undefined)?.message);
       if (stale) {
         try {
           await Agent.cancelRun(stale, {apiKey});
@@ -400,7 +404,7 @@ async function openCursor(dir, thread, emit, deps) {
     }
   }
 
-  async function sendTurn(message, images, steer) {
+  async function sendTurn(message: string | undefined, images: ImageBlock[] | undefined, steer: boolean): Promise<void> {
     if (steer && images?.length) {
       throw Error('Steer cannot attach images. Wait for the turn to finish, then send them.');
     }
@@ -420,19 +424,19 @@ async function openCursor(dir, thread, emit, deps) {
     await runToIdle(run);
   }
 
-  function emitUserTurn(message, images) {
-    const row = {kind: 'user', body: message ?? ''};
+  function emitUserTurn(message: string | undefined, images: ImageBlock[] | undefined): void {
+    const row: SonicEvent = {kind: 'user', body: message ?? ''};
     if (images?.length) row.images = images;
     emit(row);
   }
 
-  function failTurn(err) {
+  function failTurn(err: SonicErrorLike): void {
     busy = false;
     emit({kind: 'answer', body: '', error: err.message});
     emit({kind: 'idle', aborted: false, failed: true});
   }
 
-  function queueTurn(message, images, steer, id) {
+  function queueTurn(message: string | undefined, images: ImageBlock[] | undefined, steer: boolean, id: string | number | undefined): void {
     const steering = steer;
     const outbound = mergeInterruptedPrompt(interruptedPrompt, message, images);
     lastOutboundPrompt = outbound;
@@ -446,14 +450,14 @@ async function openCursor(dir, thread, emit, deps) {
       () => {
         if (steering) emit({kind: 'steered', id, queued: true});
       },
-      err => {
+      (err: Error) => {
         if (!stopping) failTurn(err);
       },
     );
   }
 
   const lockFile = path.join(dir, `${session}.lock`);
-  const lock = new (require('node:sqlite').DatabaseSync)(lockFile);
+  const lock: SqliteDatabaseLike = new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(lockFile);
   try {
     lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
     const models = await listModels();
@@ -502,7 +506,7 @@ async function openCursor(dir, thread, emit, deps) {
       return cursorContext(blobId && await store.checkpoints.get({agentId, blobId}) || undefined, lastCall);
     }
 
-    async function command(req) {
+    async function command(req: SonicRequest) {
       switch (req.type) {
         case 'get_state':
           return state();

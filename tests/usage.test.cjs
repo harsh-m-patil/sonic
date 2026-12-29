@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {DatabaseSync} = require('node:sqlite');
-const read = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
-const bridge = read('bridge.cjs');
-const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'harness.cjs', 'usage.cjs'].map(read),
+const {read} = require('../android/runtime/source.cjs');
+const bridge = read('bridge.ts');
+const source = [...['runtime-prelude.ts', 'sonic-path.ts', 'harness.ts', 'usage.ts'].map(read),
   bridge.slice(bridge.indexOf('async function* lines'), bridge.indexOf('function folder('))].join('\n');
 
 const DAY = 86_400_000, starts = [0, 1, 2].map(i => Date.UTC(2026, 11, 26)+i*DAY);

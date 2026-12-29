@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const prelude = fs.readFileSync(path.join(__dirname, '../android/assets/runtime-prelude.cjs'), 'utf8')
+const prelude = require('../android/runtime/source.cjs').read('runtime-prelude.ts')
   .replace(/^'use strict';\n/, '');
-const source = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cjs'), 'utf8')
+const source = require('../android/runtime/source.cjs').read('cursor.ts')
   .replace(/^'use strict';\n/, '')
   .replace(/async function loadSqliteStore[\s\S]*?^}\n/m, '')
   .replace(/async function openCursor[\s\S]*$/m, '');
@@ -116,8 +116,8 @@ test('cached tokens are counted once: Cursor includes them in the prompt', () =>
 });
 
 test('parallel approvals queue, and a task grant covers one kind of work', async () => {
-  const full = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cjs'), 'utf8');
-  const harness = fs.readFileSync(path.join(__dirname, '../android/assets/harness.cjs'), 'utf8');
+  const full = require('../android/runtime/source.cjs').read('cursor.ts');
+  const harness = require('../android/runtime/source.cjs').read('harness.ts');
   const gate = full.slice(full.indexOf('  const showApproval ='), full.indexOf('  const listModels ='));
   const events = [], thread = {mode: 'ask'};
   const {ask, approvals, granted, answerApproval} = vm.runInNewContext(`(() => {${harness}
@@ -140,7 +140,7 @@ test('parallel approvals queue, and a task grant covers one kind of work', async
 
 // Run the real turn code with a stand-in run.
 test('each turn reports only its own tokens, and a stopped reply keeps its text', async () => {
-  const full = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cjs'), 'utf8');
+  const full = require('../android/runtime/source.cjs').read('cursor.ts');
   const turn = full.slice(full.indexOf('  function unsentTokens()'), full.indexOf('  async function startSend('));
   const events = [];
   const api = vm.runInNewContext(`(() => {

@@ -5,19 +5,43 @@ const {randomUUID,randomBytes,createHash} = require('node:crypto');
 const {spawn,execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = ['runtime-prelude.cjs','sonic-path.cjs','cursor-sdk.cjs','cursor-auth.cjs','opencode-sdk.cjs','opencode-runtime.cjs','claude-sdk.cjs','antigravity-runtime.cjs','codex-runtime.cjs','harness.cjs','usage.cjs','terminal.cjs','subagent.cjs','fuzzy.js','composer.cjs','cursor.cjs','opencode.cjs','claude.cjs','antigravity.cjs','codex.cjs','limits.cjs','durable.cjs','providers.cjs','bridge.cjs']
-  .map(file=>fs.readFileSync(path.join(__dirname,'../android/assets',file),'utf8')).join('\n')
-  .replace(/^[ \t]*\/\/[^\n]*\n/gm,'').replace(/^[ \t]+/gm,'');
+const asset = name => fs.readFileSync(path.join(__dirname,'../android/assets',name),'utf8');
+// The smoke test has the APK's bundle. Otherwise build it as build.sh does.
+const bundled = path.join(__dirname,'../android/assets/runtime.cjs');
+const source = fs.existsSync(bundled) ? fs.readFileSync(bundled,'utf8') : require('../android/runtime/source.cjs').source();
+const loader = asset('runtime-loader.cjs');
 
-// As Pocket.java does: one gzipped process argument.
-const pack=code=>`eval(require('node:zlib').gunzipSync(Buffer.from('${require('node:zlib').gzipSync(code).toString('base64')}','base64')).toString())`;
+// A minimal APK: a ZIP holding the runtime, with the local header padding zipalign adds.
+function writeApk(file, code) {
+  const locals=[], central=[];
+  let offset=0;
+  for(const [name,text,method] of [['AndroidManifest.xml','filler',0],['assets/runtime.cjs',code,8]]) {
+    const data=method ? require('node:zlib').deflateRawSync(text) : Buffer.from(text);
+    const local=Buffer.alloc(30), entry=Buffer.alloc(46), padding=Buffer.alloc(3);
+    local.writeUInt32LE(0x04034b50,0);local.writeUInt16LE(method,8);local.writeUInt32LE(data.length,18);
+    local.writeUInt16LE(name.length,26);local.writeUInt16LE(padding.length,28);
+    entry.writeUInt32LE(0x02014b50,0);entry.writeUInt16LE(method,10);entry.writeUInt32LE(data.length,20);
+    entry.writeUInt16LE(name.length,28);entry.writeUInt32LE(offset,42);
+    locals.push(local,Buffer.from(name),padding,data);central.push(entry,Buffer.from(name));
+    offset+=local.length+name.length+padding.length+data.length;
+  }
+  const directory=Buffer.concat(central), end=Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(2,8);end.writeUInt16LE(2,10);
+  end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);
+  fs.writeFileSync(file,Buffer.concat([...locals,directory,end]));
+}
 
 async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}) {
   const home = existingHome || fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));
   const server = net.createServer();
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const connected = new Promise(resolve=>server.once('connection',resolve));
-  const child = spawn(process.execPath,['-e',pack(source+'\n'+prelude),String(server.address().port)],{
+  const build = fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-apk-'));
+  const apk = path.join(build,'base.apk');
+  writeApk(apk,source+'\n'+prelude);
+  t.after(()=>fs.rmSync(build,{recursive:true,force:true}));
+  // As Pocket.java does.
+  const child = spawn(process.execPath,['-e',loader,apk,String(server.address().port)],{
     env:{...(process.env.SONIC_EMBEDDED==='1' ? process.env : {}),
       PATH:process.env.PATH, PREFIX:process.env.PREFIX, TMPDIR:process.env.TMPDIR, HOME:home, PI_OFFLINE:'1',
       SONIC_RUNTIME:process.env.SONIC_RUNTIME || path.join(__dirname,'../build/durable'),
@@ -748,10 +772,10 @@ export const OpenCode={make:({headers})=>{
 }};`;
 function installHarnesses(home) {
   const write=(name,body)=>{const file=path.join(home,name);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,body,{mode:0o755});};
-  const version=fs.readFileSync(path.join(__dirname,'../android/assets/claude-sdk.cjs'),'utf8').match(/VERSION = '([^']+)/)[1];
+  const version=require('../android/runtime/source.cjs').read('claude-sdk.ts').match(/VERSION = '([^']+)/)[1];
   const claude='.sonic/claude/node_modules/@anthropic-ai/claude-agent-sdk/',opencode='.sonic/opencode/node_modules/@opencode/client/';
   write(claude+'package.json',JSON.stringify({version,type:'module'}));write(claude+'sdk.mjs',fakeClaude);
-  const pinned=fs.readFileSync(path.join(__dirname,'../android/assets/opencode-sdk.cjs'),'utf8').match(/VERSION = '([^']+)/)[1];
+  const pinned=require('../android/runtime/source.cjs').read('opencode-sdk.ts').match(/VERSION = '([^']+)/)[1];
   write(opencode+'package.json',JSON.stringify({version:pinned,type:'module'}));write(opencode+'dist/promise/index.js',fakeOpencode);
   write('fake/claude','ELF');
   return {PATH:path.join(home,'fake')+path.delimiter+process.env.PATH,OPENCODE_SERVER_URL:'http://127.0.0.1:9',OPENCODE_PASSWORD:'secret'};

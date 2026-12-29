@@ -50,8 +50,10 @@ final class EmbeddedRuntime {
             throw new IOException("Android could not load the bundled Node runtime.");
         return dir;
     }
-    static ProcessBuilder process(Path runtime,File home,File tmp,String program,int port) throws IOException {
-        return tool(runtime,home,tmp,runtime+"/bin/node","--no-warnings","-e",program,Integer.toString(port));
+    static ProcessBuilder process(Path runtime,File home,File tmp,String program,String... args) throws IOException {
+        List<String> command=new ArrayList<>(List.of(runtime+"/bin/node","--no-warnings","-e",program));
+        Collections.addAll(command,args);
+        return tool(runtime,home,tmp,command.toArray(new String[0]));
     }
     static ProcessBuilder tool(Path runtime,File home,File tmp,String... command) throws IOException {
         Files.createDirectories(home.toPath());Files.createDirectories(tmp.toPath());

@@ -17,6 +17,13 @@ mkdir classes
 # Pinned JS for the embedded runtime (Pi only). Keep in sync with package-lock.json.
 bash "$ROOT/tools/runtime/npm-ci.sh"
 node "$ROOT/tools/runtime/package.cjs"
+# The runtime is TypeScript in android/runtime. The app runs it from the APK as one
+# file: see assets/runtime-loader.cjs.
+npm ci --prefix "$APP/runtime" --ignore-scripts
+node "$APP/runtime/node_modules/typescript/bin/tsc" -p "$APP/runtime"
+node "$APP/runtime/build.mjs" "$PWD/bundle/runtime.cjs"
+node --check bundle/runtime.cjs
+cp "$APP/runtime/node_modules/effect/LICENSE" bundle/effect-LICENSE.txt
 # Pinned WebView libraries (Marked, Highlight.js, Mermaid), generated into build/web-assets.
 npm ci --prefix "$ROOT/tools/markdown" --ignore-scripts
 node "$ROOT/tools/markdown/vendor.cjs"

@@ -12,7 +12,7 @@ function claudeSdkDir() {
 
 function claudeSdkInstalled() {
   try {
-    return JSON.parse(fs.readFileSync(path.join(claudeSdkDir(), 'package.json'), 'utf8')).version === CLAUDE_SDK_VERSION;
+    return (JSON.parse(fs.readFileSync(path.join(claudeSdkDir(), 'package.json'), 'utf8')) as {version?: string}).version === CLAUDE_SDK_VERSION;
   } catch {
     return false;
   }
@@ -20,14 +20,14 @@ function claudeSdkInstalled() {
 
 // npm has no Android build, so there it leaves a placeholder that can't start.
 // Old npm releases were plain JavaScript and still run.
-function claudeStub(file) {
+function claudeStub(file: string) {
   const target = fs.realpathSync(file);
   return process.platform === 'android' && target.includes('/node_modules/@anthropic-ai/claude-code') && !/\.[cm]?js$/.test(target);
 }
 
 function claudeCommand() {
   const dirs = (process.env.PATH || '').split(path.delimiter);
-  dirs.push(path.join(process.env.PREFIX, 'bin'), path.join(process.env.HOME, '.local', 'bin'));
+  dirs.push(path.join(process.env.PREFIX!, 'bin'), path.join(process.env.HOME!, '.local', 'bin'));
   for (const dir of dirs) {
     const file = dir && path.join(dir, 'claude');
     try {
@@ -39,7 +39,7 @@ function claudeCommand() {
 
 // Android has no /usr/bin/env or /bin/sh, and Node's own spawn is not covered by
 // termux-exec. Name the interpreter of a wrapper script instead of relying on it.
-function claudeLaunch(file) {
+function claudeLaunch(file: string): ClaudeLaunchTarget {
   const target = fs.realpathSync(file);
   if (/\.[cm]?js$/.test(target)) return {pathToClaudeCodeExecutable: target};
   const head = Buffer.alloc(256);
@@ -49,14 +49,14 @@ function claudeLaunch(file) {
   if (!line) return {pathToClaudeCodeExecutable: file};
   let [program, ...args] = line[1].trim().split(/\s+/);
   if (path.basename(program) === 'env') [program, ...args] = args.filter(arg => arg !== '-S');
-  const local = path.join(process.env.PREFIX, 'bin', path.basename(program));
+  const local = path.join(process.env.PREFIX!, 'bin', path.basename(program));
   return {pathToClaudeCodeExecutable: fs.existsSync(local) ? local : program, executableArgs: [...args, file]};
 }
 
 // Termux starts Sonic without a login shell. Restore what `claude` would have there.
 function claudeEnv() {
-  const prefix = process.env.PREFIX;
-  const env = {...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'sonic'};
+  const prefix = process.env.PREFIX!;
+  const env: NodeJS.ProcessEnv = {...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'sonic'};
   env.SHELL ||= path.join(prefix, 'bin', 'bash');
   env.CLAUDE_CODE_TMPDIR ||= env.TMPDIR || path.join(prefix, 'tmp');
   if (process.platform === 'android' && !env.LD_PRELOAD) {
@@ -73,7 +73,7 @@ async function ensureClaudeInstalled() {
   if (claudeSdkInstalled()) return;
   const base = path.join(sonicHome(), 'claude');
   fs.mkdirSync(base, {recursive: true, mode: 0o700});
-  const prefix = process.env.PREFIX;
+  const prefix = process.env.PREFIX!;
   const npm = [path.join(prefix, 'lib', 'node_modules', 'npm'), path.join(prefix, 'npm')]
     .map(dir => path.join(dir, 'bin', 'npm-cli.js')).find(file => fs.existsSync(file));
   if (!npm) throw Error('npm was not found in Termux. Run `pkg install nodejs`, then try again.');
@@ -85,8 +85,8 @@ async function ensureClaudeInstalled() {
 }
 
 const claudeRoot = () => path.join(sonicHome(), 'claude', 'cli');
-const claudeLauncher = () => path.join(process.env.PREFIX, 'bin', 'claude');
-function claudeManaged(file) {
+const claudeLauncher = () => path.join(process.env.PREFIX!, 'bin', 'claude');
+function claudeManaged(file: string) {
   try {
     return fs.statSync(file).size < 4096 && fs.readFileSync(file, 'utf8').includes(CLAUDE_MARK);
   } catch {
@@ -94,23 +94,23 @@ function claudeManaged(file) {
   }
 }
 
-async function claudeStatus() {
+async function claudeStatus(): Promise<ClaudeStatus> {
   const file = sonicEmbedded() ? undefined : claudeCommand();
   if (!file) return {installed: false};
-  const managed = claudeManaged(file), status = {installed: true, managed};
+  const managed = claudeManaged(file), status: ClaudeStatus = {installed: true, managed};
   if (managed) {
     try {status.version = fs.readFileSync(path.join(claudeRoot(), 'version'), 'utf8').trim();} catch {}
   }
   const {pathToClaudeCodeExecutable: program, executableArgs = []} = claudeLaunch(file);
-  const [command, args] = /\.[cm]?js$/.test(program) ? [process.execPath, [program]] : [program, executableArgs];
+  const [command, args]: [string, string[]] = /\.[cm]?js$/.test(program) ? [process.execPath, [program]] : [program, executableArgs];
   // It exits with an error when signed out, and still prints its status.
-  const {stdout} = await run(command, [...args, 'auth', 'status'], {env: claudeEnv(), timeout: 30_000}).catch(err => err);
-  try {status.signedIn = JSON.parse(stdout).loggedIn;} catch {}
+  const {stdout} = await run(command, [...args, 'auth', 'status'], {env: claudeEnv(), timeout: 30_000}).catch((err: {stdout: string}) => err);
+  try {status.signedIn = (JSON.parse(stdout) as {loggedIn?: boolean}).loggedIn;} catch {}
   return status;
 }
 
-async function claudeFetch(url) {
-  const response = await fetch(url, {signal: AbortSignal.timeout(30_000)}).catch(err => {
+async function claudeFetch(url: string) {
+  const response = await fetch(url, {signal: AbortSignal.timeout(30_000)}).catch((err: Error) => {
     throw Error('Could not reach Anthropic’s downloads. Check network access, then try again. '+err.message);
   });
   if (!response.ok) throw Error(`Anthropic’s downloads answered HTTP ${response.status}. Try again later.`);
@@ -118,12 +118,12 @@ async function claudeFetch(url) {
 }
 
 // Anthropic's Linux build needs glibc, which Termux packages beside Android's own libc.
-async function claudeTools(report) {
-  const prefix = process.env.PREFIX, glibc = path.join(prefix, 'glibc');
+async function claudeTools(report: SetupReport) {
+  const prefix = process.env.PREFIX!, glibc = path.join(prefix, 'glibc');
   const tools = {loader: path.join(glibc, 'lib', 'ld-linux-aarch64.so.1'), patchelf: path.join(glibc, 'bin', 'patchelf')};
   const ready = () => fs.existsSync(tools.loader) && fs.existsSync(tools.patchelf);
   if (!ready()) {
-    await termuxPackages(line => report('tools', undefined, line), ['install', 'glibc-repo'], ['install', 'glibc', 'patchelf-glibc']).catch(err => {
+    await termuxPackages((line: string) => report('tools', undefined, line), ['install', 'glibc-repo'], ['install', 'glibc', 'patchelf-glibc']).catch((err: Error) => {
       throw Error('Termux could not install the tools Claude needs. '+err.message);
     });
     if (!ready()) throw Error('Termux did not install the tools Claude needs. Try again.');
@@ -140,7 +140,7 @@ function glibcEnv() {
 function writeClaudeLauncher() {
   const launcher = claudeLauncher(), binary = path.join(claudeRoot(), 'claude');
   const next = launcher+'.sonic';
-  fs.writeFileSync(next, `#!${path.join(process.env.PREFIX, 'bin', 'bash')}
+  fs.writeFileSync(next, `#!${path.join(process.env.PREFIX!, 'bin', 'bash')}
 ${CLAUDE_MARK} Runs Anthropic's Linux build through Termux's glibc.
 # Update it from Sonic: Settings, Agents, Claude.
 unset LD_PRELOAD
@@ -151,7 +151,7 @@ exec "${binary}" "$@"
 }
 
 // Installs or updates Sonic's copy. A `claude` the user set up is never touched.
-async function claudeInstall(report) {
+async function claudeInstall(report: SetupReport) {
   if (sonicEmbedded()) throw Error('Claude needs the Termux runtime. Switch in Settings → Runtime.');
   const found = claudeCommand(), launcher = claudeLauncher();
   if (found && !claudeManaged(found)) return;
@@ -165,10 +165,10 @@ async function claudeInstall(report) {
   const tools = await claudeTools(report);
   const version = (await (await claudeFetch(CLAUDE_RELEASES+'/stable')).text()).trim();
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Anthropic’s release list was not what Sonic expected.');
-  let installed;
+  let installed: string | undefined;
   try {installed = fs.readFileSync(path.join(root, 'version'), 'utf8').trim();} catch {}
   if (installed !== version || !fs.existsSync(binary)) {
-    const {checksum, size} = (await (await claudeFetch(`${CLAUDE_RELEASES}/${version}/manifest.json`)).json()).platforms?.['linux-arm64'] || {};
+    const {checksum, size} = (await (await claudeFetch(`${CLAUDE_RELEASES}/${version}/manifest.json`)).json() as ClaudeManifest).platforms?.['linux-arm64'] || {} as {checksum: string; size: number};
     if (!/^[0-9a-f]{64}$/.test(checksum) || !(size > 0)) throw Error('Anthropic’s release list was not what Sonic expected.');
     const part = path.join(root, version+'.part'), have = () => fs.statSync(part, {throwIfNoEntry: false})?.size || 0;
     for (const name of fs.readdirSync(root)) {
@@ -180,7 +180,7 @@ async function claudeInstall(report) {
     await resumeDownload(`${CLAUDE_RELEASES}/${version}/linux-arm64/claude`, part, 'Claude', (percent, detail) => report('download', percent, detail), size);
     report('check');
     const hash = createHash('sha256');
-    for await (const chunk of fs.createReadStream(part)) hash.update(chunk);
+    for await (const chunk of fs.createReadStream(part) as AsyncIterable<Buffer>) hash.update(chunk);
     if (hash.digest('hex') !== checksum) {
       fs.rmSync(part);
       throw Error('The Claude download was damaged. Try again.');
@@ -191,7 +191,7 @@ async function claudeInstall(report) {
     // Only the interpreter: patchelf --set-rpath corrupts this binary's version tables.
     await run(tools.patchelf, ['--set-interpreter', tools.loader, fresh], {env: glibcEnv()});
     report('test');
-    const {stdout} = await run(fresh, ['--version'], {env: glibcEnv(), timeout: 60_000}).catch(err => err);
+    const {stdout} = await run(fresh, ['--version'], {env: glibcEnv(), timeout: 60_000}).catch((err: {stdout: string}) => err);
     if (!/Claude Code/.test(stdout)) {
       fs.rmSync(fresh);
       throw Error('Claude did not start on this phone, so Sonic removed the download.');
@@ -202,16 +202,16 @@ async function claudeInstall(report) {
   writeClaudeLauncher();
 }
 
-let claudeInstalling;
-function claudeSetup({action}, report) {
+let claudeInstalling: Promise<void> | null | undefined;
+function claudeSetup({action}: {action?: string}, report: SetupReport) {
   if (action !== 'install') return claudeStatus();
   claudeInstalling ??= claudeInstall(report).finally(() => { claudeInstalling = null; });
   return claudeInstalling.then(claudeStatus);
 }
 
-async function loadClaudeSdk() {
+async function loadClaudeSdk(): Promise<ClaudeSdk> {
   await ensureClaudeInstalled();
-  return import(pathToFileURL(path.join(claudeSdkDir(), 'sdk.mjs')).href);
+  return import(pathToFileURL(path.join(claudeSdkDir(), 'sdk.mjs')).href) as Promise<ClaudeSdk>;
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

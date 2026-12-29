@@ -6,9 +6,9 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 
 const assets = path.join(__dirname, '../android/assets');
-const read = name => fs.readFileSync(path.join(assets, name), 'utf8');
-const bridge = read('bridge.cjs').replace(/\nmain\(\)[\s\S]*$/, '');
-const source = [...['runtime-prelude.cjs', 'sonic-path.cjs', 'cursor-sdk.cjs', 'opencode-sdk.cjs', 'opencode-runtime.cjs', 'claude-sdk.cjs', 'antigravity-runtime.cjs', 'codex-runtime.cjs', 'harness.cjs', 'usage.cjs', 'subagent.cjs', 'codex.cjs'].map(read), bridge].join('\n');
+const {read} = require('../android/runtime/source.cjs');
+const bridge = read('bridge.ts').replace(/\nmain\(\)[\s\S]*$/, '');
+const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'cursor-sdk.ts', 'opencode-sdk.ts', 'opencode-runtime.ts', 'claude-sdk.ts', 'antigravity-runtime.ts', 'codex-runtime.ts', 'harness.ts', 'usage.ts', 'subagent.ts', 'codex.ts'].map(read), bridge].join('\n');
 const session = '00000000-0000-4000-8000-000000000001';
 
 // Stands in for `codex app-server`, with the messages 0.180.0 sends, and logs what Sonic sends.
@@ -36,6 +36,9 @@ process.stdin.on('data',chunk=>{
       if(p.input[0].text==='wait') continue;
       note('item/started',{item:run});
       send({id:0,method:'item/commandExecution/requestApproval',params:{threadId:'cx-1',turnId:'turn-1',itemId:'c1',command:run.command}});
+    } else if(m.method==='account/login/start') {
+      reply({loginId:'login-1',authUrl:'https://auth.example/'});
+      if(!fs.existsSync(process.env.HOME+'/never')) setTimeout(()=>send({method:'account/login/completed',params:{loginId:'login-1',success:true}}),50);
     } else if(m.method==='turn/interrupt') {reply({});done('interrupted');}
     else if(m.method==='turn/steer') reply({turnId:'turn-1'});
     else if(m.id===0&&!m.method) {
@@ -69,7 +72,7 @@ async function setup(t, approvals) {
   write('pocket/x', '');
   const process_ = {...process, env: {HOME: home, PREFIX: path.join(home, 'usr'), PATH: ''}, platform: 'linux'};
   const api = new Function('require', 'process', source+
-    ';return {openHarness,openCodex,listCodexModels,format:{message,text,tool,result,tokens,model}};')(require, process_);
+    ';return {openHarness,openCodex,listCodexModels,createCodexAuth,format:{message,text,tool,result,tokens,model}};')(require, process_);
   const events = [], opened = [];
   const open = async () => {
     const runtime = await api.openHarness(path.join(home, 'pocket'), {cwd: home, session, approvals}, e => events.push(e), null, undefined, 'codex', api);
@@ -164,4 +167,18 @@ test('a signed out Codex says so instead of listing models', async t => {
   assert.deepEqual((await api.listCodexModels()).map(m => m.id), ['small', 'large']);
   write('out', '');
   await assert.rejects(api.listCodexModels(), /not signed in/);
+});
+
+test('sign-in reports its outcome once, and cancelling it reports nothing', async t => {
+  const {api, until, write} = await setup(t);
+  const sent = [], auth = api.createCodexAuth(outcome => sent.push(outcome));
+  assert.deepEqual(await auth({action: 'start'}), {url: 'https://auth.example/'});
+  await until(o => o.signedIn, () => sent);
+  write('never', '');
+  await auth({action: 'start'});
+  const starting = auth({action: 'start'}); // Replaces the one that is waiting.
+  await auth({action: 'cancel'});
+  await assert.rejects(starting, /Codex stopped/);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(sent, [{signedIn: true, error: undefined}]);
 });

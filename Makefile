@@ -49,6 +49,9 @@ serve dev: $(APK)
 test-deps:
 	npm ci --prefix $(ROOT)/tools/markdown --ignore-scripts
 	node $(ROOT)/tools/markdown/vendor.cjs
+	npm ci --prefix $(ROOT)/android/runtime --ignore-scripts
+	node $(ROOT)/android/runtime/node_modules/typescript/bin/tsc -p $(ROOT)/android/runtime
+	node $(ROOT)/android/runtime/build.mjs
 	npm install --prefix $(ROOT)/build/test-deps --ignore-scripts linkedom@0.18.15
 	npm install --prefix $(ROOT)/build/durable --ignore-scripts --save-exact \
 		@earendil-works/pi-coding-agent@1.11.0 \

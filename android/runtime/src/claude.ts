@@ -5,15 +5,15 @@
 const CLAUDE_SHELL_TOOLS = 'Bash|PowerShell|Monitor';
 const CLAUDE_EDIT_TOOLS = 'Edit|MultiEdit|Write|NotebookEdit';
 const CLAUDE_MODES = {ask: 'default', edits: 'acceptEdits', auto: 'auto', full: 'bypassPermissions'};
-const claudeKind = tool => CLAUDE_SHELL_TOOLS.split('|').includes(tool) ? 'commands' :
+const claudeKind = (tool: string) => CLAUDE_SHELL_TOOLS.split('|').includes(tool) ? 'commands' :
   CLAUDE_EDIT_TOOLS.split('|').includes(tool) ? 'edits' : 'actions';
 // Sonic has no question or plan sheet, so don't offer tools that wait for one.
 const CLAUDE_NO_UI_TOOLS = ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'];
 // Sonic has its own, or they need Claude's terminal.
 const CLAUDE_HIDDEN = ['clear', 'exit', 'login', 'logout'];
 
-function claudeTool(format, block) {
-  const {name, input = {}} = block;
+function claudeTool(format: FmtHelpers, block: {id?: string; name?: string; input?: ClaudeToolInput}): FmtRow {
+  const {name, input = {}} = block as {name: string; input?: ClaudeToolInput};
   const label = {Glob: 'find', MultiEdit: 'edit'}[name] || name.toLowerCase();
   return format.tool(block.id, label, {
     command: input.command,
@@ -25,25 +25,25 @@ function claudeTool(format, block) {
   });
 }
 
-function claudeContent(message, images) {
-  const content = (images || []).map(image => ({
+function claudeContent(message: string | undefined, images: ImageBlock[] | undefined): ClaudeInputBlock[] {
+  const content: ClaudeInputBlock[] = (images || []).map(image => ({
     type: 'image', source: {type: 'base64', media_type: image.mimeType, data: image.data},
   }));
   if (message) content.push({type: 'text', text: message});
   return content;
 }
 
-function claudeTokens(usage) {
+function claudeTokens(usage: ClaudeUsage | undefined) {
   if (!usage) return 0;
   return (usage.input_tokens || 0)+(usage.output_tokens || 0)+
     (usage.cache_read_input_tokens || 0)+(usage.cache_creation_input_tokens || 0);
 }
 
 // The SDK only connects a transport to an in-process server. Skip its zod-based builder.
-function claudeMcp(tools) {
+function claudeMcp(tools: SonicTool[]) {
   const rpc = subagentRpc(tools);
   return {
-    async connect(transport) {
+    async connect(transport: {onmessage?: (message: BridgeRpc) => unknown; start(): Promise<void>; send(message: unknown): Promise<void>}) {
       transport.onmessage = async message => {
         const reply = await rpc(message);
         if (reply) await transport.send(reply);
@@ -55,11 +55,11 @@ function claudeMcp(tools) {
 }
 
 // Saved transcript -> the bridge's rows. Subagent messages stay inside their tool.
-function claudeHistory(messages, format) {
-  const rows = [], usage = new Map();
+function claudeHistory(messages: ClaudeMessage[], format: FmtHelpers) {
+  const rows: FmtRow[] = [], usage = new Map<string | undefined, number>();
   for (const {type, message, parent_tool_use_id: parent} of messages) {
     if (parent || !message) continue;
-    const blocks = typeof message.content === 'string' ? [{type: 'text', text: message.content}] : message.content || [];
+    const blocks: ClaudeBlock[] = typeof message.content === 'string' ? [{type: 'text', text: message.content}] : message.content || [];
     if (type === 'assistant') {
       // One reply is stored as several messages that repeat its id and usage.
       usage.set(message.id, claudeTokens(message.usage));
@@ -88,26 +88,26 @@ function claudeHistory(messages, format) {
 }
 
 // Start Claude without a prompt, so asking it something makes no model request.
-async function claudeProbe(cwd, ask) {
+async function claudeProbe<T>(cwd: string | undefined, ask: (probe: ClaudeQuery) => Promise<T>): Promise<T> {
   const sdk = await loadClaudeSdk();
-  let finish;
+  let finish!: (value?: unknown) => void;
   const idle = new Promise(resolve => { finish = resolve; });
   const probe = sdk.query({
     prompt: (async function* () { await idle; })(),
-    options: {...claudeLaunch(claudeCommand()), cwd, env: claudeEnv(), settingSources: ['user'], persistSession: false},
+    options: {...claudeLaunch(claudeCommand()!), cwd, env: claudeEnv(), settingSources: ['user'], persistSession: false},
   });
-  let timer;
+  let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([ask(probe),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Claude took too long to start.')), 60_000); })]);
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('Claude took too long to start.')), 60_000); })]);
   } finally {
     clearTimeout(timer);
     finish();
     probe.close();
   }
 }
-let claudeModels;
-async function listClaudeModels(cwd) {
+let claudeModels: ClaudeModel[] | undefined;
+async function listClaudeModels(cwd: string) {
   const init = await claudeProbe(cwd, probe => probe.initializationResult());
   claudeModels = init.models.map(m => ({
     id: m.value, name: m.displayName || m.value, provider: 'claude', vision: true, auto: !!m.supportsAutoMode,
@@ -116,19 +116,19 @@ async function listClaudeModels(cwd) {
   return claudeModels;
 }
 
-async function openClaude(dir, thread, emit, deps) {
+async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: HarnessDeps) {
   const {cwd, session} = thread;
   const {format} = deps;
   const sdk = await loadClaudeSdk();
   // {sessionId, model, effort}. Without a model, Claude uses the user's own default.
-  let saved = readMeta(dir, session).claude || {};
-  let query, send, pumping, starting;
+  let saved = (readMeta(dir, session).claude || {}) as ClaudeSaved;
+  let query: ClaudeQuery | null | undefined, send: (message: ClaudeUserMessage) => void, pumping: Promise<void>, starting: Promise<boolean> | null | undefined;
   let busy = false, stopping = false, closing = false, problem = '';
-  let stopTimer;
-  const granted = new Set(); // Tools, or all 'edits', allowed until the turn ends.
-  const approvals = []; // Claude may ask for parallel calls. Show one at a time.
+  let stopTimer: NodeJS.Timeout | undefined;
+  const granted = new Set<string>(); // Tools, or all 'edits', allowed until the turn ends.
+  const approvals: ClaudeApproval[] = []; // Claude may ask for parallel calls. Show one at a time.
 
-  function save(change) {
+  function save(change: Partial<ClaudeSaved>) {
     saved = {...saved, ...change};
     writeMeta(dir, session, {...readMeta(dir, session), harness: 'claude', claude: saved});
   }
@@ -139,21 +139,21 @@ async function openClaude(dir, thread, emit, deps) {
     const {id, body, title, action, grant} = approvals[0];
     emit({kind: 'approval', id, body, ...(title && {title}), ...(action && {action, grant})});
   };
-  function answerApproval(item, allow) {
+  function answerApproval(item: ClaudeApproval, allow: boolean) {
     const index = approvals.indexOf(item);
     if (index < 0) return;
     approvals.splice(index, 1);
     item.resolve(allow ? {behavior: 'allow', updatedInput: item.input} : {behavior: 'deny', message: deniedNote(item.kind)});
     if (index === 0) showApproval();
   }
-  function canUseTool(tool, input, {signal, title, description, toolUseID}) {
+  function canUseTool(tool: string, input: ClaudeToolInput, {signal, title, description, toolUseID}: {signal: AbortSignal; title?: string; description?: string; toolUseID: string}): Promise<ClaudePermission> {
     const kind = claudeKind(tool), key = kind === 'edits' ? kind : tool;
     if (stopping || closing) return Promise.resolve({behavior: 'deny', message: deniedNote(kind)});
     if (granted.has(key)) return Promise.resolve({behavior: 'allow', updatedInput: input});
-    return new Promise(resolve => {
+    return new Promise<ClaudePermission>(resolve => {
       const target = input.command || input.file_path || input.url;
       const shell = kind === 'commands';
-      const item = {
+      const item: ClaudeApproval = {
         key, kind, input, resolve, id: session+':'+toolUseID,
         title: shell && claudeTool(format, {name: tool, input}).title,
         action: !shell, grant: tool+' calls', // A grant covers one tool.
@@ -169,14 +169,14 @@ async function openClaude(dir, thread, emit, deps) {
   }
   // A project's own settings could pre-approve commands or switch the mode.
   // Ask regardless, unless the thread's mode leaves the choice to Claude.
-  const review = async ({tool_name: tool}) => {
+  const review = async ({tool_name: tool}: ClaudeHookInput) => {
     const kind = claudeKind(tool);
     if (thread.mode === 'auto' || !mustAsk(thread.mode, kind)) return {};
     return {hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: granted.has(kind === 'edits' ? kind : tool) ? 'allow' : 'ask',
     }};
   };
-  async function applyMode(mode) {
+  async function applyMode(mode: ApprovalMode) {
     if (mode === 'auto' && saved.model?.auto === false) throw Error(saved.model.name+' does not support auto mode.');
     await query?.setPermissionMode(CLAUDE_MODES[mode]);
   }
@@ -187,22 +187,22 @@ async function openClaude(dir, thread, emit, deps) {
       if (!past.length) save({sessionId: undefined}); // Stopped before Claude saved anything.
     }
     if (stopping || closing) return false;
-    const queue = [];
-    let wake = () => {}, ended = false;
+    const queue: ClaudeUserMessage[] = [];
+    let wake: () => void = () => {}, ended = false;
     const input = (async function* () {
       while (!ended) {
         while (queue.length) yield queue.shift();
-        if (!ended) await new Promise(resolve => { wake = resolve; });
+        if (!ended) await new Promise<void>(resolve => { wake = resolve; });
       }
     })();
     const own = sdk.query({prompt: input, options: {
-      ...claudeLaunch(claudeCommand()),
+      ...claudeLaunch(claudeCommand()!),
       cwd, env: claudeEnv(),
       model: modelOption(),
       ...(saved.effort ? {effort: saved.effort} : {}),
       ...(saved.sessionId ? {resume: saved.sessionId} : {}),
       includePartialMessages: true,
-      permissionMode: CLAUDE_MODES[thread.mode],
+      permissionMode: CLAUDE_MODES[thread.mode as ApprovalMode],
       // Only lets the user switch to full access later. Claude refuses it for root.
       allowDangerouslySkipPermissions: process.getuid?.() !== 0,
       settingSources: ['user', 'project', 'local'],
@@ -223,7 +223,7 @@ async function openClaude(dir, thread, emit, deps) {
       try {
         for await (const message of own) if (query === own) receive(message);
       } catch (err) {
-        failure = err.message;
+        failure = (err as Error).message;
       }
       ended = true;
       wake();
@@ -236,7 +236,7 @@ async function openClaude(dir, thread, emit, deps) {
   // A prompt and the context view can both start Claude. Start it once.
   const ready = async () => !!query || (starting ??= start().finally(() => { starting = null; }));
   // Makes no model request. A passive request does not start Claude either.
-  async function context(passive) {
+  async function context(passive?: boolean) {
     if (passive && !query) return {used: 0, rows: []};
     if (!await ready() || !query) throw Error('Claude is stopping. Try again.');
     const {totalTokens: used, maxTokens: max, categories} = await query.getContextUsage({detail: 'summary'});
@@ -254,7 +254,7 @@ async function openClaude(dir, thread, emit, deps) {
     own?.close();
   }
 
-  function settle(error) {
+  function settle(error?: string) {
     clearTimeout(stopTimer);
     const aborted = stopping;
     busy = stopping = false;
@@ -265,13 +265,13 @@ async function openClaude(dir, thread, emit, deps) {
     emit({kind: 'idle', aborted, failed: !!error && !aborted});
   }
 
-  function receive(message) {
+  function receive(message: ClaudeMessage) {
     if (message.session_id && message.type === 'system' && message.subtype === 'init' && message.session_id !== saved.sessionId) {
       save({sessionId: message.session_id});
     }
     // Claude's settings or plan can rule out a mode. It then asks first, so say so.
     if (message.subtype === 'init' && message.permissionMode && ['auto', 'full'].includes(thread.mode) &&
-        message.permissionMode !== CLAUDE_MODES[thread.mode]) {
+        message.permissionMode !== CLAUDE_MODES[thread.mode as ApprovalMode]) {
       emit({kind: 'notice', body: (thread.mode === 'auto' ? 'Auto mode' : 'Full access')+' isn’t available in Claude here. Claude will ask first.'});
       saveMode(dir, thread, 'ask');
       state();
@@ -290,16 +290,16 @@ async function openClaude(dir, thread, emit, deps) {
         else if (message.subtype === 'local_command_output') emit({kind: 'answer', body: message.content});
         break;
       case 'stream_event': {
-        const {type, delta, content_block: block} = message.event;
-        if (type === 'content_block_delta' && delta.type === 'text_delta') emit({kind: 'delta', body: delta.text});
-        else if (type === 'content_block_start' && block.type !== 'text') {
-          const thinking = /thinking/.test(block.type);
+        const {type, delta, content_block: block} = message.event!;
+        if (type === 'content_block_delta' && delta!.type === 'text_delta') emit({kind: 'delta', body: delta!.text});
+        else if (type === 'content_block_start' && block!.type !== 'text') {
+          const thinking = /thinking/.test(block!.type);
           emit({kind: 'activity', body: thinking ? 'Thinking…' : 'Preparing a tool…', thinking});
         }
         break;
       }
       case 'assistant': {
-        const body = format.text(message.message.content);
+        const body = format.text(message.message!.content);
         // API failures arrive as a reply. Show them once, as the turn's error.
         if (message.error) {
           problem = message.error === 'authentication_failed' ?
@@ -307,12 +307,12 @@ async function openClaude(dir, thread, emit, deps) {
           break;
         }
         if (body) emit({kind: 'answer', body});
-        for (const block of message.message.content) if (block.type === 'tool_use') emit(claudeTool(format, block));
+        for (const block of message.message!.content as ClaudeBlock[]) if (block.type === 'tool_use') emit(claudeTool(format, block));
         break;
       }
       case 'user':
-        if (!Array.isArray(message.message.content)) break;
-        for (const block of message.message.content) {
+        if (!Array.isArray(message.message!.content)) break;
+        for (const block of message.message!.content as ClaudeBlock[]) {
           if (block.type === 'tool_result') emit(format.result(block.tool_use_id, block, !!block.is_error));
         }
         break;
@@ -320,14 +320,14 @@ async function openClaude(dir, thread, emit, deps) {
         const tokens = claudeTokens(message.usage);
         if (tokens) emit({kind: 'answer', body: '', tokens});
         // A message sent too late for this turn runs as the next one.
-        if (message.queued_turn_count > 0 && !stopping) break;
+        if (message.queued_turn_count! > 0 && !stopping) break;
         settle(message.is_error ? problem || message.errors?.join('\n') || message.result || 'Claude could not finish.' : '');
         break;
       }
     }
   }
 
-  async function prompt({message, images}) {
+  async function prompt({message, images}: SonicRequest) {
     busy = true;
     emit({kind: 'user', body: message ?? '', images});
     if (!query) emit({kind: 'activity', body: 'Starting Claude…', thinking: false});
@@ -335,7 +335,7 @@ async function openClaude(dir, thread, emit, deps) {
       if (!await ready()) return settle();
       send({type: 'user', message: {role: 'user', content: claudeContent(message, images)}, parent_tool_use_id: null});
     } catch (err) {
-      settle(err.message);
+      settle((err as Error).message);
     }
   }
 
@@ -357,7 +357,7 @@ async function openClaude(dir, thread, emit, deps) {
   }
 
   // Claude stores the conversation, not Sonic. Never let two bridges resume it at once.
-  const lock = new (require('node:sqlite').DatabaseSync)(path.join(dir, `${session}.lock`));
+  const lock: import('node:sqlite').DatabaseSync = new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(path.join(dir, `${session}.lock`));
   try {
     lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
   } catch (err) {
@@ -379,7 +379,7 @@ async function openClaude(dir, thread, emit, deps) {
     showApproval();
   }
 
-  async function command(req) {
+  async function command(req: SonicRequest) {
     switch (req.type) {
       case 'get_state':
         return state();
@@ -390,7 +390,7 @@ async function openClaude(dir, thread, emit, deps) {
       case 'set_model': {
         const model = (await catalog()).find(m => m.id === req.modelId);
         if (!model) throw Error('Unknown model');
-        const effort = model.levels.includes(saved.effort) ? saved.effort : undefined;
+        const effort = model.levels.includes(saved.effort as string) ? saved.effort : undefined;
         await query?.setModel(model.id === 'default' ? undefined : model.id);
         if (query && effort !== saved.effort) await query.applyFlagSettings({effortLevel: null});
         save({model, effort});
@@ -401,7 +401,7 @@ async function openClaude(dir, thread, emit, deps) {
         return emit({kind: 'changed'});
       }
       case 'set_thinking_level':
-        if (!saved.model?.levels.includes(req.level)) throw Error('Unsupported reasoning level');
+        if (!saved.model?.levels.includes(req.level as string)) throw Error('Unsupported reasoning level');
         await query?.applyFlagSettings({effortLevel: req.level});
         save({effort: req.level});
         return emit({kind: 'changed'});
