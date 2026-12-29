@@ -65,7 +65,7 @@ export const runs = [
   ['Running', 'Finished', 'Running', 'Finished'],
   ['Finished', 'Finished', 'Finished', 'Finished'],
 ]
-const family = [['claude', 'Plan the release', 'Claude'], ['cursor', 'Check the layout', 'Cursor'], ['antigravity', 'Review the tests', 'Antigravity'], ['pi', 'Read the docs', 'Pi Durable']]
+const family = [['claude', 'Plan the release', 'Claude'], ['cursor', 'Check the layout', 'Cursor'], ['codex', 'Review the tests', 'Codex'], ['pi', 'Read the docs', 'Pi Durable']]
 export const familyRow = (i, state) => row(...family[i + 1], state)
 const count = (states, state) => states.filter(s => s === state).length
 export function familyNote([, ...children]) {
@@ -76,7 +76,7 @@ export const lineage = `<div id="chat">
   <header>
     <button id="menu">${icon('right')}</button>
     <div id="workspace"><b id="projectTitle">${family[0][1]}</b><div class="metadata"><i></i><span id="status"></span></div></div>
-    <button id="lineage"><div class="agent-stack">${logo('cursor')}${logo('antigravity')}${logo('pi')}</div><i id="tone"></i></button>
+    <button id="lineage"><div class="agent-stack">${logo('cursor')}${logo('codex')}${logo('pi')}</div><i id="tone"></i></button>
     <button id="more">${icon('moreIcon')}</button>
   </header>
   <div id="family"><div id="familyCard"><p></p><div class="threads"></div></div></div>

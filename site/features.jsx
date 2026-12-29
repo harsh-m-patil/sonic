@@ -35,9 +35,9 @@ const cells = [
   ['Agents can delegate to each other.', 'One agent can start up to three at once, on another harness or model. Each gets its own thread, a tap away in the header.', Delegation],
   ['A terminal for Termux.', 'Open a shell from the Inbox, or in a thread’s project folder. Commands keep running when you go back to your threads.', Terminal, 'wide'],
   ['Everything from the composer.', 'Type / for commands, $ for skills and @ for files. Or dictate.', Composer],
-  ['See what’s left.', 'How much of your Claude, Antigravity and OpenCode plans is used, and when they reset. Plus tokens and estimated cost by agent and model.', Usage],
+  ['See what’s left.', 'How much of your Claude, Codex, Antigravity and OpenCode plans is used, and when they reset. Plus tokens and estimated cost by agent and model.', Usage],
   ['Fix it yourself.', 'Open any text file in the project up to 512 KB, edit it and save. Pick one of seven code themes, and set the size and wrapping.', Themes, 'wide'],
-  ['Reasoning, per thread.', 'Drag to set the level. Works with Pi, Claude and Antigravity models that support it.', Reasoning],
+  ['Reasoning, per thread.', 'Drag to set the level. Works with Pi, Claude, Codex and Antigravity models that support it.', Reasoning],
   ['Runs in the background.', 'You get a notification when a task finishes or needs an answer.', Notifications],
 ]
 

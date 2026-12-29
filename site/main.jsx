@@ -15,7 +15,7 @@ function Hero() {
     <div className="intro">
       <h1>Your coding agents, <span>on your phone.</span></h1>
       <div>
-        <p>Run Claude, Cursor, Antigravity, OpenCode and Pi on Android. They work on local files, and you choose what they can do without asking.</p>
+        <p>Run Claude, Codex, Cursor, Antigravity, OpenCode and Pi on Android. They work on local files, and you choose what they can do without asking.</p>
         <div className="actions"><a className="button" href="#install">Get Sonic</a><a className="button quiet" href={repo}>GitHub</a></div>
       </div>
     </div>
@@ -30,6 +30,7 @@ function Hero() {
 // [icon, name, sign-in, is it a command, models, reasoning levels, works without Termux]
 const agents = [
   ['claude', 'Claude', 'claude auth login', true, 'Your Claude account', true, false],
+  ['codex', 'Codex', 'ChatGPT or codex login', false, 'Your ChatGPT account', true, false],
   ['cursor', 'Cursor', 'Browser or CURSOR_API_KEY', false, 'Your Cursor account', false, false],
   ['antigravity', 'Antigravity', 'Google sign-in', false, 'Your Google account', true, false],
   ['opencode', 'OpenCode 2', 'Set up in OpenCode', false, 'Your OpenCode providers', false, false],
@@ -87,8 +88,8 @@ function Install() {
 }
 
 const questions = [
-  ['Is Sonic a coding agent?', 'No. It runs agents made by others: Claude, Cursor, Antigravity, OpenCode and Pi. Sonic gives them one place on your phone for threads, approvals and code review.'],
-  ['Do I need Termux?', 'For Claude, Cursor, Antigravity and OpenCode, yes. Pi also works without it, using the tools that come with Sonic. You can switch in Settings.'],
+  ['Is Sonic a coding agent?', 'No. It runs agents made by others: Claude, Codex, Cursor, Antigravity, OpenCode and Pi. Sonic gives them one place on your phone for threads, approvals and code review.'],
+  ['Do I need Termux?', 'For Claude, Codex, Cursor, Antigravity and OpenCode, yes. Pi also works without it, using the tools that come with Sonic. You can switch in Settings.'],
   ['Does my code leave the phone?', 'Your files, thread history and tools stay on the phone. Prompts, relevant code and attachments go to the AI provider you choose.'],
   ['What can the agents access?', 'By default they edit files without asking, and ask before shell commands. Each thread has its own mode: Ask also stops at edits, Auto lets Claude judge each action, and Full access never asks. Commands aren’t sandboxed: they can reach your other projects, and with Termux, everything Termux can. Claude also runs your Claude hooks, including a project’s, without asking. Only work with code you trust.'],
   ['Will a task survive if I close the app?', 'Usually. Reopening Sonic reconnects you to the running task. Android can still stop the app, and a stopped task doesn’t continue by itself.'],
