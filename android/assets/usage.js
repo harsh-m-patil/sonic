@@ -106,7 +106,7 @@ let limits={},limitsRequest='',limitsFill=null;
 function requestLimits() {
   // Earlier numbers stay until new ones arrive. Failures go back to waiting.
   limits={...limits,error:'',answers:Object.fromEntries(Object.entries(limits.answers || {}).filter(([,answer])=>!answer.error))};
-  limitsRequest=rpc('limits');
+  limitsRequest=rpc('limits',{off:agentsOff});
 }
 function limitsResult(e) {
   if(e.id!==limitsRequest) return;
@@ -137,7 +137,10 @@ function limitMeter(harness,{name,used,resets,note}) {
 const NO_LIMITS={claude:'No plan limits. They come with a Claude subscription, not an API key.',
   opencode:'No plan limits. They come with OpenCode Go or a Console workspace.',codex:'No plan limits. They come with a ChatGPT sign-in.',antigravity:'Antigravity reported no limits.'};
 function limitsContent() {
-  const {agents,silent=[],answers={},error}=limits;
+  const {answers={},error}=limits;
+  // An agent switched off since the last answer goes at once.
+  const on=ids=>ids?.filter(id=>!agentsOff.includes(id));
+  const agents=on(limits.agents),silent=on(limits.silent) || [];
   const retry=()=>button('Try again',()=>{requestLimits();limitsFill();},'secondary');
   if(error) return [el('p','error',error),retry()];
   if(!agents) return [settingsNote('Checking limits…')];
@@ -154,7 +157,7 @@ function limitsContent() {
   if(cards.length) out.push(settingsGroup(...cards));
   if(agents.some(id=>answers[id]?.error)) out.push(retry());
   if(silent.length) out.push(settingsNote(`${andList(silent.map(id=>HARNESSES[id]))} ${silent.length>1?'don’t':'doesn’t'} share plan limits with Sonic.`));
-  else if(!cards.length) out.push(settingsNote('No agents are set up yet.'));
+  else if(!cards.length) out.push(settingsNote('No agents are on yet.'));
   return out;
 }
 // Stacked bars, one per day. Drag, tap or use the arrow keys to read a day.

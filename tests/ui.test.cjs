@@ -12,14 +12,17 @@ const home = '/data/data/com.termux/files/home';
 // Exercise the offline WebView's message boundary without Android or a running model.
 function app(threads = [], configured = false, storage, browser = {}, device = {}) {
   const {window, document} = parseHTML(html);
-  const sent = [], rings = [], copied = [], frames = [];
+  const sent = [], rings = [], checks = [], copied = [], frames = [];
   const local = storage || new Map([['threads', JSON.stringify(threads)]]);
   if (configured) local.set('configured','1');
+  // Every agent is set up unless a test says otherwise.
+  if (!local.has('agents')) local.set('agents',JSON.stringify(Object.fromEntries(
+    ['pi','cursor','opencode','claude','codex','antigravity'].map(id=>[id,'ready']))));
   const $ = id => document.getElementById(id);
   $('problem').scrollIntoView = () => {};
   const Device = {
     // The ring's background requests are kept apart from what the user asked for.
-    send: line => {const request=JSON.parse(line);(request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
+    send: line => {const request=JSON.parse(line);(request.type==='harness_status'?checks:request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
     notifications:()=>sent.push({type:'notifications'}),settings:()=>sent.push({type:'settings'}),
     html:(...args)=>sent.push({type:'nativeHTML',args}),
     diagram:(...args)=>sent.push({type:'nativeDiagram',args}),
@@ -53,7 +56,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     emit('state',{model:{id:'local',name:'Example'},level:'low'});
     emit('ready');
   }
-  return {window,document,$,copied,sent,rings,emit,start,choose,frames,local};
+  return {window,document,$,copied,sent,rings,checks,emit,start,choose,frames,local};
 }
 
 test('setup supports retry and back, including automatic reconnect',()=>{
@@ -1554,29 +1557,65 @@ test('favorites span harnesses, keep old entries and never confuse equal model i
   rows()[1].click();assert.equal(sent.at(-1).harness,'opencode');assert.equal(sent.at(-1).model.id,'openai:gpt');
 });
 
-test('Cursor tab signs in inside the picker without request loops, then lists models',()=>{
+test('a signed-out agent sends you to its Settings page, which signs in without request loops',()=>{
   const ui=app(),{$,sent,emit}=ui;newThread(ui);tab(ui,'cursor').click();
   const count=type=>sent.filter(e=>e.type===type).length;
-  const shown=text=>[...$('content').querySelectorAll('button')].some(b=>!b.hidden && b.textContent===text);
-  emit('error',{command:'harness_models',harness:'cursor',error:'Sign in'});
+  const listed=text=>[...$('preferences').querySelectorAll('button')].find(b=>!b.hidden && b.textContent===text);
+  emit('error',{command:'harness_models',harness:'cursor',error:'Sign in to Cursor to use it, or set CURSOR_API_KEY.'});
   emit('cursor_auth_status',{cursor:{phase:'idle',sdkReady:true,signedIn:false}});
   assert.equal(count('harness_models'),1);assert.equal(count('cursor_auth_status'),1);
-  assert(shown('Sign in to Cursor'));
-  [...$('content').querySelectorAll('button')].find(b=>b.textContent==='Sign in to Cursor').click();
-  assert.equal(sent.at(-1).type,'cursor_auth_start');
+  assert(tab(ui,'cursor'),'the open tab stays');
+  assert.doesNotMatch($('content').textContent,/Sign in to Cursor(?! to use)/);
+  [...$('content').querySelectorAll('button')].find(b=>b.textContent==='Open Settings').click();
+  assert.equal($('preferences').hidden,false);assert.equal($('preferences').dataset.page,'cursor');
+  listed('Sign in to Cursor').click();assert.equal(sent.at(-1).type,'cursor_auth_start');
   emit('cursor_auth',{phase:'waiting',flowId:'f',authorizationUrl:'https://cursor.com/x',sdkReady:true});
-  assert(shown('Cancel sign-in') && !shown('Sign in to Cursor'));
+  assert(listed('Cancel sign-in') && !listed('Sign in to Cursor'));
   emit('cursor_auth_start',{cursor:{phase:'idle',sdkReady:true,signedIn:false}});
-  assert.equal(count('harness_models'),2);
-  emit('harness_models',{harness:'cursor',models:[auto]});assert.match($('content').textContent,/Composer 2/);
-  $('close').click();$('disconnect').click();
-  const listed=text=>[...$('preferences').querySelectorAll('button')].find(b=>!b.hidden && b.textContent===text);
-  assert.match($('preferences').textContent,/1 thing to finishSign in to Cursor/);listed('Sign in').click();
-  assert(listed('Sign in to Cursor'));
-  const before=sent.length;emit('cursor_auth_status',{cursor:{phase:'idle',sdkReady:true,signedIn:true,canSignOut:true}});
-  assert.equal(sent.length,before);assert(listed('Sign out of Cursor') && !listed('Sign in to Cursor'));
+  ui.window.goBack();ui.window.goBack();assert.match($('preferences').textContent,/1 thing to finishSign in to Cursor/);
+  listed('Sign in').click();
+  emit('cursor_auth_status',{cursor:{phase:'idle',sdkReady:true,signedIn:true,canSignOut:true}});
+  assert(listed('Sign out of Cursor') && !listed('Sign in to Cursor'));
   ui.window.goBack();assert.match(prefs($,'Cursor').textContent,/Signed in/);
   ui.window.goBack();assert.doesNotMatch($('preferences').textContent,/to finish/);
+});
+
+test('only agents that are set up are offered; the rest are set up in Settings',()=>{
+  const favorites=[{harness:'claude',provider:'claude',id:'opus',name:'Opus'},{harness:'codex',provider:'codex',id:'x',name:'Codex X'}];
+  const ui=app([],false,new Map([['agents','{}'],['favoriteModels',JSON.stringify(favorites)]])),{$,sent,emit}=ui;newThread(ui);
+  assert(ui.checks.length);assert.match($('content').textContent,/Checking your agents/);
+  for(const [harness,state] of Object.entries({pi:'ready',claude:'ready',codex:'signed_out',cursor:'missing',opencode:'missing',antigravity:'missing'}))
+    emit('harness_status',{harness,state});
+  const tabs=()=>[...$('content').querySelectorAll('.harness-tab')].map(t=>t.dataset.tab);
+  assert.deepEqual(tabs(),['favorites','pi','claude']);
+  assert.doesNotMatch($('content').querySelector('.harness-list').textContent,/Codex|Cursor/);
+  tab(ui,'favorites').click();assert.match($('content').textContent,/Opus/);assert.doesNotMatch($('content').textContent,/Codex X/);
+  $('close').click();$('model').click();
+  [...$('content').querySelectorAll('.row')].find(r=>/Manage agents/.test(r.textContent)).click();
+  assert.equal($('preferences').dataset.page,'agents');
+  assert.match(prefs($,'Codex').textContent,/Not signed in/);assert.match(prefs($,'Cursor').textContent,/Not set up/);
+  prefs($,'OpenCode').click();
+  [...$('preferences').querySelectorAll('button')].find(b=>b.textContent==='Set up OpenCode').click();
+  assert.equal(sent.at(-1).type,'harness_models');assert.equal(sent.at(-1).harness,'opencode');
+  emit('harness_models',{harness:'opencode',models:[gpt]});
+  assert.match($('preferences').textContent,/OpenCode is ready/);
+  assert.equal(JSON.parse(ui.local.get('agents')).opencode,'ready');
+});
+
+test('switches in Settings decide which ready agents are offered',()=>{
+  const ui=app(),{$,sent,emit}=ui;newThread(ui);$('close').click();$('disconnect').click();prefs($,'Agents').click();
+  const toggle=id=>$('preferences').querySelector(`[data-agent=${id}]`);
+  assert.equal(toggle('cursor').getAttribute('aria-checked'),'true');
+  toggle('cursor').click();assert.equal(toggle('cursor').getAttribute('aria-checked'),'false');
+  assert.deepEqual(JSON.parse(ui.local.get('agentsOff')),['cursor']);
+  emit('harness_status',{harness:'codex',state:'signed_out'});
+  assert.equal(toggle('codex').getAttribute('aria-checked'),'false');
+  toggle('codex').click();assert.equal($('preferences').dataset.page,'codex');
+  ui.window.goBack();emit('harness_status',{harness:'codex',state:'ready'});
+  assert.equal(toggle('codex').getAttribute('aria-checked'),'true');
+  ui.window.goBack();ui.window.goBack();
+  const asked=ui.checks.length;$('model').click();
+  assert.equal(tab(ui,'cursor'),null);assert(tab(ui,'codex'));assert.equal(ui.checks.length,asked);
 });
 
 test('every harness shows its embedded logo without a network request',()=>{
@@ -1898,6 +1937,15 @@ test('usage shows plan limits as each agent answers',()=>{
   [...pref.querySelectorAll('.limits button')].find(b=>b.textContent==='Try again').click();
   assert.equal(asked().length,2);assert.equal(pref.querySelectorAll('.limit').length,3); // Numbers stay while it asks again.
   assert.equal(pref.querySelectorAll('.limit-agent.waiting').length,1);
+});
+
+test('usage leaves out the limits of agents switched off',()=>{
+  const {$,sent,emit,start}=app([],false,new Map([['threads','[]'],['agentsOff','["claude","cursor"]']]));
+  start();$('menu').click();$('workspaceSettings').click();prefs($,'Usage').click();
+  const request=sent.findLast(r=>r.type==='limits');assert.deepEqual(request.off,['claude','cursor']);
+  emit('limits',{id:request.id,agents:['claude','codex'],silent:['pi','cursor']});
+  const text=$('preferences').querySelector('.limits').textContent;
+  assert.match(text,/Codex/);assert.doesNotMatch(text,/Claude|Cursor/);
 });
 
 test('usage explains a failure and offers another try',()=>{

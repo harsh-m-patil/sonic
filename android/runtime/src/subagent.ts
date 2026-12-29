@@ -39,10 +39,33 @@ function harnessReady(id: string, login: BridgeLogin | undefined): boolean | und
   }
 }
 
-// An agent must not start a large download. Picking the harness once sets it up.
+type AgentState = 'ready' | 'signed_out' | 'missing';
+// What the app may offer. Looking must not install anything, so an agent that
+// isn't there is `missing` and is never started.
+async function harnessStatus(id: string, {login, cursorAuth, models}: {login?: BridgeLogin; cursorAuth: ReturnType<typeof createCursorAuth>; models(harness: string): Promise<ModelInfo[]>}): Promise<AgentState> {
+  if (id === 'cursor') {
+    const {signedIn, sdkReady} = await cursorAuth.view();
+    return signedIn ? 'ready' : sdkReady ? 'signed_out' : 'missing';
+  }
+  if (id === 'claude') {
+    const {installed, signedIn} = await claudeStatus();
+    return !installed ? 'missing' : signedIn === false ? 'signed_out' : 'ready';
+  }
+  if (!harnessReady(id, login)) return 'missing';
+  if (id === 'opencode') return 'ready'; // Its server is slow to start, and it has free models.
+  if (id === 'antigravity' && !fs.existsSync(agyProfile())) return 'signed_out';
+  try {
+    return (await models(id)).length ? 'ready' : 'signed_out';
+  } catch (err) {
+    // Anything but a sign-out is for the picker to show, not a reason to hide the agent.
+    return /not signed in/i.test((err as Error).message) ? 'signed_out' : 'ready';
+  }
+}
+
+// An agent must not start a large download. Setting the harness up once does that.
 function requireHarness(id: string, deps: SubagentDeps): void {
   if (!availableHarnesses().includes(id)) throw Error(`Unknown harness. Use one of: ${availableHarnesses().join(', ')}.`);
-  if (!harnessReady(id, deps.login)) throw Error(`${id} is not set up in Sonic. The user can set it up by choosing it in a new thread.`);
+  if (!harnessReady(id, deps.login)) throw Error(`${id} is not set up in Sonic. The user can set it up in Settings → Agents.`);
 }
 
 const modelRef = (m: ModelInfo): string => m.provider+':'+m.id;

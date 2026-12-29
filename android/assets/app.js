@@ -43,6 +43,31 @@ let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOp
 const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude',codex:'Codex',antigravity:'Antigravity'};
 // The bundled tools ship Pi only. The other harnesses run from Termux.
 const harnessIds=()=>termuxRuntime()?Object.keys(HARNESSES):['pi'];
+// 'ready', 'signed_out' or 'missing' for each agent. Saved, so the picker is
+// right before the runtime has answered again.
+let agentStates=JSON.parse(localStorage.getItem('agents') || '{}');
+const agentState=id=>standalone()?(id==='pi' && provider?'ready':'missing'):agentStates[id] || '';
+// Agents switched off in Settings. One you set up is on until you say otherwise.
+let agentsOff=JSON.parse(localStorage.getItem('agentsOff') || '[]');
+const agentOn=id=>agentState(id)==='ready' && !agentsOff.includes(id);
+function switchAgent(id,on) {
+  agentsOff=agentsOff.filter(other=>other!==id);
+  if(!on) agentsOff.push(id);
+  store('agentsOff',JSON.stringify(agentsOff));
+}
+const readyIds=()=>harnessIds().filter(agentOn);
+// The picker offers the agents that are on, plus the open thread's so its problem shows.
+const threadIds=()=>harnessIds().filter(id=>agentOn(id) || id===ownHarness());
+// A tab already open stays, even if its agent turns out to need signing in.
+const pickerIds=()=>harnessIds().filter(id=>threadIds().includes(id) || id===pickerTab);
+function checkAgents() {
+  if(!standalone() && phase!=='offline') rpc('harness_status');
+}
+function setAgent(id,state) {
+  if(standalone() || agentStates[id]===state) return;
+  agentStates={...agentStates,[id]:state};store('agents',JSON.stringify(agentStates));
+  refreshSettings(id);refreshPicker();
+}
 const harnessNotes={
   pi:'Uses your Pi model provider.',
   cursor:'Uses your Cursor account and its models.',
@@ -305,7 +330,7 @@ function chooseRuntime(next) {
     'Switch',()=>switchRuntime(next),'primary');
 }
 function switchRuntime(next,quiet=false) {
-  Device.setRuntime(next);provider='';
+  Device.setRuntime(next);provider='';agentStates={};store('agents','{}');
   // Saved threads point into the other runtime's folders, which this one can't open.
   recent=[];store('threads','[]');pinned.clear();store('projects','[]');store('inboxOpen','');current=null;
   disconnect();applyRuntimeUI();
@@ -431,6 +456,8 @@ function applyCursorSnapshot(data) {
     }
   }
   cursorAuthUrl=url;
+  if(data.signedIn || data.usesApiKey) setAgent('cursor','ready');
+  else if(data.signedIn===false && data.sdkReady && data.phase==='idle') setAgent('cursor','signed_out');
 }
 // Google shows a code after sign-in. It is pasted back here.
 let agyLogin=null; // {url} while waiting for the code, {busy} between steps.
@@ -448,6 +475,7 @@ function agyResult(e) {
     agyLogin={url:e.url};Device.copy(e.url);if(Device.openUrl) Device.openUrl(e.url);
   } else {
     agyLogin=null;delete catalog.antigravity;
+    if(e.action!=='cancel') setAgent('antigravity',e.signedIn?'ready':'signed_out');
     if(e.action!=='cancel') toast(e.signedIn?'Signed in to Antigravity.':'Signed out of Antigravity.');
     if(pickerShows('antigravity') && harnessWanted('antigravity')) loadHarness('antigravity');
   }
@@ -469,6 +497,7 @@ function codexResult(e) {
     codexLogin={url:e.url};openCodexSignIn();
   } else {
     codexLogin=null;delete catalog.codex;
+    if(e.action!=='cancel') setAgent('codex',e.signedIn?'ready':'signed_out');
     if(e.action!=='cancel') toast(e.signedIn?'Signed in to Codex.':'Signed out of Codex.');
     if((pickerShows('codex') || rollShows('codex')) && harnessWanted('codex')) loadHarness('codex');
   }
@@ -801,7 +830,7 @@ function placeQuick() {
 }
 globalThis.addEventListener?.('resize',placeQuick);
 function showPicker(tab=ownHarness()) {
-  pickerTab=!tab || tab==='all' || harnessIds().includes(tab)?tab:'pi';pickerProvider=pickerQuery='';
+  pickerTab=!tab || tab==='all' || tab==='favorites' || threadIds().includes(tab)?tab:'';pickerProvider=pickerQuery='';
   modal('models','Harness and model');
   if(phase==='ready') {
     // The open thread already has its engine running. Ask it directly.
@@ -818,7 +847,7 @@ function showTab(id) {
   const tab=panel.querySelector('.harness-tab.selected');
   tab?.focus({preventScroll:true});tab?.scrollIntoView?.({block:'nearest',inline:'nearest'});
 }
-const showAllModels=()=>showPicker(harnessIds().length>1?'all':ownHarness());
+const showAllModels=()=>showPicker(threadIds().length>1?'all':ownHarness());
 $('model').onclick=()=>phase==='ready'?showQuick():showPicker();
 function catalogResult(e) {
   if(!HARNESSES[e.harness]) return;
@@ -826,6 +855,10 @@ function catalogResult(e) {
   if(!catalog[e.harness]?.live) catalog[e.harness]=e.error?{error:e.error}:{models:e.models};
   // Installing Cursor can change whether sign-in is the missing step.
   if(e.error && e.harness==='cursor') rpc('cursor_auth_status');
+  if(e.models?.length) setAgent(e.harness,'ready');
+  else if(/not signed in/i.test(e.error || '')) setAgent(e.harness,'signed_out');
+  else checkAgents(); // Listing may have just installed it.
+  refreshSettings(e.harness);
   if(pickerShows(e.harness)) renderPicker();
 }
 function liveModels(result) {
@@ -879,7 +912,7 @@ function effortPanel(note=false) {
 function renderQuick() {
   if(sheet!=='quick') return;
   const list=el('div','quick-favorites'),own=ownHarness(),started=threadStarted(),top=panel.querySelector('.quick-favorites')?.scrollTop || 0;
-  const favorites=readFavoriteModels().filter(m=>harnessIds().includes(m.harness));
+  const favorites=readFavoriteModels().filter(m=>threadIds().includes(m.harness));
   for(const m of favorites) {
     const active=isActiveModel(m),name=HARNESSES[m.harness];
     const item=row(harnessMark(m.harness),m.name || m.id,started && m.harness!==own?name+' · new thread':name,()=>pickModel(m),active);
@@ -914,51 +947,37 @@ function modelRow(m) {
   item.prepend(body);item.append(fav);
   return item;
 }
+// Setup and sign-in live in Settings.
+function openAgentSettings(id='') {
+  close();openSettings();showSettings('agents');
+  if(id && SETTINGS_PAGES[id] && !standalone()) showSettings(id);
+}
 function harnessList() {
-  const list=el('div','harness-list');
-  list.append(el('p','picker-note','Choose a harness for this thread.'));
-  for(const id of harnessIds()) {
+  const list=el('div','harness-list'),ids=readyIds();
+  const checking=!ids.length && harnessIds().some(id=>!agentState(id));
+  list.append(el('p','picker-note',ids.length?'Choose a harness for this thread.':checking?'Checking your agents…':'No agents are on yet.'));
+  for(const id of ids) {
     const item=row(harnessMark(id),HARNESSES[id],harnessNotes[id],()=>showTab(id));
     item.append(icon('right'));list.append(item);
   }
+  const manage=row('promptIcon','Manage agents','Turn agents on or sign in, in Settings',()=>openAgentSettings());
+  manage.append(icon('right'));list.append(manage);
   return list;
 }
 // Whatever stands between the user and this harness's models, or null.
 function harnessSetup(id) {
-  const box=el('div','picker-setup'),entry=catalog[id];
-  if(id==='pi' && standalone() && !provider) {
-    box.append(el('p','','Connect a model provider to use Pi Durable.'),button('Sign in or add API key',manageProvider,'primary'));
-    return box;
-  }
-  const claude=id==='claude' && claudeSteps();
-  if(claude) {box.append(...claude);return box;}
+  const box=el('div','picker-setup'),entry=catalog[id],name=HARNESSES[id],state=agentState(id);
+  const fix=text=>{box.append(el('p','',text),button('Open Settings',()=>openAgentSettings(id),'primary'));return box;};
+  if(state==='missing' || id==='claude' && claudeSteps()) return fix(`${name} isn’t set up yet.`);
+  if(state==='signed_out' || /not signed in|sign in to/i.test(entry?.error || '')) return fix(`Sign in to ${name} to use it.`);
   if(entry?.error) {
-    const cursor=id==='cursor' && cursorAuthSnapshot?.sdkReady && !cursorAuthSnapshot.signedIn;
-    if(cursor) {
-      const [start,...rest]=cursorAuthActions();
-      start.hidden=cursorAuthSnapshot.inFlow;
-      box.append(cursorAuthNote(),start,...rest);
-    } else if(id==='antigravity' && /not signed in/.test(entry.error)) box.append(...agySignIn());
-    else if(id==='codex' && /not signed in/.test(entry.error)) box.append(...codexSignIn());
-    else box.append(el('p','error',entry.error),button('Try again',()=>showTab(id)));
-    return box;
+    box.append(el('p','error',entry.error),button('Try again',()=>showTab(id)));return box;
   }
   if(!entry?.models) {
-    if(harnessWork[id]) {box.append(progressBar(id,harnessWork[id]));return box;}
-    box.append(el('p','','Loading models…'));
-    if(id!=='pi' && id!==ownHarness()) box.append(el('p','picker-note',`The first time, Sonic may need to download ${HARNESSES[id]}. This can take a few minutes.`));
+    if(harnessWork[id]) box.append(progressBar(id,harnessWork[id]));else box.append(el('p','','Loading models…'));
     return box;
   }
-  if(!entry.models.length) {
-    box.append(el('p','',id==='pi'?(standalone()?'No models available. Try reconnecting your provider.':
-      'No models from Pi yet. In Termux run `pi`, use /login, then reconnect Sonic.'):
-      id==='cursor'?'Cursor returned no models for this account.':
-      id==='claude'?'Claude returned no models. Run `claude` in Termux and check your sign-in.':
-      id==='codex'?'Codex returned no models for this account.':
-      id==='antigravity'?'Antigravity returned no models for this account.':'No models yet. Set up a model provider with the OpenCode CLI.'));
-    box.append(id==='pi' && standalone()?button('Manage providers',manageProvider):button('Try again',()=>{delete catalog[id];showTab(id);}));
-    return box;
-  }
+  if(!entry.models.length) return fix(`${name} returned no models.`);
   return null;
 }
 function harnessHeading(id) {
@@ -970,7 +989,7 @@ function harnessHeading(id) {
 function renderPicker() {
   if(rolling?.at==='pick') drawRoll();
   if(sheet!=='models') return;
-  const own=ownHarness(),tab=pickerTab,all=tab==='all',favorites=tab==='favorites',ids=harnessIds();
+  const own=ownHarness(),tab=pickerTab,all=tab==='all',favorites=tab==='favorites',ids=pickerIds();
   const old=panel.querySelector('.model-list'),top=old?.dataset.tab===tab?old.scrollTop:0;
   const chipsLeft=panel.querySelector('.harness-tabs')?.scrollLeft || 0,typing=document.activeElement?.type==='search';
   const tabs=el('div','harness-tabs'),list=el('div','model-list');list.dataset.tab=tab;
@@ -1365,6 +1384,7 @@ window.receive=e=>{
   if(e.kind==='termux_access') return rollAccess(e);
   if(e.kind==='termux_setup') return rollSetup(e);
   if(e.kind==='harness_progress') return harnessProgress(e);
+  if(e.kind==='harness_status') return setAgent(e.harness,e.state);
   if(e.kind==='error' && e.command?.startsWith('cursor_')) {problem(e);return;}
   // Model lists belong to the harness, not to the thread that asked.
   if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e);
@@ -1398,6 +1418,7 @@ window.receive=e=>{
       home=e.home;phase='connected';store('configured','1');
       if(e.cursor) applyCursorSnapshot(e.cursor);
       catalog={}; // Providers may have changed with the runtime.
+      checkAgents();
       if(standalone()) {
         provider=Device.provider();
         if(loginComplete) {

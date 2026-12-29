@@ -33,6 +33,7 @@ function backSettings() {
 function showSettings(view) {
   settingsView=view;renderSettings();
   if((view==='agents' || view==='claude') && termuxRuntime() && !claudeWork?.stage) rpc('claude_setup',{action:'status'});
+  if(view==='agents' || SETTINGS_PAGES[view]?.parent==='agents') checkAgents();
   if(view==='usage') {requestUsage();requestLimits();}
   $('preferences').scrollTop=0;
   $('preferences').querySelector('button').focus({preventScroll:true});
@@ -61,24 +62,77 @@ function settingsPageLink(view,image,note,value) {
 const settingsNote=text=>el('p','settings-note',text);
 const settingsCaption=text=>el('h2','caption',text);
 
-function cursorState() {
-  const s=cursorAuthSnapshot;
-  if(!s?.sdkReady) return 'Not set up';
-  return s.usesApiKey?'Uses an API key':s.inFlow?'Signing in…':s.signedIn?'Signed in':'Not signed in';
+// What the Agents list says about each one.
+function agentStatus(id) {
+  if(id==='cursor' && cursorAuthSnapshot?.inFlow || id==='codex' && codexLogin || id==='antigravity' && agyLogin) return 'Signing in…';
+  if(id==='claude' && claudeWork?.stage) return 'Setting up…';
+  const state=agentState(id);
+  if(id==='cursor' && state==='ready' && cursorAuthSnapshot?.usesApiKey) return 'Uses an API key';
+  if(state==='ready') return ['cursor','codex','antigravity'].includes(id)?'Signed in':'Ready';
+  return {signed_out:'Not signed in',missing:'Not set up'}[state] || 'Checking…';
 }
-const claudeLabel=()=>claudeWork?.stage?'Setting up…':!claudeState?'':!claudeState.installed?'Not set up':claudeState.signedIn===false?'Not signed in':'Ready';
-// The bridge doesn't report Antigravity's account, so use what its model list showed.
-function antigravityState() {
-  if(agyLogin) return 'Signing in…';
-  const entry=catalog.antigravity;
-  return entry?.models?'Signed in':/not signed in/i.test(entry?.error || '')?'Not signed in':'';
+// Listing models is what installs most agents.
+function installAgent(id) {
+  delete catalog[id];loadHarness(id);refreshSettings(id);
 }
-// Like Antigravity, use what the model list showed.
-function codexState() {
-  if(codexLogin) return 'Signing in…';
-  const entry=catalog.codex;
-  return entry?.models?'Signed in':/not signed in/i.test(entry?.error || '')?'Not signed in':'';
+// What an agent still needs, shown in Settings and on first run.
+function agentSetup(id) {
+  const box=el('div','picker-setup'),entry=catalog[id],name=HARNESSES[id];
+  if(id==='pi' && standalone() && !provider) {
+    box.append(el('p','','Connect a model provider to use Pi Durable.'),button('Sign in or add API key',manageProvider,'primary'));
+    return box;
+  }
+  const claude=id==='claude' && claudeSteps();
+  if(claude) {box.append(...claude);return box;}
+  if(harnessWork[id] && !entry?.models && !(id==='codex' && codexLogin) && !(id==='antigravity' && agyLogin)) {
+    box.append(progressBar(id,harnessWork[id]));return box;
+  }
+  if(id==='cursor' && cursorAuthSnapshot?.sdkReady && !cursorAuthSnapshot.signedIn) {
+    const [start,...rest]=cursorAuthActions();
+    start.hidden=cursorAuthSnapshot.inFlow;
+    box.append(cursorAuthNote(),start,...rest);return box;
+  }
+  if(id==='antigravity' && (agyLogin || /not signed in/.test(entry?.error || ''))) {box.append(...agySignIn());return box;}
+  if(id==='codex' && (codexLogin || /not signed in/.test(entry?.error || ''))) {box.append(...codexSignIn());return box;}
+  if(entry?.error) {
+    box.append(el('p','error',entry.error),button('Try again',()=>installAgent(id)));return box;
+  }
+  if(!entry?.models) {
+    box.append(el('p','','Loading models…'));
+    if(id!=='pi') box.append(el('p','picker-note',`The first time, Sonic may need to download ${name}. This can take a few minutes.`));
+    return box;
+  }
+  if(!entry.models.length) {
+    box.append(el('p','',id==='pi'?(standalone()?'No models available. Try reconnecting your provider.':
+      'No models from Pi yet. In Termux run `pi`, use /login, then reconnect Sonic.'):
+      id==='cursor'?'Cursor returned no models for this account.':
+      id==='claude'?'Claude returned no models. Run `claude` in Termux and check your sign-in.':
+      id==='codex'?'Codex returned no models for this account.':
+      id==='antigravity'?'Antigravity returned no models for this account.':'No models yet. Set up a model provider with the OpenCode CLI.'));
+    box.append(id==='pi' && standalone()?button('Manage providers',manageProvider):button('Try again',()=>installAgent(id)));
+    return box;
+  }
+  return null;
 }
+// One agent's page: set it up, sign in, or sign out.
+function agentPage(id) {
+  const state=agentState(id),name=HARNESSES[id];
+  const signOut=action=>button('Sign out of '+name,action,'secondary danger');
+  const again=button('Check again',()=>{delete catalog[id];checkAgents();});
+  if(!state) return [el('p','',`Checking ${name}…`),again];
+  if(id==='cursor' && cursorAuthSnapshot?.sdkReady) return [cursorAuthNote(),...cursorAuthActions()];
+  if(id==='codex') return codexLogin || state!=='ready'?codexSignIn():
+    [el('p','','Codex is ready. It shares its sign-in with `codex` in Termux.'),signOut(()=>codexAuth('logout'))];
+  if(id==='antigravity') return agyLogin || state!=='ready'?agySignIn():
+    [el('p','','You’re signed in to Antigravity.'),signOut(()=>agyAuth('logout'))];
+  if(id==='pi') return state==='ready'?[el('p','','Pi is ready. It uses your Pi login in Termux.')]:
+    [el('p','','In Termux, type /login and choose an account.'),button('Open Pi',()=>signInTermux('pi'),'primary'),again];
+  if(id==='opencode' && state==='ready') return [el('p','','OpenCode is ready. Connect more model providers inside OpenCode.'),
+    button('Open OpenCode',()=>signInTermux('opencode'),'secondary')];
+  if(catalog[id]) return [agentSetup(id) || el('p','',`${name} is ready.`)];
+  return [el('p','',`Sonic downloads ${name} into Termux. This can take a few minutes.`),button('Set up '+name,()=>installAgent(id),'primary')];
+}
+
 // What stops you from working, each with the action that fixes it.
 function settingsTodo() {
   const todo=[];
@@ -86,8 +140,8 @@ function settingsTodo() {
     if(!provider) todo.push(['Connect a model provider to send tasks','Connect',manageProvider]);
     return todo;
   }
-  for(const [id,state] of [['cursor',cursorState()],['codex',codexState()],['antigravity',antigravityState()]]) {
-    const waiting=state==='Signing in…';
+  for(const id of ['cursor','codex','antigravity']) {
+    const state=agentStatus(id),waiting=state==='Signing in…';
     if(waiting || state==='Not signed in')
       todo.push([`${waiting?'Finish signing in':'Sign in'} to ${HARNESSES[id]}`,waiting?'Continue':'Sign in',()=>showSettings(id)]);
   }
@@ -124,13 +178,11 @@ const SETTINGS_PAGES={
     const termux=termuxRuntime();
     const rows=Object.entries(HARNESSES).map(([id,name])=>{
       const mark=harnessMark(id);
-      if(id==='pi') return standalone()?settingsLink(mark,name,'Uses your model provider',provider || 'Not connected',manageProvider):
-        plainRow(mark,name,'Uses your Pi login in Termux');
+      if(id==='pi' && standalone()) return settingsLink(mark,name,'Uses your model provider',provider || 'Not connected',manageProvider);
       if(!termux) return plainRow(mark,name,'Needs the Termux runtime');
-      if(!SETTINGS_PAGES[id]) return plainRow(mark,name,harnessNotes[id]);
-      return settingsPageLink(id,mark,'',id==='cursor'?cursorState():id==='claude'?claudeLabel():id==='codex'?codexState():antigravityState());
+      return agentRow(id,settingsPageLink(id,mark,'',agentStatus(id)));
     });
-    return [settingsGroup(...rows),settingsNote(termux?'Choose an agent when you start a thread.':'To use more agents, switch to Termux in Runtime.')];
+    return [settingsGroup(...rows),settingsNote(termux?'Agents that are on appear when you start a thread. Turning one off doesn’t sign it out.':'To use more agents, switch to Termux in Runtime.')];
   }},
   claude:{title:()=>'Claude',parent:'agents',render() {
     const steps=claudeSteps();
@@ -141,18 +193,8 @@ const SETTINGS_PAGES={
     if(claudeState.managed) nodes.push(button('Check for updates',setUpClaude),settingsNote('Claude can’t update itself in Termux, so Sonic does it.'));
     return nodes;
   }},
-  cursor:{title:()=>'Cursor',parent:'agents',render:()=>cursorAuthSnapshot?.sdkReady?[cursorAuthNote(),...cursorAuthActions()]:
-    [el('p','','To set up Cursor, choose it when you start a thread.')]},
-  codex:{title:()=>'Codex',parent:'agents',render() {
-    const state=codexState();
-    return [...(state==='Signed in'?[el('p','','Codex is ready. It shares its sign-in with `codex` in Termux.')]:codexSignIn()),
-      ...(codexLogin || state==='Not signed in'?[]:[button('Sign out of Codex',()=>codexAuth('logout'),'secondary danger')])];
-  }},
-  antigravity:{title:()=>'Antigravity',parent:'agents',render() {
-    const state=antigravityState();
-    return [...(state==='Signed in'?[el('p','','You’re signed in to Antigravity.')]:agySignIn()),
-      ...(agyLogin || state==='Not signed in'?[]:[button('Sign out of Antigravity',()=>agyAuth('logout'),'secondary danger')])];
-  }},
+  ...Object.fromEntries(['pi','cursor','opencode','codex','antigravity'].map(id=>
+    [id,{title:()=>HARNESSES[id],parent:'agents',render:()=>agentPage(id)}])),
   approvals:{title:()=>'Approvals',render:()=>[
     el('p','','What agents can do in new threads without asking.'),
     settingsGroup(...approvalRows(Object.keys(APPROVALS).filter(id=>id!=='auto' || termuxRuntime()),defaultApprovals(),
@@ -166,6 +208,19 @@ const SETTINGS_PAGES={
     settingsCaption('Project access'),settingsNote(accessNote),...(standalone()?[settingsNote(storageNote)]:[]),
     settingsCaption('What leaves your phone'),settingsNote('Your prompts, relevant code and attachments go to the AI provider you choose.')]}
 };
+// Its page, then the switch. Turning on one that isn't ready opens the page to finish.
+function agentRow(id,link) {
+  const line=el('div','agent-row'),on=agentOn(id);
+  const toggle=button('',()=>{
+    switchAgent(id,!on);
+    if(!on && agentState(id)!=='ready') return showSettings(id);
+    refreshSettings('agents');
+    $('preferences').querySelector(`[data-agent="${id}"]`)?.focus({preventScroll:true});
+  },'agent-switch');
+  toggle.dataset.agent=id;toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(on));
+  toggle.setAttribute('aria-label',HARNESSES[id]);toggle.append(el('span','switch'));
+  line.append(link,toggle);return line;
+}
 // For facts with nothing to open.
 function plainRow(image,title,note,value) {
   const item=el('div','row line'),label=el('span','',title);

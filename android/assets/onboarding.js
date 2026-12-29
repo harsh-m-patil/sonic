@@ -43,7 +43,11 @@ function cheer(at) {
   rolling.cheerTimer=setTimeout(()=>roll({cheer:false,at}),1150);
 }
 window.resumed=()=>{
-  if(!rolling) return;
+  if(!rolling) {
+    // You may be back from signing in inside Termux.
+    if(settingsOpen()) checkAgents();
+    return;
+  }
   const {at}=rolling;
   if((at==='get' || at==='allow') && rollNext()!==at) return cheer(rollNext());
   if(at==='run' && rolling.pasted && !rolling.work && !rolling.snag) {rolling.tries=0;roll({waiting:true,stuck:false});return rollTry();}
@@ -95,7 +99,7 @@ function pasteSetup() {
   Device.copy(allowLine);roll({pasted:true,waiting:true,stuck:false,snag:'',tries:0});Device.termux();
 }
 function pickAgent(id) {
-  roll({pick:id,signingIn:false});
+  roll({pick:id,signingIn:false});switchAgent(id,true);
   if(id==='claude' && claudeState?.signedIn!==true) rpc('claude_setup',{action:'status'});
   loadHarness(id);drawRoll();
 }
@@ -129,6 +133,7 @@ function claudeResult(e) {
     return refreshClaude();
   }
   claudeState=e.status;
+  setAgent('claude',!e.status.installed?'missing':e.status.signedIn===false?'signed_out':'ready');
   if(e.action==='install') {
     claudeWork=null;delete catalog.claude;
     if(rollShows('claude')) hop();
@@ -235,7 +240,7 @@ const ROLL_VIEWS={
     }
     if(!id) return ['Who’s up first?','Pick an agent to get it ready. You can add the others any time.',row,rollLinkButton('Later',finishRolling)];
     if(rollReady(id)) return [HARNESSES[id]+' is ready','Choose it when you start a thread.',row,rollButton('Start building',finishRolling)];
-    const name=HARNESSES[id],setup=harnessSetup(id),box=setup || el('div','picker-setup');
+    const name=HARNESSES[id],setup=agentSetup(id),box=setup || el('div','picker-setup');
     // These two sign in inside Termux, in a session Sonic can open for them.
     if(['pi','opencode'].includes(id) && catalog[id]?.models && !catalog[id].models.length)
       box.replaceChildren(el('p','',id==='pi'?'In Termux, type /login and choose an account.':'In Termux, connect a model provider in OpenCode.'),

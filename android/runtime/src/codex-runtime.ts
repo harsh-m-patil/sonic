@@ -2,7 +2,7 @@
 // sign it in (T3 Code's Codex provider pattern). Codex keeps its own ~/.codex, so
 // Sonic shares the sign-in, settings and MCP servers of the terminal.
 
-const CODEX_SIGNED_OUT = 'Codex is not signed in. Choose Codex in the model picker and sign in.';
+const CODEX_SIGNED_OUT = 'Codex is not signed in. Sign in from Settings → Agents → Codex.';
 
 /** Its message is shown to the user. */
 class CodexError extends Data.TaggedError('CodexError')<{message: string}> {}

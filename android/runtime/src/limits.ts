@@ -89,8 +89,8 @@ async function opencodeLimits(): Promise<LimitReport> {
 }
 
 // Looking must not install anything, so only ask agents that are already set up.
-async function limitAgents(login: {provider?: string} | undefined, cursor: {signedIn?: boolean}) {
-  const ready = availableHarnesses().filter(id => harnessReady(id, login) &&
+async function limitAgents(login: {provider?: string} | undefined, cursor: {signedIn?: boolean}, off: string[]) {
+  const ready = availableHarnesses().filter(id => !off.includes(id) && harnessReady(id, login) &&
     (id !== 'antigravity' || fs.existsSync(agyProfile())) && (id !== 'cursor' || cursor.signedIn));
   return {agents: ready.filter(id => LIMIT_SOURCES[id]), silent: ready.filter(id => !LIMIT_SOURCES[id])};
 }
@@ -105,8 +105,8 @@ function readLimits(harness: string): Promise<LimitReport> {
   return answer;
 }
 // Answers once with the agents, then once more for each as it reports.
-async function reportLimits({login, cursor}: {login?: {provider?: string}; cursor: {signedIn?: boolean}}, respond: (event: LimitEvent) => void) {
-  const found = await limitAgents(login, cursor);
+async function reportLimits({login, cursor, off = []}: {login?: {provider?: string}; cursor: {signedIn?: boolean}; off?: string[]}, respond: (event: LimitEvent) => void) {
+  const found = await limitAgents(login, cursor, off);
   respond(found);
   await Promise.all(found.agents.map(harness => readLimits(harness).then(
     data => respond({harness, ...data}), (err: Error) => respond({harness, error: err.message}))));

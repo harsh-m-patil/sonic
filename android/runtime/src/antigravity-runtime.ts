@@ -5,7 +5,7 @@
 const AGY_MINIMUM = [1, 5, 1]; // Older releases only serve allow-listed editors.
 const AGY_MANIFEST = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json';
 const AGY_DOWNLOADS = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/';
-const AGY_SIGNED_OUT = 'Antigravity is not signed in. Choose Antigravity in the model picker and sign in.';
+const AGY_SIGNED_OUT = 'Antigravity is not signed in. Sign in from Settings → Agents → Antigravity.';
 
 const agyRoot = () => path.join(sonicHome(), 'antigravity');
 const agyProfile = () => path.join(agyRoot(), 'profile');

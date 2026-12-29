@@ -8,7 +8,7 @@ interface BridgeProcessError extends Error { code?: string | number; stderr?: st
 interface BridgeRequest extends SonicRequest {
   image?: NonNullable<SonicRequest['images']>[number];
   cwd?: string; name?: string; url?: string; approvals?: string; model?: ModelInfo;
-  cols?: number; rows?: number; size?: number;
+  cols?: number; rows?: number; size?: number; off?: string[];
 }
 
 /** What the picker and the subagent tools need from the account store. */

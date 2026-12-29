@@ -452,9 +452,14 @@ async function main() {
           listHarnessModels(harness!,pickerDeps).then(models=>respond({harness,models}),
             (err: unknown)=>send({kind:'error',command:type,id,epoch,session,harness,error:(err as Error).message}));
         }
+        else if(type==='harness_status') {
+          // Each answers on its own, so a slow agent doesn't hold back the rest.
+          for(const harness of availableHarnesses()) harnessStatus(harness,{login,cursorAuth,models:id=>listHarnessModels(id,pickerDeps)}).then(
+            state=>respond({harness,state}),(err: Error)=>console.error(err.message));
+        }
         else if(!embedded && terminals.handles(type)) terminals.request(req);
         else if(type==='usage') usageReport(req).then(respond,fail);
-        else if(type==='limits') cursorAuth.view().catch(()=>({})).then(cursor=>reportLimits({login,cursor},respond)).catch(fail);
+        else if(type==='limits') cursorAuth.view().catch(()=>({})).then(cursor=>reportLimits({login,cursor,off:req.off},respond)).catch(fail);
         // Sign-in downloads agy the first time, then waits for Google.
         else if(type==='agy_auth') agyAuth(req).then(data=>respond({action:req.action,...data}),
           (err: unknown)=>send({kind:'error',command:type,action:req.action,error:(err as Error).message}));

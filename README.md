@@ -22,7 +22,7 @@ Sonic then sets up Node.js, Git and Pi, upgrading all Termux packages if Node.js
 
 ## Harnesses
 
-Pick a harness and model for each new thread. The harness is fixed once you send the first message. Sonic installs what each one needs under `~/.sonic`.
+Set up and sign in to agents in **Settings → Agents**. Each has a switch: only agents that are ready and switched on appear when you start a thread. Pick a harness and model for each new thread; the harness is fixed once you send the first message. Sonic installs what each one needs under `~/.sonic`.
 
 | Harness | Sign in | Notes |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ Pick a harness and model for each new thread. The harness is fixed once you send
 | Codex | ChatGPT in the browser, or `codex login` | Installs Termux’s `codex` package. Shares `~/.codex` with your terminal, including settings, MCP servers and rules. Commands run without Codex’s sandbox. No plan mode |
 | Antigravity | Google, paste the code back | Needs `agy` 1.5.1+. Separate profile from your terminal. No API keys or Vertex AI |
 
-Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build (about 350 MB) and patches it to run on Termux's glibc. Update it from **Settings → Agents → Claude**.
+Without a working `claude`, **Settings → Agents → Claude → Set up Claude** downloads Anthropic's Linux build (about 350 MB) and patches it to run on Termux's glibc. Update it from **Settings → Agents → Claude**.
 
 ## Using it
 
