@@ -1,5 +1,5 @@
 // Writes the WebView libraries into build/web-assets (git-ignored), which build.sh adds to the APK.
-// Run after: npm ci --prefix tools/markdown --ignore-scripts
+// Run after: bun install --cwd tools/markdown --frozen-lockfile --ignore-scripts
 const fs = require('node:fs');
 const path = require('node:path');
 const target = path.resolve(__dirname, '../../build/web-assets/vendor');
