@@ -726,7 +726,7 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 #annotate .line small {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
 #noteDelete,#noteDelete[hidden]+#noteClose {margin-left:auto}
 .note-entry {display:flex;align-items:flex-end;gap:8px;padding-right:8px}
-#noteText {flex:1;max-height:30vh;padding:8px 12px;border-radius:var(--radius);background:var(--panel)}
+#noteText {flex:1;field-sizing:content;min-height:44px;max-height:30vh;padding:10px 12px;border-radius:var(--radius);background:var(--panel)}
 #noteText:focus {box-shadow:inset 0 0 0 1px var(--accent)}
 #noteAdd {background:var(--primary);color:var(--on-primary);font-weight:600}
 .note-chip {display:flex;flex:none;align-items:center;max-width:min(260px,72vw);background:var(--panel);border-radius:var(--radius)}

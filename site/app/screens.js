@@ -191,7 +191,7 @@ export const editor = `<section id="editor">
   <div id="editorBody"><div class="code-rows">${lines}</div></div>
   <div id="annotate" role="group" aria-labelledby="noteLines" hidden>
     <div class="line"><b id="noteLines"></b><small>Tap a line number to select more</small><button id="noteClose" class="icon-btn" aria-label="Cancel comment">${icon('cross')}</button></div>
-    <div class="note-entry"><textarea id="noteText" rows="2" maxlength="4000" placeholder="Add a comment…" aria-label="Comment"></textarea><button id="noteAdd">Add</button></div>
+    <div class="note-entry"><textarea id="noteText" rows="1" maxlength="4000" placeholder="Add a comment…" aria-label="Comment"></textarea><button id="noteAdd">Add</button></div>
   </div>
   <div id="editorTools" inert><button id="editorPrevious" class="icon-btn" disabled>${icon('right')}</button><span id="editorPlace">1/2</span><button class="icon-btn">${icon('right')}</button><span class="spacer"></span><button class="icon-btn" aria-pressed="true">${icon('diffIcon')}</button><button class="icon-btn">${icon('wrap')}</button><button class="icon-btn">${icon('search')}</button><button id="editorComments">${icon('bubble')}<span>1</span></button></div>
 </section>`
