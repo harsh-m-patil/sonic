@@ -48,6 +48,12 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 - **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev. The **Limits** tab shows how much of your Claude, Codex, Antigravity and OpenCode plans is used and when they reset. Cursor and Pi have no way to read theirs.
 - **Terminal:** the terminal button in the Inbox opens a Termux shell in your home folder, and **⋯ → Terminal** opens one in the thread's project. Shells keep running until you type `exit` or Sonic disconnects.
 
+## Background and recovery
+
+- **Keep awake during tasks** (Settings, on by default) stops the phone sleeping while an agent works. It is released while every task waits for your approval. Turning it off saves battery, but long runs may stall with the screen off.
+- If a running runtime stops, Sonic restarts it after 4, 15 and 60 seconds, then waits for you. This happens only while the app is still open in the background or on screen.
+- **Diagnostic report** (Settings, or the screen shown when Sonic can't start) previews an event log before you share or copy it. It records Sonic's own messages and the error types, codes and line numbers of failures, never error text, prompts or code. With the Termux runtime it has no error output, only Sonic's events.
+
 ## Security
 
 - **By default, edits run without approval** and shell commands ask first. **Full access** never asks. Commands are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.

@@ -1,6 +1,10 @@
 package dev.pipocket.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.graphics.Typeface;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -184,6 +188,20 @@ public final class MainActivity extends Activity {
             images.reply(dictationEpoch,"text",text);
         }
     }
+    private void showReport() {
+        String report=pocket.report();
+        TextView text=new TextView(this);
+        int pad=(int)(20*getResources().getDisplayMetrics().density);
+        text.setPadding(pad,pad/2,pad,0);text.setTextSize(12);text.setTypeface(Typeface.MONOSPACE);
+        text.setTextIsSelectable(true);text.setText(report);
+        ScrollView scroll=new ScrollView(this);scroll.addView(text);
+        new AlertDialog.Builder(this).setTitle("Diagnostic report").setView(scroll)
+            .setPositiveButton("Share",(dialog,which)->startActivity(Intent.createChooser(
+                new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"Share report")))
+            .setNeutralButton("Copy",(dialog,which)->getSystemService(ClipboardManager.class)
+                .setPrimaryClip(ClipData.newPlainText("Sonic diagnostic report",report)))
+            .setNegativeButton("Close",null).show();
+    }
     public final class Device {
         @JavascriptInterface public String appearance() {return preferences.getString("appearance","system");}
         @JavascriptInterface public boolean systemDark() {return dark(MainActivity.this);}
@@ -230,6 +248,9 @@ public final class MainActivity extends Activity {
             if(!bundledRuntime() || id==null || action==null || item==null || value==null) return;
             runOnUiThread(()->{if(web!=null) providers.action(id,action,item,value);});
         }
+        @JavascriptInterface public boolean keepAwake() {return pocket.keepAwake();}
+        @JavascriptInterface public void setKeepAwake(boolean on) {runOnUiThread(()->pocket.keepAwake(on));}
+        @JavascriptInterface public void diagnostics() {runOnUiThread(()->{if(web!=null) showReport();});}
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
         @JavascriptInterface public void disconnect() {runOnUiThread(()->pocket.offline(""));}
         @JavascriptInterface public void notifications() {

@@ -279,9 +279,10 @@ function copied(control,label) {
 $('copySetup').onclick=()=>{
   Device.copy(setupCommand);copied($('copySetup'),'Copy setup');toast('Paste and run the command in Termux.');
 };
+$('report').onclick=()=>Device.diagnostics();
 $('settings').onclick=()=>Device.settings();$('termux').onclick=()=>Device.termux();
 function connecting() {
-  $('connect').disabled=true;$('problem').hidden=true;
+  $('connect').disabled=true;$('problem').hidden=true;$('report').hidden=true;
   if(standalone()) {
     $('connect').querySelector('span').textContent='Starting Sonic…';
     $('settings').hidden=true;
@@ -1359,6 +1360,7 @@ window.receive=e=>{
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
   switch(e.kind) {
+    case 'connecting':connecting();break;
     case 'offline':
       // Keep unsent photos in memory for the same thread across a key change.
       if(standalone() && current && images.length) reconnectImages={session:current.session,images};
@@ -1369,13 +1371,14 @@ window.receive=e=>{
         creating=null;
         // A key change restarts the runtime natively; don't start a second connection.
         if(!e.error) {connecting();break;}
-        $('setupTitle').textContent='Couldn’t start Sonic';
-        $('setupNote').textContent='Check the details below, then try again.';
+        $('setupTitle').textContent=e.retrying?'Restarting Sonic':'Couldn’t start Sonic';
+        $('setupNote').textContent=e.retrying?`Trying again in ${e.retrying} seconds.`:'Check the details below, then try again.';
         $('settings').hidden=false;
       } else if(embedded) applyRuntimeUI();
       $('connect').disabled=false;
-      $('connect').querySelector('span').textContent=standalone()?'Try again':(embedded?'Connect to Termux':'Connect to Termux');
-      $('problem').textContent=e.error;$('problem').hidden=!e.error;
+      $('connect').querySelector('span').textContent=e.retrying?'Try now':standalone()?'Try again':'Connect to Termux';
+      $('report').hidden=!e.error;
+      $('problem').textContent=e.error+(e.retrying && !standalone()?` Trying again in ${e.retrying} seconds.`:'');$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
       claudeWork=null; // Installs ran in the bridge that just stopped.
       for(const id of Object.keys(harnessWork)) delete harnessWork[id];
