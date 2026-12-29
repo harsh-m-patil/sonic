@@ -51,7 +51,7 @@ interface ClaudeStreamEvent { type: string; delta?: {type: string; text?: string
 interface ClaudeMessage {
   type: string; subtype?: string; session_id?: string; permissionMode?: string; status?: string;
   parent_tool_use_id?: string | null; content?: string; event?: ClaudeStreamEvent; message?: ClaudeMessageBody;
-  error?: string; usage?: ClaudeUsage; is_error?: boolean; errors?: string[]; result?: string; queued_turn_count?: number;
+  error?: string; usage?: ClaudeUsage; is_error?: boolean; errors?: string[]; result?: string; queued_turn_count?: number; suggestion?: string;
 }
 
 /** What Sonic keeps about a Claude thread, in its meta file. */
@@ -111,7 +111,7 @@ interface ClaudeHookInput { tool_name: string }
 interface ClaudeQueryOptions {
   pathToClaudeCodeExecutable?: string; executableArgs?: string[]; cwd?: string; env?: NodeJS.ProcessEnv;
   settingSources?: string[]; persistSession?: boolean; model?: string; effort?: string; resume?: string;
-  includePartialMessages?: boolean; permissionMode?: string; allowDangerouslySkipPermissions?: boolean;
+  includePartialMessages?: boolean; promptSuggestions?: boolean; permissionMode?: string; allowDangerouslySkipPermissions?: boolean;
   disallowedTools?: string[]; allowedTools?: string[]; systemPrompt?: {type: string; preset: string; append: string};
   canUseTool?: (tool: string, input: ClaudeToolInput, options: {signal: AbortSignal; title?: string; description?: string; toolUseID: string}) => Promise<ClaudePermission>;
   mcpServers?: Record<string, {type: string; name: string; timeout: number; instance: unknown}>;
@@ -180,6 +180,7 @@ interface CodexModelList { data: CodexModelInfo[]; nextCursor?: string | null }
 interface CodexLoginStart { loginId: string; authUrl: string }
 interface CodexThreadOpened { thread: {id: string}; model: string; reasoningEffort?: string | null }
 interface CodexTurnStarted { turn: {id: string} }
+interface CodexSample { text: string | null; inputTokens: number | null; cachedInputTokens: number | null; outputTokens: number | null }
 
 /** What Sonic keeps about a Codex thread, in its meta file. */
 type CodexSaved = {modelId?: string; level?: string | null; codexThreadId?: string; codexContext?: {used?: number; max?: number}};

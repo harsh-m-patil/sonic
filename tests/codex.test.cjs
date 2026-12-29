@@ -41,6 +41,7 @@ process.stdin.on('data',chunk=>{
       if(!fs.existsSync(process.env.HOME+'/never')) setTimeout(()=>send({method:'account/login/completed',params:{loginId:'login-1',success:true}}),50);
     } else if(m.method==='turn/interrupt') {reply({});done('interrupted');}
     else if(m.method==='turn/steer') reply({turnId:'turn-1'});
+    else if(m.method==='thread/sample') reply({sourceTurnId:p.expectedTurnId,responseId:'r1',text:'"Add tests"',inputTokens:9,cachedInputTokens:8,outputTokens:2});
     else if(m.id===0&&!m.method) {
       note('item/completed',{item:{...run,status:'failed',exitCode:1,aggregatedOutput:'nope'}});
       note('item/started',{item:edit});
@@ -129,6 +130,23 @@ test('a turn asks before commands, lets project edits through and is restored fr
   await until(m => m.method === 'turn/start' && m.params.effort === 'high', seen);
   const resume = seen().find(m => m.method === 'thread/resume').params;
   assert.equal(resume.threadId, 'cx-1');assert.equal(resume.model, 'large');
+});
+
+test('a finished turn samples the next message, which a new turn drops', async t => {
+  const {events, open, seen, until} = await setup(t, 'full');
+  const thread = await open();
+  await thread.command({type: 'prompt', message: 'go'});
+  const approval = await until(e => e.kind === 'approval').catch(() => null);
+  if (approval) await thread.command({type: 'decision', request: approval.id, value: 'Allow once'});
+  assert.equal((await until(e => e.kind === 'suggestion')).body, 'Add tests');
+  const sample = seen().find(m => m.method === 'thread/sample').params;
+  assert.equal(sample.expectedTurnId, 'turn-1');assert.equal(sample.threadId, 'cx-1');
+  assert.equal(seen().find(m => m.method === 'initialize').params.capabilities.experimentalApi, true);
+  events.length = 0;await thread.replay();
+  assert(events.some(e => e.kind === 'suggestion'));
+  await thread.command({type: 'prompt', message: 'wait'});
+  events.length = 0;await thread.replay();
+  assert(!events.some(e => e.kind === 'suggestion'));
 });
 
 test('ask mode asks before an edit, and full access asks for nothing', async t => {

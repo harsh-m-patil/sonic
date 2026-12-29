@@ -124,6 +124,22 @@ test('a turn streams, resumes its session later and reports tokens once', async 
   assert.equal(sdk.queries.at(-1).options.resume, 'claude-1');
 });
 
+test('Claude’s suggested next message follows the turn and a new one drops it', async t => {
+  const {sdk, events, open} = await setup(t), thread = await open();
+  const shown = () => events.filter(e => e.kind === 'suggestion').map(e => e.body);
+  await thread.command({type: 'prompt', message: 'Hi'});await tick();
+  const q = sdk.queries.at(-1);
+  assert.equal(q.options.promptSuggestions, true);
+  q.push(done());q.push({type: 'prompt_suggestion', suggestion: 'Add tests'});await tick();
+  assert.deepEqual(shown(), ['Add tests']);
+  events.length = 0;await thread.replay();
+  assert.deepEqual(shown(), ['Add tests'], 'a reattached view sees it again');
+  await thread.command({type: 'prompt', message: 'More'});await tick();
+  events.length = 0;q.push({type: 'prompt_suggestion', suggestion: 'Too late'});await tick();
+  await thread.replay();
+  assert.deepEqual(shown(), []);
+});
+
 test('context usage starts Claude once, even with a prompt at the same time, and sends nothing itself', async t => {
   const {sdk, open} = await setup(t), thread = await open(), before = sdk.queries.length;
   assert.deepEqual(await thread.context(true), {used: 0, rows: []});assert.equal(sdk.queries.length, before);

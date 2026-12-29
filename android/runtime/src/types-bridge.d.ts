@@ -9,7 +9,7 @@ interface BridgeRequest extends SonicRequest {
   image?: NonNullable<SonicRequest['images']>[number];
   cwd?: string; name?: string; url?: string; approvals?: string; model?: ModelInfo;
   unattended?: 'pause' | 'deny';
-  cols?: number; rows?: number; size?: number; off?: string[];
+  cols?: number; rows?: number; size?: number; off?: string[]; on?: boolean;
 }
 
 /** What the picker and the subagent tools need from the account store. */
@@ -57,6 +57,10 @@ interface BridgeThread extends HarnessRuntime {
   opening: Promise<unknown>; closing?: Promise<unknown>;
   tools: SonicTool[]; note: string;
   files?: {time: number; list: Promise<string[]>};
+  /** Whether the app is showing this thread. */
+  watched?: () => boolean;
+  /** Whether Settings has next-message suggestions on. */
+  suggests?: () => boolean;
   offers?: () => ComposerOffers | Promise<ComposerOffers>;
   startTask(task: string): Promise<BridgeSubmission>;
   report(submission: BridgeSubmission): Promise<string>;
