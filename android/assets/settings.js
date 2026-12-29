@@ -176,6 +176,15 @@ function plainRow(image,title,note,value) {
 }
 const appVersion=()=>document.querySelector('.build-tag').textContent.replace(/^Sonic\s+/,'');
 const notificationRow=()=>settingsLink('bellIcon','Notifications','Opens Android settings','',()=>Device.settings(),'external');
+function keepAwakeRow() {
+  const item=row('bellIcon','Keep awake during tasks','Uses more battery while an agent works',()=>{
+    const on=item.getAttribute('aria-checked')!=='true';
+    Device.setKeepAwake(on);item.setAttribute('aria-checked',String(on));
+  });
+  item.setAttribute('role','switch');item.setAttribute('aria-checked',String(Device.keepAwake()));
+  item.append(el('span','switch'));return item;
+}
+const reportRow=()=>settingsLink('help','Diagnostic report','Preview before sharing','',()=>Device.diagnostics(),'external');
 function settingsHub() {
   const theme=appearance[0].toUpperCase()+appearance.slice(1);
   const appearanceNote=codeTheme==='sonic'?theme:`${theme} · ${CODE_THEMES[codeTheme]}`;
@@ -184,8 +193,8 @@ function settingsHub() {
       settingsPageLink('runtime','terminal','',termuxRuntime()?'Termux':'Bundled tools'),
       ...(standalone()?[settingsLink('layers','Model provider','',provider || 'Not connected',manageProvider)]:[]),
       settingsPageLink('agents','promptIcon'),settingsPageLink('approvals','shield','',APPROVALS[defaultApprovals()][0]),settingsPageLink('usage','chartIcon')),
-    settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',appearanceNote),notificationRow()),
-    settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),plainRow('help','Version','',appVersion()))];
+    settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',appearanceNote),notificationRow(),keepAwakeRow()),
+    settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),reportRow(),plainRow('help','Version','',appVersion()))];
 }
 // Each match opens the page that holds the setting.
 function settingsMatches(query) {
@@ -199,6 +208,8 @@ function settingsMatches(query) {
     ['Code theme','syntax highlight github vscode tokyo night one atom catppuccin dracula editor',open('appearance')],
     ['Code size and wrap','font text smaller bigger long lines editor',open('appearance')],
     ['Notifications','alerts permissions',()=>Device.settings()],
+    ['Keep awake during tasks','wake lock battery sleep screen off background',open('')],
+    ['Diagnostic report','crash log error bug share support',()=>Device.diagnostics()],
     ['App permissions','privacy android notifications',open('privacy')],
     ['Project access','privacy files folders data',open('privacy')]];
   return index.filter(([title,words])=>`${title} ${words}`.toLowerCase().includes(query));

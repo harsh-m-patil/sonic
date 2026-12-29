@@ -3,6 +3,7 @@ package dev.pipocket.app;
 import android.app.*;
 import android.content.*;
 import android.os.*;
+import android.widget.Toast;
 import org.json.*;
 import java.io.*;
 import java.lang.Process;
@@ -24,6 +25,13 @@ public final class Pocket extends Application {
     volatile Path runtime;
     private MainActivity ui;
     private NotificationManager notifications;
+    private PowerManager.WakeLock wakeLock;
+    private File log;
+    // Waits before restarting a runtime that stopped. After the last, the user decides.
+    private static final int[] RETRY_SECONDS={4,15,60};
+    private int retries;
+    private long connectedAt;
+    private final Runnable retry=this::restart;
     private String connected,thread;
     // Main thread only. Presence keeps the service alive; true means the
     // session is waiting for approval. Reattach even when viewing an idle chat.
@@ -41,6 +49,17 @@ public final class Pocket extends Application {
         if(active) startTaskService();
         else if(!running()) stopService(new Intent(this,TaskService.class));
     }
+    boolean keepAwake() {return getSharedPreferences("MainActivity",MODE_PRIVATE).getBoolean("keepAwake",true);}
+    void keepAwake(boolean on) {
+        getSharedPreferences("MainActivity",MODE_PRIVATE).edit().putBoolean("keepAwake",on).apply();
+        updateWakeLock();
+    }
+    // Held only while a task is working, not while every task waits for the user.
+    private void updateWakeLock() {
+        boolean wanted=runs.containsValue(false) && keepAwake();
+        if(wanted && !wakeLock.isHeld()) wakeLock.acquire();
+        else if(!wanted && wakeLock.isHeld()) wakeLock.release();
+    }
     boolean embedded() {return true;}
     // Bundled tools are the default runtime; Termux is opt-in under Settings.
     // MainActivity.getPreferences() stores under its local class name, not the package-qualified one.
@@ -51,6 +70,16 @@ public final class Pocket extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        log=new File(getFilesDir(),"diagnostics.log");
+        Thread.UncaughtExceptionHandler crash=Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((failed,error)->{
+            Diagnosis.add(log,"app crashed "+error.getClass().getName());
+            StackTraceElement[] stack=error.getStackTrace();
+            for(int i=0;i<stack.length && i<12;i++) Diagnosis.add(log,"at "+stack[i].getClassName()+"."+stack[i].getMethodName()+":"+stack[i].getLineNumber());
+            if(crash!=null) crash.uncaughtException(failed,error);
+        });
+        wakeLock=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"sonic:task");
+        wakeLock.setReferenceCounted(false);
         notifications=getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel("tasks","Agent activity",NotificationManager.IMPORTANCE_LOW));
         notifications.createNotificationChannel(new NotificationChannel("alerts","Results and approvals",NotificationManager.IMPORTANCE_DEFAULT));
@@ -67,21 +96,34 @@ public final class Pocket extends Application {
         if(notifications.areNotificationsEnabled()) notifications.notify(id,notification(title,message,false));
     }
     void visible(boolean yes) {
-        if(yes) {notifications.cancel(2);notifications.cancel(3);}
+        if(yes) {
+            notifications.cancel(2);notifications.cancel(3);notifications.cancel(4);
+            // Try again here if Android refused while Sonic was in the background.
+            if(running() || signingIn) startTaskService();
+        }
         else if(runs.containsValue(true)) approvalAlert();
     }
     private void approvalAlert() {alert(3,"Approval needed","Open Workspaces to review pending commands.");}
     private void begin(String session) {
         boolean first=!running();
         runs.putIfAbsent(session,false);
+        updateWakeLock();
         if(first) startTaskService();
     }
     private void startTaskService() {
         try {startForegroundService(new Intent(this,TaskService.class));}
-        catch(RuntimeException ignored) { /* Android can restrict service starts during backgrounding. */ }
+        catch(RuntimeException e) {taskServiceBlocked(e);}
+    }
+    // Without the service Android may stop a task once Sonic leaves the screen.
+    void taskServiceBlocked(RuntimeException e) {
+        Diagnosis.add(log,"foreground service refused "+e.getClass().getName());
+        String message="Android blocked background work. Keep Sonic open until the task finishes.";
+        if(ui!=null && ui.visible) Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+        else alert(4,"Task may stop",message);
     }
     private void end(String session,boolean error,boolean stopped) {
         if(runs.remove(session)==null) return;
+        updateWakeLock();
         if(!running() && !signingIn) stopService(new Intent(this,TaskService.class));
         if(!runs.containsValue(true)) notifications.cancel(3);
         if(!stopped) {
@@ -96,6 +138,7 @@ public final class Pocket extends Application {
     }
     void connect(MainActivity activity) {
         ui=activity;
+        if(current==null) {main.removeCallbacks(retry);retries=0;}
         if(current!=null && connected!=null) {
             try {
                 JSONObject event=new JSONObject(connected);
@@ -103,9 +146,26 @@ public final class Pocket extends Application {
                 attachInbox(event);
                 ui.emit(event.toString());
             } catch(JSONException e){offline("Could not restore connection.");}
-        } else if(current==null) {
-            current=new Link();new Thread(current,"Sonic link").start();
-        }
+        } else if(current==null) start();
+    }
+    private void start() {
+        Diagnosis.add(log,"starting "+(bundledRuntime()?"bundled":"termux")+" runtime");
+        current=new Link();new Thread(current,"Sonic link").start();
+    }
+    private void restart() {
+        if(ui==null || current!=null) return;
+        ui.emit("{\"kind\":\"connecting\"}");
+        start();
+    }
+    // The runtime failed by itself. Restart one that had been working.
+    private void lost(String reason) {
+        Diagnosis.add(log,"lost: "+Diagnosis.reason(reason));
+        boolean worked=connected!=null || retries>0;
+        // A runtime that crashes right after connecting must not restart forever.
+        if(connected!=null && SystemClock.elapsedRealtime()-connectedAt>60000) retries=0;
+        int wait=ui!=null && worked && retries<RETRY_SECONDS.length?RETRY_SECONDS[retries++]:0;
+        close(reason,wait);
+        if(wait>0) main.postDelayed(retry,wait*1000L);
     }
     void detach(MainActivity activity) {
         if(ui!=activity) return;
@@ -113,15 +173,19 @@ public final class Pocket extends Application {
         if(!running()) offline("");
     }
     void offline(String reason) {
+        main.removeCallbacks(retry);retries=0;
+        close(reason,0);
+    }
+    private void close(String reason,int retrySeconds) {
         Link link=current;current=null;connected=thread=null;
         if(link!=null) link.close();
         if(running()) {
-            runs.clear();stopService(new Intent(this,TaskService.class));notifications.cancel(3);
+            runs.clear();updateWakeLock();stopService(new Intent(this,TaskService.class));notifications.cancel(3);
             if(!reason.isEmpty()) alert(2,"Connection lost",reason);
         }
         if(ui!=null) {
             ui.providers.close();
-            ui.emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+"}");
+            ui.emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+",\"retrying\":"+retrySeconds+"}");
         }
     }
     private void receive(String line) {
@@ -130,7 +194,8 @@ public final class Pocket extends Application {
             String session=e.optString("session");
             switch(e.optString("kind")) {
                 case "connected":
-                    connected=line;
+                    connected=line;connectedAt=SystemClock.elapsedRealtime();
+                    Diagnosis.add(log,"connected");
                     if(ui!=null) {attachInbox(e);line=e.toString();}
                     break;
                 case "subagent":
@@ -140,7 +205,7 @@ public final class Pocket extends Application {
                     if(e.optBoolean("busy")) begin(id);
                     break;
                 case "ready": if(e.optBoolean("busy")) begin(session);break;
-                case "approval": runs.replace(session,true);approvalAlert();break;
+                case "approval": runs.replace(session,true);updateWakeLock();approvalAlert();break;
                 case "closed": end(session,true,false);break;
                 case "error": if("prompt".equals(e.optString("command"))) end(session,true,false);break;
                 case "idle": end(session,e.optBoolean("failed"),e.optBoolean("aborted"));break;
@@ -220,6 +285,18 @@ public final class Pocket extends Application {
         try {return startService(job)!=null;}
         catch(RuntimeException e) {return false;}
     }
+    // Everything the user is shown here is what gets shared.
+    String report() {
+        String version="unknown";
+        try {version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
+        catch(android.content.pm.PackageManager.NameNotFoundException ignored) { /* This is our own package. */ }
+        return "Sonic "+version+"\nAndroid "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+"), "+Build.MANUFACTURER+" "+Build.MODEL
+            +"\nRuntime: "+(bundledRuntime()?"bundled":"termux")
+            +"\nNotifications: "+(notifications.areNotificationsEnabled()?"on":"off")
+            +"\nKeep awake: "+(keepAwake()?"on":"off")
+            +"\nBattery optimisation: "+(getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())?"off":"on")
+            +"\n\n"+String.join("\n",Diagnosis.read(log));
+    }
     // Login responses are never routed through the WebView or task socket.
     boolean providerRequest(JSONObject request) {
         Link link=current;
@@ -244,6 +321,7 @@ public final class Pocket extends Application {
                 case "prompt": begin(request.getString("session"));break;
                 case "decision": case "abort":
                     runs.replace(request.getString("session"),false);
+                    updateWakeLock();
                     if(!runs.containsValue(true)) notifications.cancel(3);
                     break;
             }
@@ -270,7 +348,7 @@ public final class Pocket extends Application {
                 if(local.isAlive()) local.destroyForcibly();
             },3000);
         }
-        void fail(String msg) {main.post(()->{if(current==this) offline(msg);});}
+        void fail(String msg) {main.post(()->{if(current==this) lost(msg);});}
         void launch(int port,String loader,String keys) {
             if(current!=this) return;
             Intent job=new Intent(COMMAND).setClassName("com.termux","com.termux.app.RunCommandService")
@@ -291,9 +369,10 @@ public final class Pocket extends Application {
             }
             if(current!=this) return;
             String login=ProviderKeys.payload(Pocket.this);
-            File sink=new File("/dev/null");
             child=EmbeddedRuntime.process(runtime,new File(getFilesDir(),"home"),new File(getCacheDir(),"tmp"),loader,getApplicationInfo().sourceDir,Integer.toString(port))
-                .redirectError(sink).start();
+                .start();
+            InputStream errors=child.getErrorStream();
+            new Thread(()->Diagnosis.drain(errors,log),"Runtime errors").start();
             if(current!=this) {child.destroyForcibly();return;}
             OutputStream in=child.getOutputStream();
             in.write((proof+" "+login+"\n").getBytes(StandardCharsets.US_ASCII));in.flush();
@@ -301,6 +380,7 @@ public final class Pocket extends Application {
             new Thread(()->{
                 try {
                     int status=child.waitFor();
+                    Diagnosis.add(log,"runtime exited "+status);
                     if(current==this) fail("The local runtime exited ("+status+"). Try again to resume.");
                 } catch(InterruptedException e) {Thread.currentThread().interrupt();}
             },"Sonic runtime").start();
@@ -358,7 +438,7 @@ public final class Pocket extends Application {
                     fail(bundledRuntime()?"Sonic stopped. Try again to resume.":"Termux disconnected. Reconnect to resume.");return;
                 }
             } catch(SocketTimeoutException e){fail(bundledRuntime()?"Sonic took too long to start. Try again.":"No reply from Termux. Check the setup command, then reopen Termux and retry.");}
-            catch(IOException | RuntimeException e){fail((bundledRuntime()?"Sonic runtime: ":"Termux connection: ")+e.getMessage());}
+            catch(IOException | RuntimeException e){Diagnosis.add(log,"link error "+e.getClass().getName());fail((bundledRuntime()?"Sonic runtime: ":"Termux connection: ")+e.getMessage());}
             finally {close();}
         }
     }

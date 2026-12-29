@@ -77,10 +77,10 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 #setup {background:radial-gradient(120% 80% at 50% 0%,color-mix(in srgb,var(--tint) 55%,transparent),var(--bg) 52%)}
 #setup .page {max-width:480px;min-height:100%;display:flex;flex-direction:column;padding-bottom:max(12px,env(safe-area-inset-bottom))}
 #setup .page>* {flex-shrink:0}
-#install,#settings,#theme {color:var(--dim);gap:6px;font-size:.8125rem;font-weight:500}
+#install,#settings,#report,#theme {color:var(--dim);gap:6px;font-size:.8125rem;font-weight:500}
 #theme {margin-right:-12px}
 #install {padding-inline:4px}
-#install svg,#settings svg {width:16px;height:16px}
+#install svg,#settings svg,#report svg {width:16px;height:16px}
 .intro {margin:auto 0 0}
 .art {display:block;width:100%;height:clamp(100px,19vh,164px);margin:12px auto 24px;stroke-width:1.25;color:var(--soft)}
 .art g {color:var(--accent)}
@@ -101,7 +101,10 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 #connect {margin:0;gap:12px}
 #connect:disabled svg {display:none}
 #settings {margin:4px auto auto}
-#setup.reconnecting h1,#setup.reconnecting p,#setup.reconnecting .steps,#setup.reconnecting header,#setup.reconnecting #settings {display:none}
+/* The report sits under App permissions, and takes over the bottom space. */
+#report {margin:0 auto auto}
+#settings:has(+ #report:not([hidden])) {margin-bottom:0}
+#setup.reconnecting h1,#setup.reconnecting p,#setup.reconnecting .steps,#setup.reconnecting header,#setup.reconnecting #settings,#setup.reconnecting #report {display:none}
 #setup.reconnecting #connect {margin:0 auto auto;background:none;color:var(--dim);opacity:1}
 #setup.standalone .intro {text-align:center;margin-bottom:16px}
 #setup.standalone #connect:disabled {margin-bottom:auto;background:none;color:var(--accent);opacity:1}
@@ -266,6 +269,10 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .settings-group .row {min-height:56px;padding:10px 14px;border-radius:0}
 .settings-group .row+.row {border-top:1px solid var(--line)}
 .settings-group .row>svg:first-child {width:20px;height:20px}
+.switch {flex:none;width:36px;height:22px;padding:3px;border-radius:11px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--dim)}
+.switch::after {content:"";display:block;width:16px;height:16px;border-radius:50%;background:var(--dim)}
+[aria-checked=true]>.switch {background:var(--accent);box-shadow:none}
+[aria-checked=true]>.switch::after {transform:translateX(14px);background:var(--bg)}
 .settings-group .row>.setting-value {flex:0 1 auto;max-width:50%;text-align:right;font-size:.875rem;font-weight:400;color:var(--dim)}
 .settings-group .danger,.settings-group .danger>svg {color:var(--red)}
 .settings-note {margin:8px 4px;font-size:.875rem;line-height:1.45}

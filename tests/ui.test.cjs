@@ -26,6 +26,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     pickImage:epoch=>sent.push({type:'pickImage',epoch}),paste:epoch=>sent.push({type:'paste',epoch}),
     dictate:epoch=>sent.push({type:'dictate',epoch}),
     connect: () => sent.push({type:'connect'}), disconnect: () => sent.push({type:'disconnect'}),
+    keepAwake:()=>true,setKeepAwake:on=>sent.push({type:'keepAwake',on}),diagnostics:()=>sent.push({type:'diagnostics'}),
     ...device
   };
   vm.runInNewContext(source, {
@@ -1953,4 +1954,30 @@ test('the terminal types, holds Ctrl, replays quietly and returns to the thread'
 test('the bundled runtime has no terminal',()=>{
   const {$}=standalone('openai');
   assert($('openTerminal').hidden);assert($('threadTerminal').hidden);
+});
+
+test('a stopped runtime shows the restart, then reconnects by itself',()=>{
+  const {$,sent,emit,connect}=standalone();
+  connect();
+  emit('offline',{error:'Sonic stopped.',retrying:4});
+  assert.equal($('setupTitle').textContent,'Restarting Sonic');
+  assert.match($('setupNote').textContent,/4 seconds/);
+  assert.equal($('connect').textContent,'Try now');
+  assert(!$('report').hidden);$('report').click();assert.equal(sent.at(-1).type,'diagnostics');
+  emit('connecting');
+  assert($('connect').disabled && $('report').hidden && $('problem').hidden);
+  emit('offline',{error:'Sonic stopped.',retrying:0});
+  assert.equal($('setupTitle').textContent,'Couldn’t start Sonic');
+  assert.equal($('connect').textContent,'Try again');
+});
+
+test('settings switch the wake lock and open the diagnostic report',()=>{
+  const {$,sent,connect}=standalone();
+  connect();$('disconnect').click();
+  const awake=prefs($,'Keep awake during tasks');
+  assert.equal(awake.getAttribute('aria-checked'),'true');
+  awake.click();
+  assert.equal(awake.getAttribute('aria-checked'),'false');
+  assert.deepEqual({...sent.at(-1)},{type:'keepAwake',on:false});
+  prefs($,'Diagnostic report').click();assert.equal(sent.at(-1).type,'diagnostics');
 });
