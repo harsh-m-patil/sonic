@@ -1206,6 +1206,42 @@ test('archived threads leave every list, keep their state and come back with the
   assert.match($('recent').textContent,/Task/);assert.equal(sent.length,0);
 });
 
+test('subagents fold under their parent, wherever the parent is listed',()=>{
+  const time=Date.now(),thread=(session,title,more)=>({session,title,cwd:home,time,harness:'claude',...more});
+  const {$,emit,sent}=app([thread('leaf','Leaf',{parent:'w1',depth:2}),thread('other','Other'),
+    thread('w1','Worker one',{parent:'root',depth:1}),thread('root','Root'),
+    thread('w2','Worker two',{parent:'root',depth:1}),thread('quiet','Quiet',{parent:'other',depth:1})]);
+  emit('connected',{home,runs:{root:false,w1:false,w2:false,leaf:false}});
+  const names=(list,kind)=>[...list.querySelectorAll(kind)].map(row=>/Leaf|Worker one|Worker two|Root|Other|Quiet/.exec(row.textContent)[0]);
+  const folds=()=>[...$('recent').querySelectorAll('.fold-head')].map(head=>head.textContent);
+  assert.deepEqual(names($('recent'),'.row:not(.fold-row)'),['Root','Other']);
+  assert.deepEqual(names($('recent'),'.fold-row'),['Worker one','Leaf','Worker two','Quiet']);
+  assert.deepEqual(names($('recent'),'.deep'),['Leaf']);
+  assert.deepEqual(folds(),['3 subagents3 running','1 subagentall done']);
+  // It unfolds in place, and stays so while the summary and the rows follow each status.
+  const head=()=>$('recent').querySelector('.fold-head');
+  assert.equal(head().getAttribute('aria-expanded'),'false');assert($('recent').querySelector('.fold-body').inert);
+  head().click();assert.equal(head().getAttribute('aria-expanded'),'true');
+  emit('idle',{session:'w2'});assert.equal(folds()[0],'3 subagents2 running');
+  assert.match($('recent').querySelectorAll('.fold-row')[2].textContent,/Worker two.*Finished/);
+  emit('approval',{session:'w1',id:'q',body:'ls'});assert.equal(folds()[0],'3 subagents1 to review');
+  assert.equal(head().getAttribute('aria-expanded'),'true');
+  // Search results stand alone and name the parent.
+  $('inboxSearch').click();
+  const field=$('content').querySelector('input');field.value='worker two';field.oninput();
+  assert.equal($('content').querySelector('.fold'),null);assert.match($('content').textContent,/subagent of Root/);
+  $('close').click();
+  // Pinning the parent brings its subagents along. Snoozing it leaves running ones in Active.
+  openMenu($,'Root');action($,'Pin').click();assert.deepEqual(heads($),['Pinned 1','Active 1']);
+  assert.equal(folds()[0],'3 subagents1 to review');assert.equal(head().getAttribute('aria-expanded'),'true');
+  openMenu($,'Root');action($,'Snooze').click();action($,'In 1 hour').click();
+  assert(names($('recent'),'.row:not(.fold-row)').includes('Worker one'));assert.match($('recent').textContent,/subagent of Root/);
+  $('recent').querySelector('.fold-row').click();assert.equal(sent.at(-1).session,'leaf');
+  // The open thread is never folded away in a list that marks it.
+  emit('ready');$('menu').click();
+  assert.equal($('content').querySelector('.fold-row[aria-current]').closest('.fold').className,'fold open');
+});
+
 // A sideways drag in two moves, held still before letting go.
 function slide(window,node,to,waits) {
   const at=(type,x,time)=>{

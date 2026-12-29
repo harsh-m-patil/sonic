@@ -87,26 +87,93 @@ const SECTIONS={pinned:'Pinned',active:'Active',snoozed:'Snoozed',settled:'Settl
 const SHELVES={snoozed:'moonIcon',settled:'settledIcon'}; // Threads put away for now.
 const INBOX_THREADS={inbox:true,limit:5};
 const openSections=new Set(JSON.parse(localStorage.getItem('sections') || '["pinned","active"]'));
-// Splits a thread list into its state sections. Searching looks through the
-// collapsed ones too. A limit shortens Active, but never hides a thread with
-// something to report.
-function sectioned(threads,query,limit=Infinity) {
-  const groups={pinned:[],active:[],snoozed:[],settled:[]},folders=[];
-  for(const t of threads) if(t.session) groups[threadState(t)].push(t);else folders.push(t);
-  groups.pinned.sort((a,b)=>a.pinnedAt-b.pinnedAt);
+const bySession=threads=>new Map(threads.map(t=>[t.session,t]));
+// A thread and the parents it has in `byId`, nearest first.
+function lineOf(t,byId) {
+  const line=new Set();
+  for(let p=t;p && !line.has(p);p=byId.get(p.parent)) line.add(p);
+  return [...line];
+}
+// Active subagents stay with a pinned parent. One whose parent was put away
+// stands alone, so its work isn't hidden.
+function sectionOf(t,byId) {
+  const states=lineOf(t,byId).map(threadState),next=states.find(state=>state!=='active');
+  return states[0]==='active' && next==='pinned'?next:states[0];
+}
+// Maps each thread whose parent isn't in `rows` to the subagents below it. A
+// family sits where its first row was.
+function families(rows) {
+  const byId=bySession(rows),children=new Map(),seen=new Set(),found=new Map();
+  for(const t of rows) if(byId.has(t.parent)) children.set(t.parent,[...children.get(t.parent) || [],t]);
+  const walk=t=>{
+    if(seen.has(t)) return [];
+    seen.add(t);
+    return [t,...(children.get(t.session) || []).flatMap(walk)];
+  };
+  for(const t of rows) {
+    const [top,...below]=walk(lineOf(t,byId).at(-1));
+    if(top) found.set(top,below);
+  }
+  return found;
+}
+// Splits a thread list into its state sections, one row per family. `folds` gets
+// the subagents to fold under each row. Searching looks through every thread. A
+// limit shortens Active, but never hides a family with something to report.
+function sectioned(threads,query,limit=Infinity,folds=new Map()) {
+  const groups={pinned:[],active:[],snoozed:[],settled:[]},folders=[],byId=bySession(threads);
+  for(const t of threads) if(t.session) groups[sectionOf(t,byId)].push(t);else folders.push(t);
+  groups.pinned.sort((a,b)=>(a.pinnedAt || FOREVER)-(b.pinnedAt || FOREVER));
   groups.snoozed.sort((a,b)=>a.snoozedUntil-b.snoozedUntil);
   return [...folders,...Object.entries(groups).flatMap(([section,rows])=>{
     if(!rows.length) return [];
     if(query) return rows;
-    const open=openSections.has(section),head={section,count:rows.length,open};
+    const found=families(rows),tops=[...found.keys()];
+    for(const [t,below] of found) if(below.length) folds.set(t,below);
+    const has=(t,test)=>[t,...found.get(t)].some(test),isOpen=row=>row.session===current?.session;
+    const open=openSections.has(section),head={section,count:tops.length,open};
     // The open thread stays visible in a collapsed section.
-    let shown=open?rows:rows.filter(t=>t.session===current?.session);
+    let shown=open?tops:tops.filter(t=>has(t,isOpen));
     if(open && section==='active') {
-      shown=rows.filter((t,i)=>i<limit || threadStatus(t) || t.session===current?.session);
-      if(shown.length<rows.length) shown.push({more:rows.length});
+      shown=tops.filter((t,i)=>i<limit || has(t,row=>threadStatus(row) || isOpen(row)));
+      if(shown.length<tops.length) shown.push({more:tops.length});
     }
     return section==='active' && !groups.pinned.length?shown:[head,...shown];
   })];
+}
+// The line under a thread that sums up its subagents and unfolds to list them.
+const unfolded=new Set();
+function foldSummary(below) {
+  const count=test=>below.filter(test).length;
+  const waiting=count(t=>runs.get(t.session)==='Review'),failed=count(t=>!runs.has(t.session) && t.result==='Failed');
+  return waiting?['review',waiting+' to review']:failed?['failed',failed+' failed']:
+    count(t=>runs.has(t.session))?['working',count(t=>runs.has(t.session))+' running']:['','all done'];
+}
+function foldFamily(item,t,below,showCurrent) {
+  const group=el('div','family'),fold=el('div','fold'),body=el('div','fold-body'),list=el('div'),note=el('b');
+  const show=open=>{
+    fold.classList.toggle('open',open);head.setAttribute('aria-expanded',String(open));body.inert=!open;
+  };
+  const head=button('',()=>{
+    const open=!fold.classList.contains('open');
+    if(open) unfolded.add(t.session);else unfolded.delete(t.session);
+    show(open);
+  },'fold-head');
+  head.append(el('span','',below.length+' subagent'+(below.length===1?'':'s')),note,icon('down'));
+  fold.refreshFold=()=>{
+    const [tone,text]=foldSummary(below);
+    note.textContent=text;note.className=tone?'tone-'+tone:'';
+  };
+  list.append(...below.map(child=>{
+    const marked=showCurrent && child.session===current?.session;
+    const state=el('b',child.result==='Failed'?'thread-state minus':'thread-state',threadStatus(child));
+    state.dataset.session=child.session;
+    const row=threadRow(child,'',marked);
+    row.classList.add('fold-row');row.classList.toggle('deep',child.parent!==t.session);
+    row.children[1].after(state);row.setAttribute('aria-description',agentLabel(child));
+    return row;
+  }));
+  fold.refreshFold();show(unfolded.has(t.session) || showCurrent && below.some(child=>child.session===current?.session));
+  body.append(list);fold.append(head,body);group.append(item,fold);return group;
 }
 function sectionRow({section,count,open}) {
   const head=button('',()=>{
@@ -557,9 +624,10 @@ function swipeToArchive(item,t) {
       return;
     }
     if(calmMotion()) return archiveThread(t);
-    wrap.inert=true;item.style.transform=`translateX(${Math.sign(dx)*100}%)`;
-    wrap.style.height=wrap.offsetHeight+'px';void wrap.offsetHeight;
-    wrap.classList.add('leaving');wrap.style.height='0px';
+    const leaving=wrap.closest('.family') || wrap; // Its subagents go with it.
+    leaving.inert=true;item.style.transform=`translateX(${Math.sign(dx)*100}%)`;
+    leaving.style.height=leaving.offsetHeight+'px';void leaving.offsetHeight;
+    leaving.classList.add('leaving');leaving.style.height='0px';
     setTimeout(()=>archiveThread(t),260);
   },settled:()=>{wrap.dataset.side='';}});
   return wrap;
