@@ -270,8 +270,11 @@ function settingsMatches(query) {
   return index.filter(([title,words])=>`${title} ${words}`.toLowerCase().includes(query));
 }
 function renderSettings() {
-  const root=$('preferences').querySelector('.page'),bar=el('header'),back=button('',backSettings,'settings-back');
-  const shown=SETTINGS_PAGES[settingsView];
+  const root=$('preferences').querySelector('.page'),shown=SETTINGS_PAGES[settingsView];
+  // Redrawing the same page keeps its body: a new one would replay the entrance animation.
+  const kept=shown && $('preferences').dataset.page===settingsView && root.querySelector('.settings-body');
+  if(kept) {kept.replaceChildren(...shown.render());return;}
+  const bar=el('header'),back=button('',backSettings,'settings-back');
   back.setAttribute('aria-label',settingsView?'Back':'Close settings');back.append(icon('right'));bar.append(back);
   const body=el('div','settings-body');settingsFill=null;
   $('preferences').dataset.page=settingsView;
