@@ -141,11 +141,74 @@ function updateInbox() {
   $('archived').hidden=!archived;$('archivedCount').textContent=String(archived);
   if(sheet==='agents') refreshAgents?.();
 }
+// Every pending approval, as a deck with the oldest on top. Cards that are still
+// waiting stay in place, so a new one never interrupts a drag.
+function showRequests(deck) {
+  const threads=activeThreads().filter(inboxFilters.inReview.match),order=[...requests.keys()],place=t=>requests.has(t.session)?order.indexOf(t.session):order.length;
+  const cards=[...threads].sort((a,b)=>place(a)-place(b)).map(t=>{
+    const key=requests.get(t.session) || t.session;
+    return [...deck.children].find(card=>card.request===key) || Object.assign(requestCard(t,deck),{request:key});
+  });
+  for(const card of [...deck.children]) if(!cards.includes(card)) card.remove();
+  cards.forEach((card,i)=>{
+    if(deck.children[i]!==card) deck.insertBefore(card,deck.children[i] || null);
+    card.inert=i>0;
+  });
+  deck.hidden=!cards.length;
+}
+function requestCard(t,deck) {
+  const request=requests.get(t.session),card=el('div','request'),title=t.title || 'New thread';
+  // After a restart only the waiting status is known, not what was asked.
+  const note=request?request.title || (request.action?'Allow this action?':'Run this command?'):'Open the thread to answer';
+  card.append(row(agentMark(t),title,`${base(t.cwd)} · ${note}`,()=>open(t)));
+  if(!request) return card;
+  const hint=el('div','swipe-hint');hint.append(el('span','','← Deny'),el('span','','Allow once →'));
+  card.append(...requestBody(request),hint);
+  for(const label of ['Allow','Deny']) {
+    const stamp=el('b','stamp',label);stamp.setAttribute('aria-hidden','true');card.append(stamp);
+  }
+  swipeToAnswer(card,deck,t.session,request);return card;
+}
+function answerRequest(session,request,value) {
+  if(requests.get(session)!==request) return; // Answered or stopped meanwhile.
+  const mine=session===current?.session;
+  if(mine) approval=null;
+  rpc('decision',{session,request:request.id,value});setRun(session,'Running');
+  if(mine) updateActivity(value==='Deny'?'Denied':'Working…');
+}
+// Right allows once, left denies. Allowing can't be undone, so only distance
+// counts here: a quick flick springs back.
+const ANSWER_AT=110;
+function swipeToAnswer(card,deck,session,request) {
+  const move=dx=>{
+    card.style.transform=`translateX(${dx}px) rotate(${dx/28}deg)`;
+    card.dataset.side=dx>0?'right':dx<0?'left':'';
+    card.style.setProperty('--pull',String(Math.min(1,Math.abs(dx)/ANSWER_AT)));deck.classList.toggle('dragging',!!dx);
+  };
+  dragSideways(card,{move,drop:dx=>{
+    if(Math.abs(dx)<ANSWER_AT) {
+      card.style.transform='';card.style.setProperty('--pull','0');return;
+    }
+    const answer=()=>{deck.classList.remove('dragging');answerRequest(session,request,dx>0?'Allow once':'Deny');};
+    if(calmMotion()) return answer();
+    card.inert=true;card.style.transform=`translateX(${Math.sign(dx)*130}%) rotate(${Math.sign(dx)*14}deg)`;
+    setTimeout(answer,200);
+  },settled:()=>deck.classList.remove('dragging')});
+}
 function showAgents(filter,search=false) {
   modal('agents',search?'Search':filter.title);
+  if(filter===inboxFilters.inReview) {
+    const deck=el('div'),empty=el('p','notice',filter.empty);deck.id='requests';panel.append(deck,empty);
+    refreshAgents=()=>{showRequests(deck);empty.hidden=!deck.hidden;};
+    return refreshAgents();
+  }
   const rows=el('div');panel.append(rows);
   const threads=()=>search?[...workspacePaths().map(cwd=>({cwd})),...activeThreads()]:activeThreads();
   refreshAgents=historyRows(rows,threads,{...filter,search,flat:filter!==inboxFilters.allAgents});
+  if(filter===inboxFilters.attention) {
+    const deck=el('div'),refreshRows=refreshAgents;deck.id='requests';panel.prepend(deck);
+    refreshAgents=()=>{showRequests(deck);refreshRows();};showRequests(deck);
+  }
   if(search) rows.querySelector('input').focus();
 }
 function workspacePaths() {
@@ -427,7 +490,7 @@ function showSnooze(t) {
 // Subagents are archived with their parent.
 function archiveThread(t) {
   if(threadWorking(t)) return toast('Wait for this thread and its subagents to finish before archiving.');
-  const family=subtree(t).filter(row=>!row.archivedAt),time=Date.now();
+  const family=subtree(t).filter(row=>!row.archivedAt),time=Date.now(),results=family.map(row=>row.result);
   for(const row of family) {row.archivedAt=time;delete row.result;}
   close();
   if(family.some(row=>row.session===current?.session)) {
@@ -435,7 +498,71 @@ function archiveThread(t) {
     persistDraft();rpc('release');current=null;epoch++;store('active','');
     projects();
   }
-  refreshThreadViews();toast('Thread archived.');
+  refreshThreadViews();
+  toast('Thread archived.',()=>{
+    if(t.archivedAt!==time) return;
+    family.forEach((row,i)=>{if(results[i] && row.archivedAt===time) row.result=results[i];});
+    unarchiveThread(t);
+  });
+}
+const calmMotion=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
+// Follows the finger sideways and leaves vertical scrolling alone. `drop` gets the
+// distance and the speed (px/ms) away from the start; `settled` runs once back in place.
+function dragSideways(node,{move,drop,settled}) {
+  let id=null,startX,startY,lastX,lastTime,speed,dx=0,active=false,dragged=false,away=false;
+  node.addEventListener('pointerdown',e=>{
+    if(id!==null || e.button) return;
+    // Pick up a node that is still springing back from where it is.
+    dx=away?new DOMMatrix(getComputedStyle(node).transform).m41:0;
+    id=e.pointerId;lastX=e.clientX;startX=e.clientX-dx;startY=e.clientY;lastTime=e.timeStamp;speed=0;
+    active=dragged=!!dx;
+    if(active) {node.style.transition='none';move(dx);}
+  });
+  node.addEventListener('pointermove',e=>{
+    if(e.pointerId!==id) return;
+    const x=e.clientX-startX,y=Math.abs(e.clientY-startY);
+    if(!active) {
+      if(y>10 && y>Math.abs(x)) {id=null;return;} // Scrolling.
+      if(Math.abs(x)<10) return;
+      active=dragged=away=true;startX+=Math.sign(x)*10;node.setPointerCapture(id);node.style.transition='none';
+    }
+    if(e.timeStamp>lastTime) speed=.6*(e.clientX-lastX)/(e.timeStamp-lastTime)+.4*speed;
+    lastX=e.clientX;lastTime=e.timeStamp;dx=e.clientX-startX;move(dx);
+  });
+  const end=e=>{
+    if(e.pointerId!==id) return;
+    id=null;if(!active) return;
+    active=false;node.style.transition='';
+    drop(e.type==='pointerup'?dx:0,e.timeStamp-lastTime>80?0:speed*Math.sign(dx));
+  };
+  node.addEventListener('pointerup',end);node.addEventListener('pointercancel',end);
+  node.addEventListener('transitionend',e=>{if(e.target===node && !node.style.transform && !active) {away=false;settled?.();}});
+  // Letting go of a drag isn't a tap.
+  node.addEventListener('click',e=>{if(dragged) {dragged=false;e.stopPropagation();e.preventDefault();}},true);
+}
+// Drag an Inbox thread sideways to archive it. One that is still working only gives a little.
+function swipeToArchive(item,t) {
+  const wrap=el('div','swipe'),under=el('div','swipe-under');
+  under.setAttribute('aria-hidden','true');under.append(icon('archive'),el('span','','Archive'));wrap.append(under,item);
+  const move=dx=>{
+    const blocked=threadWorking(t);
+    item.style.transform=`translateX(${blocked?dx/5:dx}px)`;
+    wrap.dataset.side=blocked || !dx?'':dx>0?'right':'left';wrap.classList.toggle('armed',!blocked && Math.abs(dx)>=88);
+  };
+  dragSideways(item,{move,drop:(dx,toward)=>{
+    const far=Math.abs(dx)>=88 && toward>-.2 || Math.abs(dx)>24 && toward>.5;
+    if(!far || threadWorking(t)) {
+      item.style.transform='';
+      if(far) toast('Wait for this thread and its subagents to finish before archiving.');
+      return;
+    }
+    if(calmMotion()) return archiveThread(t);
+    wrap.inert=true;item.style.transform=`translateX(${Math.sign(dx)*100}%)`;
+    wrap.style.height=wrap.offsetHeight+'px';void wrap.offsetHeight;
+    wrap.classList.add('leaving');wrap.style.height='0px';
+    setTimeout(()=>archiveThread(t),260);
+  },settled:()=>{wrap.dataset.side='';}});
+  return wrap;
 }
 // Restores the subagents archived along with it, and any archived parents so a
 // visible thread never hangs off a hidden one.

@@ -37,6 +37,7 @@ const veil=$('veil'), drawer=$('sheet'), grip=$('grip'), shade=$('shade');
 const ideas=[['plus','Implement a feature','Implement the following feature: '],['edit','Fix a bug','Find and fix the cause of this issue: '],['check','Run project checks','Find the project’s test commands and run the checks. Report any failures.']];
 let recent=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map(); // Session -> status, independent of the displayed transcript.
+const requests=new Map(); // Session -> the approval it waits for, oldest first.
 let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, levels;
 let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOpenedCursorUrl='';
 const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude',codex:'Codex',antigravity:'Antigravity'};
@@ -146,10 +147,13 @@ function page(id) {
   for(const item of ['setup','projects','chat','shell','editor','preferences','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
 }
-function toast(text) {
+function toast(text,undo) {
   clearTimeout(toastTimer);
-  $('toast').textContent=text;$('toast').classList.add('show');
-  toastTimer=setTimeout(()=>$('toast').classList.remove('show'),3000);
+  const hide=()=>$('toast').classList.remove('show');
+  $('toast').textContent=text;$('toast').classList.toggle('action',!!undo);
+  if(undo) $('toast').append(button('Undo',()=>{clearTimeout(toastTimer);hide();undo();},''));
+  $('toast').classList.add('show');
+  toastTimer=setTimeout(hide,undo?5000:3000);
 }
 let trigger, drag, spring;
 function backSheet() {
@@ -530,6 +534,7 @@ function filterList(container,items,placeholder,render,{search=false,match,empty
 // thread is reopened or starts a new task.
 function setRun(session,status,result=null) {
   if(status) runs.set(session,status);else runs.delete(session);
+  if(status!=='Review') requests.delete(session);
   const thread=recent.find(t=>t.session===session);
   // Activity reopens a settled thread. Approvals and failures wake a snoozed one.
   let moved=false;
@@ -592,7 +597,7 @@ function historyRows(container,threads=activeThreads,options={}) {
     },marked);
     if(options.tree) item.style.setProperty('--depth',String(t.depth || 0));
     item.oncontextmenu=e=>{e.preventDefault();showThreadMenu(t);};
-    return item;
+    return options.inbox?swipeToArchive(item,t):item;
   },{...options,search:options.inbox?null:options.search,onQuery:value=>query=value});
 }
 function uuid(){
@@ -1075,24 +1080,26 @@ function syncApproval() {
   }
   if(approval) $('deny').textContent=hasReason()?'Deny and send':'Deny';
 }
+function requestBody({body,action}) {
+  const command=tools.commandBox(body,!action);
+  if(body.length<=150 && body.split('\n').length<=3) return [command];
+  // Never cut a command short without saying so.
+  command.classList.add('clipped');
+  const full=action?'Show all':'Show full command';
+  const more=button(full,()=>{
+    const clipped=command.classList.toggle('clipped');
+    more.textContent=clipped?full:'Show less';more.setAttribute('aria-expanded',String(!clipped));
+  },'approval-more');
+  more.setAttribute('aria-expanded','false');return [command,more];
+}
 function approvalCard(dock,request) {
-  const {body,title,action,grant='commands'}=request;
+  const {title,action,grant='commands'}=request;
   request.draft=draftState();
   const question=action?'Allow this action?':'Run this command?';
-  const heading=el('h2','',title || question),command=tools.commandBox(body,!action),actions=el('div','approval-actions');
+  const heading=el('h2','',title || question),actions=el('div','approval-actions');
   heading.id='approvalTitle';
   if(title) dock.append(el('small','',question));
-  dock.append(heading,command);
-  // Never cut a command short without saying so.
-  if(body.length>150 || body.split('\n').length>3) {
-    command.classList.add('clipped');
-    const full=action?'Show all':'Show full command';
-    const more=button(full,()=>{
-      const clipped=command.classList.toggle('clipped');
-      more.textContent=clipped?full:'Show less';more.setAttribute('aria-expanded',String(!clipped));
-    },'approval-more');
-    more.setAttribute('aria-expanded','false');dock.append(more);
-  }
+  dock.append(heading,...requestBody(request));
   const deny=button('Deny',()=>decide(request,'Deny'),'secondary');deny.id='deny';
   actions.append(deny,button('Allow once',()=>decide(request,'Allow once'),'primary'));
   dock.append(actions,button(`Allow all ${grant} for this task`,()=>decide(request,'Allow for task'),'approval-all'));
@@ -1299,13 +1306,14 @@ function background(e) {
   const title=recent.find(t=>t.session===session)?.title || 'Another thread';
   if(e.kind==='ready' && e.busy) setRun(session,'Running');
   if(e.kind==='approval') {
-    setRun(session,'Review');toast('Approval needed: '+title);
+    requests.set(session,e);setRun(session,'Review');toast('Approval needed: '+title);
   }
   if(e.kind==='idle' || e.kind==='closed' || (e.kind==='error' && e.command==='prompt')) {
     setRun(session,null,e.aborted?null:e.failed || e.error?'Failed':'Finished');
     if(e.kind==='idle') store('pending:'+session,'');
     toast((e.aborted?'Stopped':e.failed || e.error?'Failed':'Done')+': '+title);
   }
+  if(e.kind==='error' && e.command==='decision') toast(`${title}: ${e.error}`);
   if(e.kind==='steered') steering.delete(e.id);
   if(e.kind==='error' && e.command==='steer') {
     const payload=steering.get(e.id);steering.delete(e.id);
@@ -1345,7 +1353,7 @@ window.receive=e=>{
     case 'offline':
       // Keep unsent photos in memory for the same thread across a key change.
       if(standalone() && current && images.length) reconnectImages={session:current.session,images};
-      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();syncThought();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
+      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();requests.clear();syncThought();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
       if(standalone()) {
@@ -1375,7 +1383,7 @@ window.receive=e=>{
         }
         $('providerIntro').hidden=!!provider;
       }
-      runs.clear();
+      runs.clear();requests.clear();
       rememberAgents(e.subagents || []);
       for(const [session,result] of Object.entries(e.results || {})) setRun(session,null,result);
       for(const [session,waiting] of Object.entries(e.runs || {})) setRun(session,waiting?'Review':'Running');
@@ -1435,7 +1443,7 @@ window.receive=e=>{
       sync();following=true;scroll();applyWantedLevel();requestRing();break;
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
-      approval=e;setRun(current.session,'Review');updateActivity();
+      approval=e;requests.set(current.session,e);setRun(current.session,'Review');updateActivity();
       if(editorOpen()) toast('Approval needed. Go back to the thread to answer.');break;
     case 'steered':steering.delete(e.id);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;

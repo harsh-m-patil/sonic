@@ -301,8 +301,9 @@ async function main() {
   socket.write(hello+'\n');
   if((await input.next()).value!==reply) {clearTimeout(timeout);login?.close();socket.destroy();return;}
   clearTimeout(timeout);
-  // Only the selected view accepts commands. Other running sessions retain
-  // their own harness and approval gate, but don't stream transcripts to Android.
+  // Only the selected view accepts commands, except answers to approvals. Other
+  // running sessions retain their own harness and approval gate, but don't stream
+  // transcripts to Android.
   const threads=new Map();
   let selected,disconnected=false;
   const send=obj=>!socket.destroyed && socket.write(JSON.stringify(obj)+'\n');
@@ -440,6 +441,12 @@ async function main() {
         }
         else if(type==='cursor_auth_logout') {
           respond({cursor:await cursorAuth.logout()});
+        }
+        // The Inbox answers approvals without opening their thread. The harness
+        // rejects an answer whose request isn't the one it is waiting on.
+        else if(type==='decision' && session!==child?.session && threads.has(session)) {
+          const thread=threads.get(session);
+          await thread.opening;await thread.command(req);
         }
         else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) throw Error('Open a project first.');
         else if(type==='set_approvals') {

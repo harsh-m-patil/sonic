@@ -252,6 +252,21 @@ test('subagent tool creates a steerable child, resumes one approval and returns 
   assert.equal((await until('answer')).body,'Parent summary');
 });
 
+test('an approval can be answered without opening its thread', {timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  await mockProvider(t,home,({messages})=>messages.some(m=>m.role==='tool')?{content:'done'}:{command:'echo yes > answered.txt'});
+  const a=randomUUID(),b=randomUUID(),open=(session,epoch)=>send({type:'open',cwd:home,session,epoch});
+  open(a,1);await until('ready');send({type:'prompt',session:a,epoch:1,message:'go'});
+  const {id}=await until('approval');
+  open(b,2);await until('ready');
+  send({type:'decision',session:a,epoch:2,request:'stale',value:'Allow once'});
+  const error=await until('error');assert.equal(error.command,'decision');assert.equal(error.session,a);
+  assert(!fs.existsSync(path.join(home,'answered.txt')));
+  send({type:'decision',session:a,epoch:2,request:id,value:'Allow once'});
+  assert.equal((await until('idle')).session,a);
+  assert.equal(fs.readFileSync(path.join(home,'answered.txt'),'utf8'),'yes\n');
+});
+
 test('manual subagents inherit the selected model, have isolated gates and enforce the depth limit', {timeout:30000},async t=>{
   const {home,next,until,send}=await connect(t);await next('connected');
   const requests=await mockProvider(t,home,()=>({command:'echo gated'}));

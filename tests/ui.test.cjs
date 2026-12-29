@@ -406,8 +406,8 @@ test('inbox cards track live approvals, completed replies and failures without s
   const cards=[...$('recent').querySelectorAll('.row')];
   assert.deepEqual(cards.map(used),Array(4).fill('#harness-pi'));
   assert.deepEqual(cards.map(row=>row.querySelector('[data-tone] use')?.getAttribute('href')),['#doneIcon',undefined,'#promptIcon','#warningIcon']);
-  $('close').click();$('attention').click();assert.equal($('content').querySelectorAll('.row').length,2);
-  $('content').querySelector('.row').click();assert.equal(sent.at(-1).session,'a');emit('ready',{session:'a'});
+  $('close').click();$('attention').click();assert.equal($('content').querySelectorAll('.threads .row').length,2);
+  $('content').querySelector('.threads .row').click();assert.equal(sent.at(-1).session,'a');emit('ready',{session:'a'});
   const restored=app([],false,local);restored.emit('connected',{home,results:{c:'Finished'}});
   restored.emit('ready',{session:'a'});restored.window.goBack();restored.$('attention').click();
   assert.match(restored.$('content').textContent,/Task c.*Finished.*Task d.*Failed/);
@@ -1204,6 +1204,54 @@ test('archived threads leave every list, keep their state and come back with the
   [...$('content').querySelectorAll('.row')].find(row=>/Worker/.test(row.textContent)).click();
   assert(stored().every(t=>!t.archivedAt));assert($('archived').hidden);
   assert.match($('recent').textContent,/Task/);assert.equal(sent.length,0);
+});
+
+// A sideways drag in two moves, held still before letting go.
+function slide(window,node,to,waits) {
+  const at=(type,x,time)=>{
+    const e=new window.Event(type);Object.assign(e,{pointerId:1,button:0,clientX:x,clientY:0});
+    Object.defineProperty(e,'timeStamp',{value:time});node.dispatchEvent(e);
+  };
+  node.setPointerCapture=()=>{};
+  at('pointerdown',200,0);at('pointermove',200+to/2,50);at('pointermove',200+to,100);at('pointerup',200+to,300);
+  for(const cb of waits.splice(0)) cb();
+}
+const layout={DOMMatrix:class {m41=0;},getComputedStyle:()=>({transform:'none'})};
+
+test('approvals open as a deck, swiped right to allow and left to deny',()=>{
+  const waits=[],{window,$,emit,sent}=app(['a','b','c'].map(session=>({session,cwd:home,title:'Task '+session})),false,undefined,{...layout,setTimeout:cb=>waits.push(cb)});
+  emit('connected',{home,runs:{a:false,b:false,c:false}});emit('idle',{session:'c',failed:true});
+  emit('approval',{session:'b',id:'q1',title:'Run tests',body:'npm test'});
+  const cards=()=>[...$('requests').children],last=()=>{const {type,session,request,value}=sent.at(-1);return [type,session,request,value];};
+  $('attention').click();const first=cards()[0];
+  assert.match($('content').textContent,/Run tests.*Task c/,'approvals come before results');
+  assert.equal([...first.querySelectorAll('button')].some(b=>/Allow|Deny/.test(b.textContent)),false);
+  emit('approval',{session:'a',id:'q2',body:'one\ntwo\nthree\nfour'});
+  assert.equal(cards()[0],first,'a new request leaves the card in hand alone');
+  assert(cards()[1].inert);assert(cards()[1].querySelector('.approval-more'));
+  slide(window,first,60,waits);assert(!sent.some(r=>r.type==='decision'),'a short drag springs back');
+  slide(window,first,200,waits);assert.deepEqual(last(),['decision','b','q1','Allow once']);
+  $('close').click();$('inReview').click();assert.equal(cards().length,1);assert(!cards()[0].inert);
+  slide(window,cards()[0],-200,waits);assert.deepEqual(last(),['decision','a','q2','Deny']);
+  assert($('requests').hidden);assert(!$('content').querySelector('.notice').hidden);assert(!sent.some(r=>r.type==='open'));
+  emit('approval',{session:'a',id:'q3',body:'ls'});assert.equal(cards().length,1);
+  emit('idle',{session:'a',aborted:true});assert($('requests').hidden,'a stopped thread asks nothing');
+  // After a restart the command is unknown, so it can only be opened.
+  emit('connected',{home,runs:{a:true}});$('inReview').click();assert.equal(cards()[0].querySelector('.output'),null);
+  cards()[0].querySelector('.row').click();assert.equal(sent.at(-1).type,'open');
+});
+
+test('dragging an inbox thread archives it, with undo',()=>{
+  const waits=[],{window,$,emit,local}=app([{session:'a',cwd:home,title:'Alpha',time:Date.now(),result:'Failed'},{session:'b',cwd:home,title:'Beta',time:Date.now()}],false,undefined,
+    {...layout,setTimeout:cb=>waits.push(cb)});
+  emit('connected',{home,runs:{b:false}});
+  const find=name=>[...$('recent').querySelectorAll('.row')].find(r=>r.textContent.includes(name));
+  const archived=()=>JSON.parse(local.get('threads')).filter(t=>t.archivedAt).map(t=>t.session);
+  slide(window,find('Alpha'),-50,waits);assert.deepEqual(archived(),[],'a short drag springs back');
+  slide(window,find('Beta'),-200,waits);assert.deepEqual(archived(),[],'a working thread stays');
+  slide(window,find('Alpha'),-200,waits);assert.deepEqual(archived(),['a']);assert.equal(find('Alpha'),undefined);
+  $('toast').querySelector('button').click();
+  assert.deepEqual(archived(),[]);assert(find('Alpha'));assert.equal($('attentionCount').textContent,'1','undo brings its result back');
 });
 
 test('archiving the open thread releases its session and returns to the inbox',()=>{
