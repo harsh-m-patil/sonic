@@ -14,7 +14,7 @@ function terminalTheme() {
   const style=getComputedStyle(document.documentElement),color=name=>style.getPropertyValue('--'+name).trim();
   // Programs assume white text stands out, so it is dark in the light theme.
   const theme={black:color(document.documentElement.dataset.theme==='light'?'ink':'raised'),brightBlack:color('soft'),white:color('dim'),brightWhite:color('ink'),
-    background:color('bg'),foreground:color('ink'),cursor:color('accent'),cursorAccent:color('bg'),selectionBackground:color('tint')};
+    background:color('bg'),foreground:color('ink'),cursor:color('accent'),cursorAccent:color('bg'),selectionBackground:color('tint'),selectionForeground:color('ink')};
   for(const [name,value] of [['Red','failed'],['Green','done'],['Yellow','attention'],['Blue','working'],['Magenta','review'],['Cyan','hl-string']])
     theme[name.toLowerCase()]=theme['bright'+name]=color(value);
   return theme;
