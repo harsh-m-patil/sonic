@@ -79,7 +79,10 @@ function attachmentResult(e) {
   }
   if(e.data) {
     if(images.length>=imageLimit) toast('Attach up to three images per message.');
-    else images.push({type:'image',mimeType:'image/jpeg',data:e.data});
+    else {
+      const image={type:'image',mimeType:'image/jpeg',data:e.data};
+      images.push(image);rpc('store_image',{image});
+    }
   }
   setImages(images);
 }

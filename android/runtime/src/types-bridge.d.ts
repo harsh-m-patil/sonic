@@ -6,6 +6,7 @@ interface BridgeProcessError extends Error { code?: string | number; stderr?: st
 
 /** A request from the WebView after JSON.parse, with the fields the bridge reads. */
 interface BridgeRequest extends SonicRequest {
+  image?: NonNullable<SonicRequest['images']>[number];
   cwd?: string; name?: string; url?: string; approvals?: string; model?: ModelInfo;
   cols?: number; rows?: number; size?: number;
 }

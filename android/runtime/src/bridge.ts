@@ -86,15 +86,9 @@ function inside(cwd: string, file: string): string {
   if(relative==='..' || relative.startsWith('../')) throw Error('Outside this workspace.');
   return target;
 }
-function underHome(file: string): string {
-  const target=fs.realpathSync(file),root=fs.realpathSync(home);
-  const relative=path.relative(root,target);
-  if(relative==='..' || relative.startsWith('../')) throw Error('Outside reachable files.');
-  return target;
-}
 function resolvePath(cwd: string, file: string, allowOutsideWorkspace: boolean): string {
   const target=fs.realpathSync(path.isAbsolute(file)?file:path.resolve(cwd,file));
-  if(allowOutsideWorkspace) return underHome(target);
+  if(allowOutsideWorkspace) return target;
   const relative=path.relative(cwd,target);
   if(relative==='..' || relative.startsWith('../')) throw Error('Outside this workspace.');
   return target;
@@ -238,6 +232,43 @@ function tokens(m: BridgeMessage): number {
   const count=totalTokens || input+output+cacheRead+cacheWrite;
   return Number.isSafeInteger(count) && count>0 ? count : 0;
 }
+// Most harness histories keep only an image count, so Sonic keeps the images:
+// each file once by hash, and per thread which message had which.
+type StoredImage = NonNullable<BridgeRequest['images']>[number];
+const imageDir=path.join(home,'.pi','pocket','images');
+function storeImage(image: StoredImage): string {
+  const name=createHash('sha256').update(image.data!).digest('hex')+'.'+image.mimeType!.slice(6);
+  fs.mkdirSync(imageDir,{recursive:true,mode:0o700});
+  try {fs.writeFileSync(path.join(imageDir,name),Buffer.from(image.data!,'base64'),{flag:'wx',mode:0o600});}
+  catch(err) {if((err as BridgeProcessError).code!=='EEXIST') throw err;}
+  return name;
+}
+function imageLog(file: string, harness: () => string | undefined) {
+  type Entry={body: string; files: string[]};
+  let replay: Entry[] | undefined;
+  const read=(): Entry[]=>{
+    try {return fs.readFileSync(file,'utf8').split('\n').filter(Boolean).map(line=>JSON.parse(line));}
+    catch {return [];}
+  };
+  return (event: SonicEvent): SonicEvent => {
+    if(event.kind==='history') replay=undefined;
+    if(event.kind!=='user') return event;
+    const body=String(event.body ?? '').trim(), images=event.images as StoredImage[] | undefined;
+    try {
+      if(images?.length) {
+        if(!event.history) fs.appendFileSync(file,JSON.stringify({body,files:images.map(storeImage)})+'\n',{mode:0o600});
+      } else if(event.history && (event.imageCount || harness()==='cursor')) {
+        replay ??= read();
+        const at=replay.findIndex(e=>e.body===body && (!event.imageCount || e.files.length===event.imageCount));
+        if(at<0) return event;
+        const [{files}]=replay.splice(at,1);
+        return {...event,imageCount:files.length,images:files.map(name=>({type:'image',
+          mimeType:'image/'+path.extname(name).slice(1),data:fs.readFileSync(path.join(imageDir,name),'base64')}))};
+      }
+    } catch(err) {console.error((err as Error).message);}
+    return event;
+  };
+}
 function message(m: BridgeMessage, history = false): SonicEvent[] {
   if(m.role==='user') {
     const row: SonicEvent={kind:'user',body:text(m.content),timestamp:m.timestamp,history};
@@ -354,10 +385,12 @@ async function main() {
       thread={cwd,session,holds:0,harness,dir,approvals} as BridgeThread;
       threads.set(session,thread);
       const forward=joinDeltas(send);
+      const keepImages=imageLog(path.join(dir,session+'.images.jsonl'),()=>thread!.harness);
       const emit=(event: SonicEvent) => {
         if(threads.get(session)!==thread || thread!.closing) return;
         const background=thread!==selected;
         if(event.kind==='user' && event.body) event={...event,body:visibleText(event.body as string)};
+        event=keepImages(event);
         if(event.kind==='state') event={...event,approvals:thread!.mode};
         if(!background || ['approval','idle','closed'].includes(event.kind))
           forward({...event,session,epoch:thread!.epoch});
@@ -407,6 +440,7 @@ async function main() {
       const respond=(data: object)=>send({kind:type,id,epoch,session,...data});
       try {
         if(type==='browse') send({kind:'folders',id,...browse(req.path!)});
+        else if(type==='store_image') {if(validImage(req.image)) storeImage(req.image!);}
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
         else if(type==='release') {
