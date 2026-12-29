@@ -379,7 +379,7 @@ function projects() {
   // A new thread with an unsent draft doesn't have a history row yet.
   if(current && draft.value.trim() && !recent.some(t=>t.session===current.session)) saveThread();
   close();page('projects');updateInbox();
-  refreshFolders();historyRows($('recent'),activeThreads,INBOX_THREADS);scheduleWake();
+  refreshFolders();historyRows($('recent'),inboxThreads,INBOX_THREADS);refreshRoutineSection();scheduleWake();
 }
 function refreshFolders() {
   $('projectList').replaceChildren(...[...pinned].map(cwd=>folderRow(cwd)));
@@ -485,7 +485,7 @@ function subtree(t,seen=new Set()) {
 const threadWorking=t=>subtree(t).some(row=>runs.has(row.session));
 function refreshThreadViews() {
   saveRecent();updateMenu();
-  if(!$('projects').hidden) {refreshFolders();historyRows($('recent'),activeThreads,INBOX_THREADS);updateInbox();}
+  if(!$('projects').hidden) {refreshFolders();historyRows($('recent'),inboxThreads,INBOX_THREADS);refreshRoutineSection();updateInbox();}
   scheduleWake();
 }
 // Moves a thread out of Snoozed when its time comes while the app is open.

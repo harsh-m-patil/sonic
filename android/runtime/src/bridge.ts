@@ -388,12 +388,20 @@ async function main() {
       const keepImages=imageLog(path.join(dir,session+'.images.jsonl'),()=>thread!.harness);
       const emit=(event: SonicEvent) => {
         if(threads.get(session)!==thread || thread!.closing) return;
+        // An unattended run answers for the user, after the harness has finished asking.
+        if(event.kind==='approval' && thread!.autoDeny) {
+          const request=event.id as string;
+          setImmediate(()=>thread!.command({type:'decision',request,value:'Deny'}).catch((err: Error)=>console.error(err.message)));
+          return;
+        }
         const background=thread!==selected;
         if(event.kind==='user' && event.body) event={...event,body:visibleText(event.body as string)};
         event=keepImages(event);
         if(event.kind==='state') event={...event,approvals:thread!.mode};
         if(!background || ['approval','idle','closed'].includes(event.kind))
           forward({...event,session,epoch:thread!.epoch});
+        // A routine run stays open until its first turn ends.
+        if(thread!.routine && (event.kind==='idle' || event.kind==='closed')) {thread!.routine=false;thread!.holds--;}
         if(event.kind==='closed') release(thread!);
         else if(event.kind==='idle') retire(thread!);
       };
@@ -416,10 +424,26 @@ async function main() {
     await thread.replay();
     saveCodeCache();
   }
+  // A scheduled prompt in a new thread. Nothing selects or replays it.
+  async function runRoutine({cwd,session,harness,model,level,approvals,unattended,message}: BridgeRequest) {
+    const thread=await acquire(folder(cwd!),session!,undefined,harness,approvals);
+    try {
+      thread.autoDeny=unattended==='deny';
+      if(model) await thread.command({type:'set_model',provider:model.provider,modelId:model.id});
+      // The level is a preference: a model that no longer offers it still runs.
+      if(level) await thread.command({type:'set_thinking_level',level}).catch(()=>{});
+      thread.routine=true;
+      await thread.command({type:'prompt',message});
+    } catch(err) {
+      thread.routine=false;thread.holds--;retire(thread);
+      throw err;
+    }
+  }
   // With `wait`, resolves to the child's final report. Without it, once the child has started.
   async function launch(info: SubagentChild, task: string, wait?: {signal?: AbortSignal}): Promise<string | undefined> {
     const {session,cwd,harness}=info;
     const child=await acquire(cwd,session,{info},harness);
+    child.autoDeny=threads.get(info.parent)?.autoDeny;
     try {
       wait?.signal?.throwIfAborted();
       const submission=await child.startTask(task);
@@ -443,6 +467,7 @@ async function main() {
         else if(type==='store_image') {if(validImage(req.image)) storeImage(req.image!);}
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
+        else if(type==='routine') runRoutine(req).catch((err: unknown)=>send({kind:'error',command:'prompt',session,error:(err as Error).message}));
         else if(type==='release') {
           // An archived thread gives up its idle session.
           if(child && child.session===session) {selected=null;retire(child);}
@@ -504,6 +529,8 @@ async function main() {
           if((type==='prompt' || type==='steer') && req.images!=null &&
              (!Array.isArray(req.images) || req.images.length>3 || !req.images.every(validImage)))
             throw Error('Use up to three PNG, JPEG, WebP or GIF images, 1 MiB each.');
+          // Once the user joins in, they answer approvals themselves.
+          if(type==='prompt' || type==='steer') child.autoDeny=false;
           if(req.skills && (type==='prompt' || type==='steer')) req.message=await withSkills(child,req.message!,req.skills);
           // Preparing a subagent can start another harness. Keep serving requests.
           if(type==='subagent') child.command(req).catch(fail);

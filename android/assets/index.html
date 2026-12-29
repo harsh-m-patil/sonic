@@ -20,6 +20,7 @@
 <script src="attachments.js" defer></script>
 <script src="inbox.js" defer></script>
 <script src="login.js" defer></script>
+<script src="routines.js" defer></script>
 <script src="harness.js" defer></script>
 <script src="effort.js" defer></script>
 <script src="fuzzy.js" defer></script>
@@ -178,6 +179,11 @@
   <div class="line group-title"><h2>Threads</h2><button id="allAgents">All <b id="allCount"></b><svg aria-hidden="true"><use href="#right"/></svg></button></div>
   <div id="recent"></div>
   <button id="archived" class="section-head shelf" hidden><svg aria-hidden="true"><use href="#archive"/></svg><span>Archived <b id="archivedCount"></b></span><svg aria-hidden="true"><use href="#right"/></svg></button>
+  <div id="routineSection">
+   <div class="line group-title"><h2>Routines</h2><button id="newRoutine" aria-label="New routine"><svg><use href="#plus"/></svg></button></div>
+   <div id="routineRuns"></div>
+   <button id="allRoutines" class="row"><svg><use href="#clock"/></svg><span>New routine</span></button>
+  </div>
   <div class="line group-title"><h2>Projects</h2><button id="addProject" aria-label="Add a project folder"><svg><use href="#addFolder"/></svg></button></div>
   <div id="projectList"></div>
   <button id="newProject" class="row"><svg><use href="#plus"/></svg>New Project</button>
@@ -301,6 +307,7 @@
   <hr>
   <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Files</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
+  <button class="row" id="makeRoutine"><svg><use href="#clock"/></svg>Make routine</button>
   <button class="row" id="threadTerminal"><svg><use href="#terminal"/></svg>Terminal</button>
   <hr>
   <button class="row" id="threadState"><svg><use href="#pin"/></svg>Manage thread<svg><use href="#right"/></svg></button>

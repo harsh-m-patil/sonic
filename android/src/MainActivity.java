@@ -89,7 +89,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","vendor/marked.js","vendor/highlight.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","vendor/editor.js","onboarding.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                for(String asset:new String[]{"index.html","vendor/marked.js","vendor/highlight.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","attachments.js","inbox.js","login.js","routines.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","vendor/editor.js","onboarding.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -251,6 +251,22 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean keepAwake() {return pocket.keepAwake();}
         @JavascriptInterface public void setKeepAwake(boolean on) {runOnUiThread(()->pocket.keepAwake(on));}
         @JavascriptInterface public void diagnostics() {runOnUiThread(()->{if(web!=null) showReport();});}
+        @JavascriptInterface public String routines() {return pocket.routines.json();}
+        @JavascriptInterface public String routineTimes(String id,String type,String spec) {return pocket.routines.upcoming(id,type,spec);}
+        @JavascriptInterface public String saveRoutine(String routine) {
+            String problem=pocket.routines.save(routine,bundledRuntime()?"bundled":"termux");
+            if(problem.isEmpty()) runOnUiThread(()->pocket.routinesChanged());
+            return problem;
+        }
+        @JavascriptInterface public String pauseRoutine(String id,boolean paused) {
+            String problem=pocket.routines.pause(id,paused);
+            if(problem.isEmpty()) runOnUiThread(()->pocket.routinesChanged());
+            return problem;
+        }
+        @JavascriptInterface public void deleteRoutine(String id) {
+            pocket.routines.delete(id);runOnUiThread(()->pocket.routinesChanged());
+        }
+        @JavascriptInterface public void runRoutine(String id) {runOnUiThread(()->pocket.routineDue(id,true));}
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
         @JavascriptInterface public void disconnect() {runOnUiThread(()->pocket.offline(""));}
         @JavascriptInterface public void notifications() {

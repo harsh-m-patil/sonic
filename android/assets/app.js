@@ -859,6 +859,7 @@ function catalogResult(e) {
   else if(/not signed in/i.test(e.error || '')) setAgent(e.harness,'signed_out');
   else checkAgents(); // Listing may have just installed it.
   refreshSettings(e.harness);
+  routineCatalog(e.harness);
   if(pickerShows(e.harness)) renderPicker();
 }
 function liveModels(result) {
@@ -1371,6 +1372,7 @@ window.receive=e=>{
     if(e.busy) toast(`${HARNESSES[agentHarness(t)]} subagent: ${t.title}`);
     return;
   }
+  if(e.kind==='routines') return routinesChanged();
   if(e.kind==='attachment' && e.epoch===TERMINAL_PASTE) return pasteTerminal(e);
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
@@ -1431,6 +1433,7 @@ window.receive=e=>{
       rememberAgents(e.subagents || []);
       for(const [session,result] of Object.entries(e.results || {})) setRun(session,null,result);
       for(const [session,waiting] of Object.entries(e.runs || {})) setRun(session,waiting?'Review':'Running');
+      syncRoutines();
       const saved=JSON.parse(localStorage.getItem('active') || 'null');
       // A thread still waiting for its harness never reached the bridge, so the
       // live thread is an earlier one. Return to the choice.
@@ -1527,7 +1530,7 @@ setupRolling();
 // New installs start here, and an unfinished first run picks up where it was.
 if(canOnboard() && (localStorage.getItem('onboarding')==='1' || standalone() && localStorage.getItem('configured')==null && !recent.length))
   startRolling(standalone()?'hello':rollNext());
-try { setupInbox(); }
+try { setupInbox();setupRoutines(); }
 catch(err) {
   $('problem').textContent=err?.message || String(err);
   $('problem').hidden=false;
