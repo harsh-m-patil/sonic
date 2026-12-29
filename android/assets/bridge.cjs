@@ -1,5 +1,5 @@
 'use strict';
-// Executed as node -e <runtime bundle>. Secrets arrive on stdin.
+// Run from the APK by runtime-loader.cjs. Secrets arrive on stdin.
 // Only the bundled APK runtime owns embedded mode; Termux profiles may export SONIC_*.
 if(!process.env.SONIC_RUNTIME) delete process.env.SONIC_EMBEDDED;
 const embedded = process.env.SONIC_EMBEDDED==='1';

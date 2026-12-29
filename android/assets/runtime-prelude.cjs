@@ -1,5 +1,5 @@
 'use strict';
-// Shared requires for the concatenated Termux bridge bundle (single node -e script).
+// Shared requires for the concatenated runtime bundle. See runtime-files.txt.
 const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');

@@ -12,8 +12,6 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.concurrent.*;
-import java.util.zip.GZIPOutputStream;
-import android.util.Base64;
 
 // Own the authenticated socket independently of the Activity. While a user-
 // initiated run is in flight TaskService keeps this process in the foreground.
@@ -273,11 +271,11 @@ public final class Pocket extends Application {
             },3000);
         }
         void fail(String msg) {main.post(()->{if(current==this) offline(msg);});}
-        void launch(int port,String program,String keys) {
+        void launch(int port,String loader,String keys) {
             if(current!=this) return;
             Intent job=new Intent(COMMAND).setClassName("com.termux","com.termux.app.RunCommandService")
                 .putExtra(COMMAND+"_PATH",TERMUX+"usr/bin/node")
-                .putExtra(COMMAND+"_ARGUMENTS",new String[]{"-e",program,Integer.toString(port)})
+                .putExtra(COMMAND+"_ARGUMENTS",new String[]{"-e",loader,getApplicationInfo().sourceDir,Integer.toString(port)})
                 .putExtra(COMMAND+"_WORKDIR",TERMUX+"home")
                 .putExtra(COMMAND+"_BACKGROUND",true)
                 .putExtra(COMMAND+"_STDIN",keys+"\n")
@@ -285,7 +283,7 @@ public final class Pocket extends Application {
             try {if(startService(job)==null) fail("Termux command service not found.");}
             catch(RuntimeException e){fail("Could not start Termux: "+e.getMessage());}
         }
-        void launchEmbedded(int port,String script,String proof) throws IOException {
+        void launchEmbedded(int port,String loader,String proof) throws IOException {
             try(InputStream version=getAssets().open("runtime.id");InputStream zip=getAssets().open("runtime.zip")) {
                 byte[] id=new byte[64];new DataInputStream(version).readFully(id);
                 runtime=EmbeddedRuntime.install(getCodeCacheDir(),new File(getApplicationInfo().nativeLibraryDir),
@@ -294,7 +292,7 @@ public final class Pocket extends Application {
             if(current!=this) return;
             String login=ProviderKeys.payload(Pocket.this);
             File sink=new File("/dev/null");
-            child=EmbeddedRuntime.process(runtime,new File(getFilesDir(),"home"),new File(getCacheDir(),"tmp"),script,port)
+            child=EmbeddedRuntime.process(runtime,new File(getFilesDir(),"home"),new File(getCacheDir(),"tmp"),loader,getApplicationInfo().sourceDir,Integer.toString(port))
                 .redirectError(sink).start();
             if(current!=this) {child.destroyForcibly();return;}
             OutputStream in=child.getOutputStream();
@@ -324,29 +322,20 @@ public final class Pocket extends Application {
                 }
             } catch(IOException | JSONException e) {fail("Provider connection lost. Please reconnect.");}
         }
-        String program() throws IOException {
-            ByteArrayOutputStream out=new ByteArrayOutputStream();
-            byte[] bytes=new byte[4096];
-            for(String asset:new String[]{"runtime-prelude.cjs","sonic-path.cjs","cursor-sdk.cjs","cursor-auth.cjs","opencode-sdk.cjs","opencode-runtime.cjs","claude-sdk.cjs","antigravity-runtime.cjs","codex-runtime.cjs","harness.cjs","usage.cjs","terminal.cjs","subagent.cjs","fuzzy.js","composer.cjs","cursor.cjs","opencode.cjs","claude.cjs","antigravity.cjs","codex.cjs","limits.cjs","durable.cjs","providers.cjs","bridge.cjs"}) {
-                try(InputStream in=getAssets().open(asset)) {
-                    int size;
-                    while((size=in.read(bytes))!=-1) out.write(bytes,0,size);
-                    out.write('\n');
-                }
+        // The runtime stays in the APK, which Termux can read, so its size is not limited
+        // by the command line. Only this small loader is passed to node -e.
+        String loader() throws IOException {
+            try(InputStream in=getAssets().open("runtime-loader.cjs")) {
+                return new String(in.readAllBytes(),StandardCharsets.UTF_8);
             }
-            // The whole program is one process argument, limited to 128 KiB, so send it gzipped.
-            ByteArrayOutputStream packed=new ByteArrayOutputStream();
-            try(GZIPOutputStream gzip=new GZIPOutputStream(packed)) {out.writeTo(gzip);}
-            return "eval(require('node:zlib').gunzipSync(Buffer.from('"+
-                Base64.encodeToString(packed.toByteArray(),Base64.NO_WRAP)+"','base64')).toString())";
         }
         @Override public void run() {
             try {
-                String hello=secret(),reply=secret(),script=program();
+                String hello=secret(),reply=secret(),loader=loader();
                 listener=new ServerSocket(0,4,InetAddress.getByName("127.0.0.1"));
                 int port=listener.getLocalPort();
-                if(bundledRuntime()) launchEmbedded(port,script,hello+" "+reply);
-                else main.post(()->launch(port,script,hello+" "+reply));
+                if(bundledRuntime()) launchEmbedded(port,loader,hello+" "+reply);
+                else main.post(()->launch(port,loader,hello+" "+reply));
                 long end=SystemClock.elapsedRealtime()+15000;
                 while(current==this) {
                     int left=(int)(end-SystemClock.elapsedRealtime());

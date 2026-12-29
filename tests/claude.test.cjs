@@ -70,14 +70,11 @@ async function setup(t, {env = {}, install = true, platform = 'linux', fetch, ap
 const init = id => ({type: 'system', subtype: 'init', session_id: id});
 const done = (extra = {}) => ({type: 'result', subtype: 'success', is_error: false, usage: {input_tokens: 3, output_tokens: 2}, ...extra});
 
-test('the bridge still fits in one Linux command argument', () => {
-  // Termux starts it as `node -e <bundle>`; MAX_ARG_STRLEN is 128 KiB with the terminator.
-  const names = fs.readFileSync(path.join(__dirname, '../android/src/Pocket.java'), 'utf8')
-    .match(/new String\[\]\{("runtime-prelude[^}]+)\}/)[1].match(/[\w-]+\.c?js/g);
-  assert(names.includes('antigravity.cjs') && names.includes('claude.cjs') && names.includes('claude-sdk.cjs') && names.includes('subagent.cjs'));
-  const program = names.map(name => read(name)+'\n').join('');
-  const size = require('node:zlib').gzipSync(program).toString('base64').length+100; // Plus the loader.
-  assert(size < 128 * 1024, `${size} bytes`);
+test('every runtime source is listed for the bundle', () => {
+  const assets = path.join(__dirname, '../android/assets');
+  const listed = read('runtime-files.txt').trim().split('\n');
+  const sources = fs.readdirSync(assets).filter(name => name.endsWith('.cjs') && name !== 'runtime-loader.cjs');
+  assert.deepEqual(listed.filter(name => name !== 'fuzzy.js').sort(), sources.sort());
 });
 
 test('Claude is refused in the bundled runtime and explained when missing from Termux', async t => {
