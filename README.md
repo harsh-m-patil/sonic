@@ -1,6 +1,6 @@
 # Sonic
 
-An Android app for coding agents: Pi Durable built in, plus Cursor, OpenCode, Claude and Antigravity through Termux. The app and tools run on your phone. Prompts, relevant code and attachments go to your AI provider.
+An Android app for coding agents: Pi Durable built in, plus Cursor, OpenCode, Claude, Codex and Antigravity through Termux. The app and tools run on your phone. Prompts, relevant code and attachments go to your AI provider.
 
 ## Install
 
@@ -30,6 +30,7 @@ Pick a harness and model for each new thread. The harness is fixed once you send
 | Cursor | Browser, or `CURSOR_API_KEY` | No reasoning levels |
 | OpenCode | Configure providers in OpenCode | Version 2 only. No reasoning levels. `OPENCODE_SERVER_URL` uses your own server |
 | Claude | `claude auth login` | Uses your Claude settings, MCP servers and hooks. No plan mode |
+| Codex | ChatGPT in the browser, or `codex login` | Installs Termux’s `codex` package. Shares `~/.codex` with your terminal, including settings, MCP servers and rules. Commands run without Codex’s sandbox. No plan mode |
 | Antigravity | Google, paste the code back | Needs `agy` 1.5.1+. Separate profile from your terminal. No API keys or Vertex AI |
 
 Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build (about 350 MB) and patches it to run on Termux's glibc. Update it from **Settings → Agents → Claude**.
@@ -44,7 +45,7 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 - **Comments:** tap a line to comment on it, then tap a line number to extend the selection. Comments wait in the composer and go with your next message.
 - **Editing:** tap **Edit** in any open file. Sonic warns before replacing a file that changed after you opened it. Files up to 512 KB, UTF-8 only.
 - **Appearance:** **Settings → Appearance** sets light or dark, the code theme, and code size and wrapping.
-- **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev. The **Limits** tab shows how much of your Claude, Antigravity and OpenCode plans is used and when they reset. Cursor and Pi have no way to read theirs.
+- **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev. The **Limits** tab shows how much of your Claude, Codex, Antigravity and OpenCode plans is used and when they reset. Cursor and Pi have no way to read theirs.
 - **Terminal:** the terminal button in the Inbox opens a Termux shell in your home folder, and **⋯ → Terminal** opens one in the thread's project. Shells keep running until you type `exit` or Sonic disconnects.
 
 ## Security

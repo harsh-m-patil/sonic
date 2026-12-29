@@ -1,6 +1,6 @@
 'use strict';
 
-const HARNESSES = new Set(['pi', 'cursor', 'opencode', 'claude', 'antigravity']);
+const HARNESSES = new Set(['pi', 'cursor', 'opencode', 'claude', 'codex', 'antigravity']);
 
 // The APK's bundled tools ship Pi Durable only. The others run from Termux.
 function availableHarnesses() {
@@ -40,6 +40,7 @@ function resolveHarness(dir, session, requested) {
       delete next.agentId;
       delete next.opencodeSessionId;
       delete next.claude;
+      delete next.codexThreadId;
       delete next.antigravitySessionId;
     }
     writeMeta(dir, session, next);
@@ -93,6 +94,7 @@ async function openHarness(dir, thread, emit, launch, seed, requestedHarness, de
     cursor: [ensureCursorSdkInstalled, deps.openCursor],
     opencode: [ensureOpencodeInstalled, deps.openOpencode],
     claude: [ensureClaudeInstalled, deps.openClaude],
+    codex: [ensureCodexInstalled, deps.openCodex],
     antigravity: [ensureAntigravityInstalled, deps.openAntigravity],
   }[harness];
   await install();
@@ -108,7 +110,7 @@ function listHarnessModels(harness, deps) {
   try {requireAvailable(harness);} catch (err) {return Promise.reject(err);}
   if (!listings.has(harness)) {
     const list = {pi: deps.listPiModels, cursor: deps.listCursorModels, opencode: deps.listOpencodeModels,
-      claude: deps.listClaudeModels, antigravity: deps.listAntigravityModels}[harness];
+      claude: deps.listClaudeModels, codex: deps.listCodexModels, antigravity: deps.listAntigravityModels}[harness];
     listings.set(harness, Promise.resolve().then(list).finally(() => listings.delete(harness)));
   }
   return listings.get(harness);

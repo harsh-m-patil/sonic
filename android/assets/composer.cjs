@@ -4,6 +4,7 @@
 const SKILL_FOLDERS = {
   pi: {user: ['.pi/agent/skills', '.agents/skills'], project: ['.pi/skills', '.agents/skills']},
   cursor: {user: ['.cursor/skills', '.agents/skills'], project: ['.cursor/skills', '.agents/skills']},
+  codex: {user: ['.codex/skills', '.agents/skills'], project: ['.codex/skills', '.agents/skills']},
   antigravity: {user: ['.gemini/config/skills', '.agents/skills'], project: ['.agents/skills']},
 };
 const SKILL_LIMIT = 256*1024;

@@ -283,6 +283,8 @@ async function main() {
   enableCodeCache();
   const cursorAuth = createCursorAuth();
   const agyAuth = createAgyAuth();
+  // Sign-in finishes later, when the browser comes back.
+  const codexAuth = createCodexAuth(result=>send({kind:'codex_auth',action:'done',...result}));
   const timeout=setTimeout(()=>process.exit(1),15000);
   const control=lines(process.stdin);
   const {value:pair}=await control.next();
@@ -324,6 +326,7 @@ async function main() {
       finally {releaseOpencodeRuntime();}
     },
     listClaudeModels:()=>listClaudeModels(projects),
+    listCodexModels:()=>listCodexModels(),
     listAntigravityModels:()=>listAntigravityModels()
   };
   // A parent holds a reference while collecting the exact submission's answer.
@@ -360,7 +363,7 @@ async function main() {
         if(event.kind==='closed') release(thread);
         else if(event.kind==='idle') retire(thread);
       };
-      const runtimeDeps={home,openDurable,openCursor,openOpencode,openClaude,openAntigravity,cursorAuth,login,models:id=>listHarnessModels(id,pickerDeps),format:{message,text,tool,result,tokens,model}};
+      const runtimeDeps={home,openDurable,openCursor,openOpencode,openClaude,openCodex,openAntigravity,cursorAuth,login,models:id=>listHarnessModels(id,pickerDeps),format:{message,text,tool,result,tokens,model}};
       thread.opening=openHarness(dir,thread,emit,launch,seed,harness,runtimeDeps).then(runtime=>Object.assign(thread,runtime));
     }
     thread.holds++;
@@ -420,6 +423,8 @@ async function main() {
         // Sign-in downloads agy the first time, then waits for Google.
         else if(type==='agy_auth') agyAuth(req).then(data=>respond({action:req.action,...data}),
           err=>send({kind:'error',command:type,action:req.action,error:err.message}));
+        else if(type==='codex_auth') codexAuth(req).then(data=>respond({action:req.action,...data}),
+          err=>send({kind:'error',command:type,action:req.action,error:err.message}));
         else if(type==='claude_setup') claudeSetup(req,(stage,percent,detail)=>send({kind:type,stage,percent,detail})).then(
           status=>respond({action:req.action,status}),err=>send({kind:'error',command:type,action:req.action,error:err.message}));
         else if(type==='cursor_auth_start') {
@@ -460,6 +465,6 @@ async function main() {
         } else throw Error('Unknown request');
       } catch(err) {fail(err);}
     }
-  } finally {disconnected=true;terminals.close();socket.destroy();login?.close();await Promise.all([...threads.values()].map(release));releaseOpencodeRuntime();}
+  } finally {disconnected=true;codexAuth.close();terminals.close();socket.destroy();login?.close();await Promise.all([...threads.values()].map(release));releaseOpencodeRuntime();}
 }
 main().catch(err=>{console.error(err.message);process.exitCode=1});

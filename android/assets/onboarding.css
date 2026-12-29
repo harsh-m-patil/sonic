@@ -118,9 +118,9 @@
 #rollWords .roll-alt {width:100%;min-height:48px;margin-top:12px;color:var(--dim);font-size:.9375rem}
 #rollWords .picker-setup {padding:0}
 #rollWords .picker-setup .secondary {margin-top:14px}
-.roll-picks {display:flex;gap:4px;margin:18px -12px 0}
-.roll-picks button {flex:1;flex-direction:column;gap:6px;padding:4px 0;font-size:.6875rem;font-weight:500;color:var(--dim)}
-.roll-picks span {position:relative;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:var(--panel);border:3px solid transparent;transition:transform 260ms cubic-bezier(.3,1.7,.5,1)}
+.roll-picks {display:flex;gap:2px;margin:18px -12px 0}
+.roll-picks button {flex:1;min-width:0;flex-direction:column;gap:6px;padding:4px 0;font-size:.625rem;font-weight:500;color:var(--dim)}
+.roll-picks span {position:relative;display:grid;place-items:center;width:100%;max-width:56px;aspect-ratio:1;border-radius:50%;background:var(--panel);border:3px solid transparent;transition:transform 260ms cubic-bezier(.3,1.7,.5,1)}
 .roll-picks svg {width:28px;height:28px}
 .roll-picks [aria-pressed=true] {color:var(--ink)}
 .roll-picks [aria-pressed=true] span {border-color:var(--c);transform:translateY(-6px)}
