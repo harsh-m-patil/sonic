@@ -183,6 +183,28 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 .show-all {width:100%;min-height:44px;padding:0 0 0 30px;justify-content:flex-start;font-size:.875rem;font-weight:450;color:var(--accent)}
 .threads .row {gap:10px}
 .threads .row>svg:first-child {width:20px;height:20px}
+.threads .agent-cluster {margin-inline:4px}
+/* Subagents fold into one line, level with their parent's title. */
+.fold {--inset:44px}
+[data-view=threads] .fold {--inset:52px}
+.fold-head {position:relative;width:100%;gap:6px;margin-top:-12px;padding:0 0 4px var(--inset);justify-content:flex-start;font-size:.8125rem;font-weight:450;color:var(--dim)}
+[data-view=threads] .fold-head {padding-right:8px}
+.fold-head b {font-weight:500;color:var(--soft);font-variant-numeric:tabular-nums}
+.fold-head .tone-review {color:var(--review)}
+.fold-head .tone-failed {color:var(--failed)}
+.fold-head .tone-working {color:var(--working)}
+.fold-head svg {width:14px;height:14px;margin-left:auto;color:var(--soft);transition:transform 200ms var(--ease)}
+.fold.open .fold-head svg {transform:rotate(180deg)}
+.fold-body {display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 200ms var(--ease),opacity 150ms var(--ease)}
+.fold.open .fold-body {grid-template-rows:1fr;opacity:1}
+.fold-body>div {overflow:hidden;padding-left:calc(var(--inset) - 5px)}
+/* The left padding leaves room for the status badge, which overhangs the icon. */
+#projects .fold-row,.threads .fold .fold-row {min-height:44px;padding:6px 0 6px 5px;font-size:.875rem}
+[data-view=threads] .threads .fold .fold-row {padding-right:8px}
+.threads .fold .fold-row.deep {padding-left:25px}
+.fold-row>.agent-mark {width:22px;height:22px;border-radius:7px}
+.fold-row>.agent-mark>svg[data-tone] {width:12px;height:12px}
+.fold-row .thread-state {font-size:.75rem}
 /* A deck: the top card is live and the next two peek out below it. */
 #requests {position:relative;isolation:isolate;display:grid;padding-top:1px}
 #requests {margin-bottom:12px}
@@ -215,7 +237,7 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 .swipe:is([data-side=left],[data-side=right]) .swipe-under {visibility:visible}
 .swipe[data-side=left] .swipe-under {flex-direction:row-reverse}
 .swipe.armed .swipe-under {background:var(--tint);color:var(--accent)}
-.swipe.leaving {transition:height 180ms var(--ease) 80ms}
+.leaving {overflow:hidden;transition:height 180ms var(--ease) 80ms}
 /* One icon and colour per run status, on the Inbox states and in every thread list. */
 svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 [data-tone=attention] {--tone:var(--attention)}
@@ -765,6 +787,7 @@ button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
   #sheet,.open #sheet {transform:none;transition:opacity 120ms var(--ease);opacity:0}
   .open #sheet {opacity:1}
   #toast {transform:translate(-50%,0);transition-property:opacity}
+  .fold-body,.fold-head svg {transition:none}
 }
 @media (prefers-contrast:more) {
   :root {--line:var(--soft);--soft:var(--dim);--dim:var(--ink)}
