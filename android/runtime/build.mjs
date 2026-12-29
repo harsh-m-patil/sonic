@@ -1,17 +1,17 @@
-// Bundles the TypeScript modules into scripts that join the runtime like any other
-// source (see ../assets/runtime-files.txt). Their exports become top-level names.
+// Builds the runtime. With an argument, also writes the whole script there.
 import {build} from 'esbuild';
+import fs from 'node:fs';
+import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-for (const name of ['codex-runtime']) {
-  const global = name.replace(/-(\w)/g, (_, c) => c.toUpperCase())+'Module';
-  const options = {
-    absWorkingDir: here, entryPoints: [`src/${name}.ts`], outfile: `../../build/ts/${name}.cjs`,
-    bundle: true, platform: 'node', target: 'node22', legalComments: 'none', logLevel: 'warning',
-  };
-  const {metafile} = await build({...options, format: 'esm', metafile: true, write: false});
-  const exported = Object.values(metafile.outputs)[0].exports;
-  await build({...options, format: 'iife', globalName: global, minify: true,
-    footer: {js: `const {${exported.join(', ')}} = ${global};`}});
-}
+const options = {
+  absWorkingDir: here, entryPoints: ['vendor/effect.ts'], outfile: '../../build/runtime/effect.js',
+  bundle: true, platform: 'node', target: 'node22', legalComments: 'none', logLevel: 'warning',
+};
+const {metafile} = await build({...options, format: 'esm', metafile: true, write: false});
+const exported = Object.values(metafile.outputs)[0].exports;
+await build({...options, format: 'iife', globalName: 'effectModule', minify: true,
+  footer: {js: `const {${exported.join(', ')}} = effectModule;`}});
+
+if (process.argv[2]) fs.writeFileSync(process.argv[2], createRequire(import.meta.url)('./source.cjs').source());

@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const prelude = fs.readFileSync(path.join(__dirname, '../android/assets/runtime-prelude.cjs'), 'utf8')
+const prelude = require('../android/runtime/source.cjs').read('runtime-prelude.ts')
   .replace(/^'use strict';\n/, '');
-const source = fs.readFileSync(path.join(__dirname, '../android/assets/cursor.cjs'), 'utf8')
+const source = require('../android/runtime/source.cjs').read('cursor.ts')
   .replace(/^'use strict';\n/, '')
   .replace(/async function loadSqliteStore[\s\S]*?^}\n/m, '');
 

@@ -5,7 +5,7 @@
 const AUTH_TIMEOUT_MS = 300_000;
 const API_KEY_NAME = 'Sonic (Termux)';
 
-function loginFailureDetail(cause) {
+function loginFailureDetail(cause: unknown): string {
   const message = cause instanceof Error ? cause.message : '';
   if (message.startsWith('Login succeeded, but creating an SDK API key failed')) {
     return 'Cursor signed you in but could not create an API key. Your team may restrict API keys; use CURSOR_API_KEY in Termux instead.';
@@ -17,14 +17,13 @@ function loginFailureDetail(cause) {
 }
 
 function createCursorAuth() {
-  const configuredKey = process.env.CURSOR_API_KEY?.trim() || undefined;
-  let storePromise;
-  let operation = 'idle';
-  /** @type {{ id: string, controller: AbortController, emit: (s: object)=>void } | undefined} */
-  let active;
-  let state = idleState();
+  const configuredKey: string | undefined = process.env.CURSOR_API_KEY?.trim() || undefined;
+  let storePromise: Promise<CursorCredentialStore> | undefined;
+  let operation: CursorOperation = 'idle';
+  let active: CursorActiveFlow | undefined;
+  let state: CursorAuthState = idleState();
 
-  function idleState() {
+  function idleState(): CursorAuthState {
     return {
       phase: 'idle',
       flowId: null,
@@ -35,7 +34,7 @@ function createCursorAuth() {
     };
   }
 
-  async function credentialStore() {
+  async function credentialStore(): Promise<CursorCredentialStore> {
     if (!storePromise) {
       storePromise = loadCursorSdk().then(({FileCredentialStore, getDefaultSdkAuthPath}) =>
         new FileCredentialStore(getDefaultSdkAuthPath()));
@@ -43,12 +42,12 @@ function createCursorAuth() {
     return storePromise;
   }
 
-  function publish(patch) {
+  function publish(patch: Partial<CursorAuthState>) {
     state = {...state, ...patch};
     active?.emit({kind: 'cursor_auth', ...state, sdkReady: cursorSdkInstalled()});
   }
 
-  async function mergeView(snapshot = state) {
+  async function mergeView(snapshot: CursorAuthState = state) {
     const sdkReady = cursorSdkInstalled();
     let signedIn = false;
     if (configuredKey) {
@@ -75,7 +74,7 @@ function createCursorAuth() {
     };
   }
 
-  async function readApiKey() {
+  async function readApiKey(): Promise<string | undefined> {
     if (configuredKey) return configuredKey;
     if (!cursorSdkInstalled()) return undefined;
     const store = await credentialStore();
@@ -99,7 +98,7 @@ function createCursorAuth() {
     return {...status, usesApiKey: false, sdkReady: true};
   }
 
-  async function requireApiKey() {
+  async function requireApiKey(): Promise<string> {
     if (operation !== 'idle') throw Error('Cursor sign-in or sign-out is in progress. Try again when it finishes.');
     await ensureCursorSdkInstalled();
     const apiKey = await readApiKey();
@@ -109,7 +108,7 @@ function createCursorAuth() {
     return apiKey;
   }
 
-  async function startLogin(emit) {
+  async function startLogin(emit: Emit) {
     await ensureCursorSdkInstalled();
     if (configuredKey) {
       throw Error('Remove CURSOR_API_KEY from the environment before using browser sign-in.');
@@ -117,7 +116,7 @@ function createCursorAuth() {
     if (operation !== 'idle') throw Error('Cursor sign-in is already in progress.');
     const id = randomUUID();
     const controller = new AbortController();
-    const flow = {id, controller, emit};
+    const flow: CursorActiveFlow = {id, controller, emit};
     active = flow;
     operation = 'login';
     const expiresAt = new Date(Date.now() + AUTH_TIMEOUT_MS).toISOString();
@@ -183,7 +182,7 @@ function createCursorAuth() {
     }
   }
 
-  async function cancelLogin(flowId) {
+  async function cancelLogin(flowId: string | undefined) {
     if (!active || active.id !== flowId) throw Error('This sign-in is no longer active.');
     active.controller.abort();
     return await mergeView(state);

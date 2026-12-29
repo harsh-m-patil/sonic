@@ -3,23 +3,23 @@
 // renders its items and answers its approvals. The Codex thread and item IDs are kept,
 // and Sonic keeps its own transcript for showing the thread again.
 
-const codexCommandText = command => {
+const codexCommandText = (command: string) => {
   const inner = /^\S*sh -lc '([\s\S]*)'$/.exec(command)?.[1] ?? /^\S*sh -lc "([\s\S]*)"$/.exec(command)?.[1];
   return inner ?? command;
 };
-const codexPaths = changes => changes.flatMap(c => [c.path, c.kind?.move_path].filter(Boolean));
+const codexPaths = (changes: CodexFileChange[]) => changes.flatMap(c => [c.path, c.kind?.move_path].filter(Boolean) as string[]);
 // An added or deleted file comes as its text, an edit as a diff.
-const codexDiff = ({kind, diff}) => kind?.type === 'update' ? diff :
+const codexDiff = ({kind, diff}: CodexFileChange) => kind?.type === 'update' ? diff :
   diff.replace(/\n$/, '').split('\n').map(line => (kind?.type === 'delete' ? '- ' : '+ ')+line).join('\n');
 
-function codexTool(format, item) {
+function codexTool(format: FmtHelpers, item: CodexItem): FmtRow | undefined {
   switch (item.type) {
     case 'commandExecution':
-      return format.tool(item.id, 'bash', {command: codexCommandText(item.command)});
+      return format.tool(item.id, 'bash', {command: codexCommandText(item.command!)});
     case 'fileChange':
-      return format.tool(item.id, 'edit', {path: codexPaths(item.changes).join(', ')});
+      return format.tool(item.id, 'edit', {path: codexPaths(item.changes!).join(', ')});
     case 'mcpToolCall':
-      return format.tool(item.id, item.server === 'sonic' ? item.tool : item.server+'__'+item.tool, item.arguments);
+      return format.tool(item.id, item.server === 'sonic' ? item.tool! : item.server+'__'+item.tool, item.arguments);
     case 'webSearch':
       return format.tool(item.id, 'search', {pattern: item.query || item.action?.url || item.action?.pattern});
     case 'imageView':
@@ -27,13 +27,13 @@ function codexTool(format, item) {
   }
 }
 
-function codexResult(format, item) {
-  let body = '', failed = ['failed', 'declined'].includes(item.status);
+function codexResult(format: FmtHelpers, item: CodexItem): FmtRow {
+  let body = '', failed = ['failed', 'declined'].includes(item.status!);
   if (item.type === 'commandExecution') {
     body = item.aggregatedOutput || (item.status === 'declined' ? 'Not approved.' : '');
-    failed ||= item.exitCode > 0;
+    failed ||= item.exitCode! > 0;
   } else if (item.type === 'fileChange') {
-    body = item.changes.map(c => c.path+'\n'+codexDiff(c)).join('\n');
+    body = item.changes!.map(c => c.path+'\n'+codexDiff(c)).join('\n');
   } else if (item.type === 'mcpToolCall') {
     body = item.error?.message || (item.result?.content || []).map(c => c.text || '').join('\n');
     failed ||= !!item.error;
@@ -41,28 +41,29 @@ function codexResult(format, item) {
   return format.result(item.id, {content: body.slice(0, 8000)}, failed);
 }
 
-async function openCodex(dir, thread, emit, deps) {
+async function openCodex(dir: string, thread: BridgeThread, emit: Emit, deps: HarnessDeps) {
   const {cwd, session} = thread;
   const {format} = deps;
-  const save = change => writeMeta(dir, session, {...readMeta(dir, session), harness: 'codex', ...change});
-  let {modelId, level, codexThreadId, codexContext: usage} = readMeta(dir, session);
+  const save = (change: Partial<CodexSaved>) => writeMeta(dir, session, {...readMeta(dir, session), harness: 'codex', ...change});
+  let {modelId, level, codexThreadId, codexContext: usage} = readMeta(dir, session) as CodexSaved;
   const transcript = path.join(dir, `${session}.codex.jsonl`);
-  const record = row => {
+  const record = (row: FmtRow) => {
     const {images, ...saved} = row;
     fs.appendFileSync(transcript, JSON.stringify(images ? {...saved, imageCount: images.length} : saved)+'\n', {mode: 0o600});
     emit(row);
   };
 
-  let server, starting, endpoint, models, stopTimer, turnId;
+  let server: Client | null | undefined, starting: Promise<void> | null | undefined, endpoint: HarnessEndpoint | undefined,
+    models: CodexModel[] | undefined, stopTimer: NodeJS.Timeout | undefined, turnId: string | undefined;
   let busy = false, stopping = false, closing = false, failure = '', turnTokens = 0, seenTotal = 0;
-  const items = new Map(); // Item id -> the item as it started.
-  const granted = new Set(); // Kinds of work allowed until the turn ends.
-  const approvals = []; // Parallel calls can all ask. Show one at a time.
+  const items = new Map<string, CodexItem>(); // Item id -> the item as it started.
+  const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
+  const approvals: CodexApproval[] = []; // Parallel calls can all ask. Show one at a time.
 
   const showApproval = () => {
     if (approvals.length) emit({kind: 'approval', id: approvals[0].id, ...approvals[0].card});
   };
-  function answerApproval(item, allow) {
+  function answerApproval(item: CodexApproval, allow: boolean) {
     const index = approvals.indexOf(item);
     if (index < 0) return;
     approvals.splice(index, 1);
@@ -70,40 +71,40 @@ async function openCodex(dir, thread, emit, deps) {
     if (index === 0) showApproval();
   }
   // Resolves to whether the work may run. `card` is what the user is shown.
-  function approve(kind, id, card) {
+  function approve(kind: string, id: string, card: CodexCard): boolean | Promise<boolean> {
     if (stopping || closing) return false;
     if (granted.has(kind) || !mustAsk(thread.mode, kind)) return true;
-    return new Promise(resolve => {
+    return new Promise<boolean>(resolve => {
       approvals.push({id: session+':'+id, kind, card, resolve});
       if (approvals.length === 1) showApproval();
     });
   }
-  const decision = allow => ({decision: allow ? 'accept' : stopping || closing ? 'cancel' : 'decline'});
-  const inside = file => {
+  const decision = (allow: boolean) => ({decision: allow ? 'accept' : stopping || closing ? 'cancel' : 'decline'});
+  const inside = (file: string) => {
     const relative = path.relative(cwd, path.resolve(cwd, file));
     return relative !== '..' && !relative.startsWith('../');
   };
 
-  async function request(method, params) {
+  async function request(method: string, params: CodexParams) {
     switch (method) {
       case 'item/commandExecution/requestApproval': {
-        const command = codexCommandText(params.command || items.get(params.itemId)?.command || '');
-        return decision(await approve('commands', params.approvalId || params.itemId,
+        const command = codexCommandText(params.command || items.get(params.itemId!)?.command || '');
+        return decision(await approve('commands', params.approvalId || params.itemId!,
           command ? {body: command} : {body: params.reason || 'Network access', action: true, grant: 'commands'}));
       }
       case 'item/fileChange/requestApproval': {
-        const changes = items.get(params.itemId)?.changes || [];
+        const changes = items.get(params.itemId!)?.changes || [];
         const paths = codexPaths(changes);
         // Accept edits covers the project. Anywhere else still asks.
         const kind = paths.length && paths.every(inside) ? 'edits' : 'commands';
         const card = {...editReview(cwd, paths[0] || cwd, changes.map(codexDiff).join('\n')), grant: kind === 'edits' ? 'edits' : 'commands'};
-        return decision(await approve(kind, params.itemId, card));
+        return decision(await approve(kind, params.itemId!, card));
       }
       case 'mcpServer/elicitation/request': {
         // Tool calls ask this way. A server's own questions have no sheet in Sonic.
         const call = params._meta?.codex_approval_kind === 'mcp_tool_call';
         const allow = call && (params.serverName === 'sonic' || await approve('actions', randomUUID(), {action: true, grant: 'other actions',
-          body: params.message+'\n'+JSON.stringify(params._meta.tool_params || {}).slice(0, 2000)}));
+          body: params.message+'\n'+JSON.stringify(params._meta!.tool_params || {}).slice(0, 2000)}));
         return {action: allow ? 'accept' : 'decline', content: allow ? {} : null, _meta: null};
       }
       case 'item/permissions/requestApproval':
@@ -113,12 +114,12 @@ async function openCodex(dir, thread, emit, deps) {
     }
   }
 
-  function notify(method, params) {
+  function notify(method: string, params: CodexParams) {
     if (closing || params?.threadId !== codexThreadId || !busy) return; // Resuming may repeat an earlier turn.
-    const {item} = params;
+    const {item} = params as {item: CodexItem};
     switch (method) {
       case 'turn/started':
-        turnId = params.turn.id;
+        turnId = params.turn!.id;
         break;
       case 'item/agentMessage/delta':
         emit({kind: 'delta', body: params.delta});
@@ -128,7 +129,7 @@ async function openCodex(dir, thread, emit, deps) {
         emit({kind: 'activity', body: 'Thinking…', thinking: true});
         break;
       case 'turn/plan/updated': {
-        const step = params.plan.find(s => s.status === 'inProgress')?.step;
+        const step = params.plan!.find(s => s.status === 'inProgress')?.step;
         if (step) emit({kind: 'activity', body: step, thinking: false});
         break;
       }
@@ -148,28 +149,28 @@ async function openCodex(dir, thread, emit, deps) {
         } else if (item.type === 'contextCompaction') {
           record({kind: 'notice', body: 'Codex compacted the conversation.'});
         } else if (codexTool(format, item)) {
-          if (item.type === 'webSearch' || !items.has(item.id)) record(codexTool(format, item));
+          if (item.type === 'webSearch' || !items.has(item.id)) record(codexTool(format, item)!);
           record(codexResult(format, item));
         }
         break;
       case 'thread/tokenUsage/updated': {
-        const {last, total, modelContextWindow} = params.tokenUsage;
+        const {last, total, modelContextWindow} = params.tokenUsage!;
         usage = {used: last.totalTokens, max: modelContextWindow || undefined};
         if (total.totalTokens === seenTotal) break;
         seenTotal = total.totalTokens;
         turnTokens += last.totalTokens;
         const cacheRead = last.cachedInputTokens || 0, cacheWrite = last.cacheWriteInputTokens || 0;
-        recordUsage({harness: 'codex', session, model: modelId, context: true, cacheRead, cacheWrite,
+        recordUsage({harness: 'codex', session, model: modelId!, context: true, cacheRead, cacheWrite,
           input: Math.max(0, last.inputTokens-cacheRead-cacheWrite), output: last.outputTokens});
         break;
       }
       case 'error':
         if (params.willRetry) emit({kind: 'activity', body: 'Reconnecting…', thinking: false});
-        else failure = params.error.message;
+        else failure = (params.error as {message: string}).message;
         break;
       case 'turn/completed':
-        if (params.turn.status === 'interrupted') stopping = true;
-        settle(params.turn.status === 'failed' ? params.turn.error?.message || failure || 'Codex could not finish.' : '');
+        if (params.turn!.status === 'interrupted') stopping = true;
+        settle(params.turn!.status === 'failed' ? params.turn!.error?.message || failure || 'Codex could not finish.' : '');
         break;
     }
   }
@@ -179,7 +180,7 @@ async function openCodex(dir, thread, emit, deps) {
     server = null;
     own?.close();
   }
-  function settle(error) {
+  function settle(error?: string) {
     if (!busy) return;
     clearTimeout(stopTimer);
     const aborted = stopping, tokens = turnTokens;
@@ -201,7 +202,7 @@ async function openCodex(dir, thread, emit, deps) {
   const policy = () => ({approvalPolicy: thread.mode === 'full' ? 'never' : 'untrusted', approvalsReviewer: 'user'});
 
   async function start() {
-    const own = await codexStart(cwd, {
+    const own: Client = await codexStart(cwd, {
       notify: (method, params) => server === own && notify(method, params),
       request,
       closed: why => {
@@ -222,15 +223,15 @@ async function openCodex(dir, thread, emit, deps) {
         config: {'features.multi_agent': false, ...(endpoint && {'mcp_servers.sonic':
           {url: endpoint.url, http_headers: endpoint.headers, tool_timeout_sec: SUBAGENT_WAIT/1000}})},
       };
-      let opened, lost = false;
+      let opened: CodexThreadOpened | undefined, lost = false;
       if (codexThreadId) {
         try {
-          opened = await own.request('thread/resume', {...params, threadId: codexThreadId, excludeTurns: true});
+          opened = await own.request<CodexThreadOpened>('thread/resume', {...params, threadId: codexThreadId, excludeTurns: true});
         } catch {
           lost = fs.existsSync(transcript);
         }
       }
-      opened ??= await own.request('thread/start', params);
+      opened ??= await own.request<CodexThreadOpened>('thread/start', params);
       codexThreadId = opened.thread.id;
       modelId ||= opened.model;
       level ||= opened.reasoningEffort || undefined;
@@ -247,37 +248,37 @@ async function openCodex(dir, thread, emit, deps) {
     return !!server;
   };
 
-  const input = ({message, images}) => [
+  const input = ({message, images}: SonicRequest) => [
     ...(images || []).map(({data, mimeType}) => ({type: 'image', url: `data:${mimeType};base64,${data}`})),
     ...(message ? [{type: 'text', text: message, text_elements: []}] : []),
   ];
 
-  async function prompt(req) {
+  async function prompt(req: SonicRequest) {
     busy = true;
     record({kind: 'user', body: req.message ?? '', images: req.images});
     emit({kind: 'activity', body: server ? 'Waiting for Codex…' : 'Starting Codex…', thinking: false});
     try {
       if (!await ready() || stopping) return settle();
-      const {turn} = await server.request('turn/start', {threadId: codexThreadId, input: input(req), ...policy(),
+      const {turn} = await server!.request<CodexTurnStarted>('turn/start', {threadId: codexThreadId, input: input(req), ...policy(),
         sandboxPolicy: {type: 'dangerFullAccess'}, model: modelId, ...(level && {effort: level})});
       // It may already have finished.
       if (busy) turnId ??= turn.id;
       if (stopping) interrupt();
     } catch (err) {
-      settle(err.message);
+      settle((err as Error).message);
     }
   }
 
   function interrupt() {
     if (!server || !turnId) return; // prompt() is still starting it and will stop it.
-    server.request('turn/interrupt', {threadId: codexThreadId, turnId}).catch(err => console.error(err.message));
+    server.request('turn/interrupt', {threadId: codexThreadId, turnId}).catch((err: Error) => console.error(err.message));
     // Don't leave the thread stuck if it can't end the turn.
     clearTimeout(stopTimer);
     stopTimer = setTimeout(() => { if (stopping) { stop(); settle(); } }, 10_000);
   }
 
   // Codex stores the conversation. Never let two bridges resume it at once.
-  const lock = new (require('node:sqlite').DatabaseSync)(path.join(dir, `${session}.lock`));
+  const lock: import('node:sqlite').DatabaseSync = new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(path.join(dir, `${session}.lock`));
   try {
     lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
   } catch (err) {
@@ -292,11 +293,11 @@ async function openCodex(dir, thread, emit, deps) {
 
   async function replay() {
     state();
-    let rows = [];
+    let rows: FmtRow[] = [];
     try {
-      rows = fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
+      rows = fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).map((line: string) => JSON.parse(line) as FmtRow);
     } catch (err) {
-      if (err.code !== 'ENOENT') console.error(err.message);
+      if ((err as {code?: string}).code !== 'ENOENT') console.error((err as Error).message);
     }
     emit({kind: 'history', partial: false, tokens: rows.reduce((sum, row) => sum+(row.tokens || 0), 0)});
     for (const row of rows) emit({...row, history: true, tokens: 0});
@@ -304,7 +305,7 @@ async function openCodex(dir, thread, emit, deps) {
     showApproval();
   }
 
-  async function command(req) {
+  async function command(req: SonicRequest) {
     switch (req.type) {
       case 'get_state':
         return state();
@@ -312,7 +313,7 @@ async function openCodex(dir, thread, emit, deps) {
         return emit({kind: 'models', models: await catalog()});
       case 'get_available_thinking_levels':
         await catalog();
-        if (!modelId) modelId = models.find(m => m.isDefault)?.id || models[0]?.id;
+        if (!modelId) modelId = models!.find(m => m.isDefault)?.id || models![0]?.id;
         state();
         return emit({kind: 'levels', levels: chosen()?.levels || []});
       case 'set_model': {
@@ -320,14 +321,14 @@ async function openCodex(dir, thread, emit, deps) {
         const model = (await catalog()).find(m => m.id === req.modelId);
         if (!model) throw Error('Unknown model');
         modelId = model.id;
-        if (!model.levels.includes(level)) level = model.level;
+        if (!model.levels.includes(level as string)) level = model.level;
         save({modelId, level});
         return emit({kind: 'changed'});
       }
       case 'set_thinking_level': {
         if (busy) throw Error('Wait for the current turn to finish.');
         await catalog();
-        if (!chosen()?.levels.includes(req.level)) throw Error('Unsupported reasoning level');
+        if (!chosen()?.levels.includes(req.level as string)) throw Error('Unsupported reasoning level');
         level = req.level;
         save({level});
         return emit({kind: 'changed'});
@@ -351,7 +352,7 @@ async function openCodex(dir, thread, emit, deps) {
         return;
       case 'steer':
         if (!busy || stopping || !turnId) throw Error('Codex is not ready for directions. Send it as a message instead.');
-        await server.request('turn/steer', {threadId: codexThreadId, expectedTurnId: turnId, input: input(req)});
+        await server!.request('turn/steer', {threadId: codexThreadId, expectedTurnId: turnId, input: input(req)});
         record({kind: 'user', body: req.message ?? '', images: req.images});
         return emit({kind: 'steered', id: req.id, queued: true});
     }

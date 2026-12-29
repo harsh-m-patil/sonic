@@ -1,7 +1,7 @@
 // Standalone only. Credential snapshots stay on the private process pipes.
 // Pi owns login, callback, polling and refresh. Report only fixed categories:
 // Pi errors can contain a whole token response or a pasted redirect URL.
-function loginFailure(error,stage) {
+function loginFailure(error: ProviderErrorLike | undefined, stage: string): ProviderFailure {
   for(let i=0;error && i<6;i++,error=error.cause) {
     const message=String(error.message || ''),code=String(error.code || '');
     if(/^Could not save provider credentials|^Credential store (modify|delete) failed/.test(message)) return {reason:'storage'};
@@ -17,13 +17,13 @@ function loginFailure(error,stage) {
   }
   return {reason:stage};
 }
-function providerAccounts(encoded,control) {
-  const valid=id=>typeof id==='string' && /^[a-z0-9][a-z0-9-]*$/.test(id) && id!=='google-ai-ultra';
-  const usable=c=>c?.type==='api_key' ? typeof c.key==='string' && !!c.key.trim() :
+function providerAccounts(encoded: string, control: AsyncIterable<string>) {
+  const valid=(id: string)=>typeof id==='string' && /^[a-z0-9][a-z0-9-]*$/.test(id) && id!=='google-ai-ultra';
+  const usable=(c: ProviderCredential | undefined)=>c?.type==='api_key' ? typeof c.key==='string' && !!c.key.trim() :
     c?.type==='oauth' && typeof c.access==='string' && !!c.access;
-  let active='',entries=new Map();
+  let active='',entries=new Map<string, ProviderCredential>();
   try {
-    const data=JSON.parse(Buffer.from(encoded,'base64').toString('utf8'));
+    const data: ProviderSnapshot = JSON.parse(Buffer.from(encoded,'base64').toString('utf8'));
     // Legacy builds stored one encrypted {provider,key}. Migrate at next save.
     if(data.provider) {
       active=data.provider;
@@ -35,14 +35,14 @@ function providerAccounts(encoded,control) {
     } else if(!data || Array.isArray(data) || Object.keys(data).length) throw Error();
   } catch {throw Error('Invalid saved provider credentials.');}
 
-  let pending,flow,closed=false,queue=Promise.resolve();
-  const send=data=>process.stdout.write(JSON.stringify(data)+'\n');
-  function persist(next,provider) {
+  let pending: ProviderPending | null | undefined, flow: ProviderFlow | null | undefined, closed=false, queue: Promise<unknown>=Promise.resolve();
+  const send=(data: object)=>process.stdout.write(JSON.stringify(data)+'\n');
+  function persist(next: Map<string, ProviderCredential>, provider: string) {
     if(closed) throw Error('Provider storage unavailable.');
-    return new Promise((resolve,reject)=>{
+    return new Promise<void>((resolve,reject)=>{
       const id=randomUUID();
       const timer=setTimeout(()=>pending?.finish(false),15000);
-      pending={id,finish(ok){
+      pending={id,finish(ok: boolean){
         clearTimeout(timer);pending=null;
         if(!ok) return reject(Error('Could not save provider credentials.'));
         entries=next;active=provider;resolve();
@@ -53,14 +53,14 @@ function providerAccounts(encoded,control) {
   }
   // A single encrypted snapshot backs all threads, including delegated agents.
   // Serialize the whole read-modify-write, not just writes: refresh tokens rotate.
-  function serial(fn,options) {
+  function serial<T>(fn: () => T | Promise<T>, options?: {signal?: AbortSignal}): Promise<T> {
     const job=queue.then(()=>{options?.signal?.throwIfAborted();return fn();});
     queue=job.catch(()=>{});return job;
   }
   const store={
-    async read(id,options) {options?.signal?.throwIfAborted();return entries.get(id);},
+    async read(id: string,options?: {signal?: AbortSignal}) {options?.signal?.throwIfAborted();return entries.get(id);},
     async list() {return [...entries].map(([providerId,c])=>({providerId,type:c.type}));},
-    modify(id,fn,options) {
+    modify(id: string, fn: (credential: ProviderCredential | undefined) => ProviderCredential | undefined | Promise<ProviderCredential | undefined>, options?: {signal?: AbortSignal}) {
       return serial(async()=>{
         const credential=await fn(entries.get(id));
         if(credential!==undefined) {
@@ -71,30 +71,30 @@ function providerAccounts(encoded,control) {
         return entries.get(id);
       },options);
     },
-    delete(id,options) {
+    delete(id: string, options?: {signal?: AbortSignal}) {
       return serial(async()=>{
         const next=new Map(entries);next.delete(id);
         await persist(next,id===active?(next.keys().next().value || ''):active);
       },options);
     }
   };
-  function redact(text) {
+  function redact(text: string | undefined) {
     if(!text) return text;
     for(const c of entries.values()) for(const secret of [c.key,c.access,c.refresh,...Object.values(c.env || {})]) {
       if(typeof secret==='string' && secret) text=text.replaceAll(secret,'[redacted]');
     }
     return text;
   }
-  async function handle(req,current) {
-    const {provider,method,action}=req,{signal}=current.abort;
-    const emit=event=>{if(current===flow && !signal.aborted) send({...event,flow:req.flow});};
-    let models,runtime,stage='startup';
+  async function handle(req: ProviderRequest, current: ProviderFlow) {
+    const {provider,method,action}=req as ProviderRequest & {provider: string; method: string},{signal}=current.abort;
+    const emit=(event: {action: string; [field: string]: unknown})=>{if(current===flow && !signal.aborted) send({...event,flow:req.flow});};
+    let models: ProviderModelRuntime | undefined, runtime: ProviderEngine | undefined, stage='startup';
     try {
       ({runtime}=await loadEngine());
-      models=await runtime.ModelRuntime.create({credentials:store,modelsPath:null,signal});
+      models=await runtime!.ModelRuntime.create({credentials:store,modelsPath:null,signal});
       signal.throwIfAborted();
       // Pi's Google AI Ultra client is licensed for Pi only. Do not use it here.
-      const providers=models.getProviders().filter(p=>valid(p.id) && models.getModels(p.id).length);
+      const providers=models.getProviders().filter(p=>valid(p.id) && models!.getModels(p.id).length);
       if(action==='catalog') {
         emit({action:'catalog',active,providers:providers.map(p=>({id:p.id,name:p.name,
           oauth:p.auth.oauth?.login ? p.auth.oauth.loginLabel || p.auth.oauth.name : undefined,
@@ -118,11 +118,11 @@ function providerAccounts(encoded,control) {
             // No AWS profile or gcloud credential chain in the app sandbox.
             if(prompt.type==='select' && method==='api_key') {
               const preferred=provider==='amazon-bedrock'?'bearer-token':provider==='google-vertex'?'api-key':null;
-              if(preferred && prompt.options.some(o=>o.id===preferred)) return Promise.resolve(preferred);
+              if(preferred && prompt.options!.some(o=>o.id===preferred)) return Promise.resolve(preferred);
             }
-            return new Promise((resolve,reject)=>{
+            return new Promise<string>((resolve,reject)=>{
               const id=randomUUID(),cancel=()=>finish();
-              function finish(value) {
+              function finish(value?: string) {
                 signal.removeEventListener('abort',cancel);step?.removeEventListener('abort',cancel);
                 current.question=null;
                 if(value===undefined) reject(Error('Prompt cancelled'));else resolve(value);
@@ -141,7 +141,7 @@ function providerAccounts(encoded,control) {
       // The next bridge builds it afresh. Never prompt for a second grant here.
       if(runtime?.CredentialSynchronizationError && error instanceof runtime.CredentialSynchronizationError &&
           error.providerId===provider && error.operation===action) emit({action:'done'});
-      else emit({action:'error',...loginFailure(error,stage)});
+      else emit({action:'error',...loginFailure(error as ProviderErrorLike,stage)});
     } finally {
       if(flow===current) flow=null;
       await models?.dispose();
@@ -150,11 +150,11 @@ function providerAccounts(encoded,control) {
   function cancel() {flow?.abort.abort();flow=null;}
   async function listen() {
     for await(const line of control) {
-      const req=JSON.parse(line);
+      const req: ProviderControl = JSON.parse(line);
       if(req.action==='saved') {
         if(pending && pending.id===req.id) pending.finish(req.ok===true);
       } else if(req.action==='answer') {
-        if(flow && flow.id===req.flow && flow.question?.id===req.id && typeof req.value==='string') flow.question.finish(req.value);
+        if(flow && flow.id===req.flow && flow.question?.id===req.id && typeof req.value==='string') flow.question!.finish(req.value);
       } else if(req.action==='cancel') {
         if(flow?.id===req.flow) cancel();
       } else if(['catalog','login','logout','use'].includes(req.action)) {

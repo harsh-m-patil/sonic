@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const source=fs.readFileSync(path.join(__dirname,'../android/assets/durable.cjs'),'utf8');
+const source=require('../android/runtime/source.cjs').read('durable.ts');
 const transcriptEntries=vm.runInNewContext(source+'\ntranscriptEntries;');
 const entry=id=>({id,kind:'sonic.legacy',model:[{role:'user',content:String(id)}]});
 const snapshot=(entries,before)=>({entries,before,docs:{}});

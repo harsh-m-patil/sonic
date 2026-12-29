@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../android/assets/limits.cjs'), 'utf8');
+const source = require('../android/runtime/source.cjs').read('limits.ts');
 
 function setup(deps) {
   const all = {projects: '/p', fs: {existsSync: () => true}, agyProfile: () => '/profile', availableHarnesses: () => ['pi', 'cursor', 'opencode', 'claude', 'antigravity'],
