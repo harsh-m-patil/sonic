@@ -538,7 +538,7 @@ function setRun(session,status,result=null) {
   const thread=recent.find(t=>t.session===session);
   // Activity reopens a settled thread. Approvals and failures wake a snoozed one.
   let moved=false;
-  if(thread && status && thread.settledAt) {delete thread.settledAt;thread.unsettledAt=Date.now();moved=true;}
+  if(thread && status && thread.settledAt) {unsettle(thread);moved=true;}
   if(thread?.snoozedUntil && (status==='Review' || result==='Failed')) {wake(thread);moved=true;}
   if(thread && (thread.result || null)!==result) {
     if(result) thread.result=result;else delete thread.result;

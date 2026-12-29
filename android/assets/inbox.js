@@ -77,11 +77,18 @@ function wake(t) {
   if(t.snoozedUntil) t.unsettledAt=Math.max(t.unsettledAt || 0,Math.min(Date.now(),t.snoozedUntil));
   delete t.snoozedUntil;delete t.snoozedAt;
 }
+// Brings back the subagents settled along with it too.
+function unsettle(t) {
+  const time=t.settledAt;
+  for(const row of time?subtree(t):[t]) if(row===t || row.settledAt===time) {
+    delete row.settledAt;row.unsettledAt=Date.now();
+  }
+}
 // A new message brings a snoozed or settled thread back.
 function reactivate(session) {
   const t=recent.find(row=>row.session===session);
   if(!t) return;
-  wake(t);delete t.settledAt;t.unsettledAt=Date.now();
+  wake(t);unsettle(t);
 }
 const SECTIONS={pinned:'Pinned',active:'Active',snoozed:'Snoozed',settled:'Settled'};
 const SHELVES={snoozed:'moonIcon',settled:'settledIcon'}; // Threads put away for now.
@@ -520,14 +527,19 @@ function changeThread(message,change) {
 }
 function pinThread(t) {
   changeThread('Thread pinned.',()=>{
-    if(settled(t)) t.unsettledAt=Date.now();
-    delete t.settledAt;wake(t);t.pinnedAt=Date.now();
+    if(settled(t)) unsettle(t);
+    wake(t);t.pinnedAt=Date.now();
   });
 }
+// Subagents settle with their parent. Ones settled earlier keep their own time.
 function settleThread(t) {
-  if(runs.has(t.session)) return toast('Wait for the thread to finish before settling.');
+  if(threadWorking(t)) return toast('Wait for this thread and its subagents to finish before settling.');
   changeThread('Thread settled.',()=>{
-    delete t.pinnedAt;delete t.result;wake(t);t.settledAt=Date.now();
+    const time=Date.now();
+    delete t.pinnedAt;
+    for(const row of subtree(t)) if(row===t || !row.settledAt && !row.archivedAt) {
+      delete row.result;wake(row);row.settledAt=time;
+    }
   });
 }
 function snoozeThread(t,until) {
@@ -648,22 +660,20 @@ function showThreadMenu(t) {
   const add=(image,title,note,action,disabled=false)=>{
     const item=row(image,title,note,action);item.disabled=disabled;panel.append(item);
   };
-  const running=runs.has(t.session);
+  const working=threadWorking(t);
   if(t.pinnedAt) add('pin','Unpin','',()=>changeThread('Thread unpinned.',()=>delete t.pinnedAt));
   else add('pin','Pin','Keep at the top',()=>pinThread(t));
   if(snoozed(t)) add('moonIcon','Wake thread','',()=>changeThread('Thread awake.',()=>wake(t)));
   else add('moonIcon','Snooze…','Hide until later',()=>showSnooze(t),runs.get(t.session)==='Review');
-  if(settled(t)) add('settledIcon','Un-settle','Move back to Active',()=>changeThread('Thread is active.',()=>{
-    delete t.settledAt;t.unsettledAt=Date.now();
-  }));
-  else add('settledIcon','Settle',running?'Available when the thread finishes':'Done for now',()=>settleThread(t),running);
+  if(settled(t)) add('settledIcon','Un-settle','Move back to Active',()=>changeThread('Thread is active.',()=>unsettle(t)));
+  else add('settledIcon','Settle',working?'Available when the thread finishes':'Done for now',()=>settleThread(t),working);
   const auto=t.autoSettle!==false;
   add('layers','Auto-settle: '+(auto?'after 7 days':'never'),'Tap to change',()=>
     changeThread(auto?'This thread will not settle by itself.':'Auto-settle is on.',()=>{
       if(auto) t.autoSettle=false;else delete t.autoSettle;
     }));
-  add('archive','Archive thread',threadWorking(t)?'Available when the thread finishes':'Hide until unarchived',
-    ()=>archiveThread(t),threadWorking(t));
+  add('archive','Archive thread',working?'Available when the thread finishes':'Hide until unarchived',
+    ()=>archiveThread(t),working);
 }
 function showArchived() {
   modal('archived','Archived');

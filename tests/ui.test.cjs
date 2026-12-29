@@ -1242,6 +1242,26 @@ test('subagents fold under their parent, wherever the parent is listed',()=>{
   assert.equal($('content').querySelector('.fold-row[aria-current]').closest('.fold').className,'fold open');
 });
 
+test('subagents settle with their parent and come back with it',()=>{
+  const time=Date.now(),{$,emit,local}=app([{session:'root',cwd:home,title:'Root',time},
+    {session:'kid',parent:'root',depth:1,cwd:home,title:'Kid',time,result:'Failed'},
+    {session:'leaf',parent:'kid',depth:2,cwd:home,title:'Leaf',time},
+    {session:'early',parent:'root',depth:1,cwd:home,title:'Early',time,settledAt:time-1000}]);
+  emit('connected',{home,runs:{leaf:false}});
+  const stored=id=>JSON.parse(local.get('threads')).find(t=>t.session===id);
+  openMenu($,'Root');assert(action($,'Settle').disabled,'a subagent is still working');$('close').click();
+  emit('idle',{session:'leaf'});openMenu($,'Root');action($,'Settle').click();
+  assert.deepEqual(heads($),['Settled 1']);assert.equal($('attentionCount').textContent,'0');
+  assert.equal(stored('early').settledAt,time-1000);
+  // Work on the parent brings back what was settled with it, not the one put away before.
+  emit('subagent',{thread:{session:'root',cwd:home,title:'Root'},busy:true});
+  assert(['root','kid','leaf'].every(id=>!stored(id).settledAt));assert(stored('early').settledAt);
+  assert.match($('recent').querySelector('.fold-head').textContent,/^2 subagents/);
+  emit('idle',{session:'root'});openMenu($,'Root');action($,'Settle').click();
+  $('recent').querySelector('.section-head').click();openMenu($,'Root');action($,'Un-settle').click();
+  assert(!stored('kid').settledAt && !stored('leaf').settledAt);assert(stored('early').settledAt);
+});
+
 // A sideways drag in two moves, held still before letting go.
 function slide(window,node,to,waits) {
   const at=(type,x,time)=>{
