@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { AppView, Approvals, Delegation, Reasoning, Terminal, Themes, Usage } from './app/preview.jsx'
+import { AppView, Approvals, Delegation, Reasoning, Routine, Suggestion, Swipe, Terminal, Usage } from './app/preview.jsx'
 import { composer } from './app/screens.js'
 
 // Titles and messages are the ones the app sends (android/src/Pocket.java).
@@ -30,20 +30,58 @@ function Composer() {
   </div>
 }
 
-const cells = [
-  ['You decide when they ask.', 'Set an approval mode for each thread. Auto works with Claude only.', Approvals],
-  ['Agents can delegate to each other.', 'One agent can start up to three at once, on another harness or model. Each gets its own thread, a tap away in the header.', Delegation],
-  ['A terminal for Termux.', 'Open a shell from the Inbox, or in a thread’s project folder. Commands keep running when you go back to your threads.', Terminal, 'wide'],
-  ['Everything from the composer.', 'Type / for commands, $ for skills and @ for files. Or dictate.', Composer],
-  ['See what’s left.', 'How much of your Claude, Codex, Antigravity and OpenCode plans is used, and when they reset. Plus tokens and estimated cost by agent and model.', Usage],
-  ['Fix it yourself.', 'Open any text file in the project up to 512 KB, edit it and save. Pick one of seven code themes, and set the size and wrapping.', Themes, 'wide'],
-  ['Reasoning, per thread.', 'Drag to set the level. Works with Pi, Claude, Codex and Antigravity models that support it.', Reasoning],
-  ['Runs in the background.', 'You get a notification when a task finishes or needs an answer.', Notifications],
-]
+// One example beside its text. `flip` puts the example first on wide screens.
+const Lead = ({ title, children, flip, Art }) => <div className={flip ? 'lead flip' : 'lead'}>
+  <div><h3>{title}</h3><p>{children}</p></div>
+  <div className="art"><Art /></div>
+</div>
+const Feature = ({ title, children, Art }) => <article>
+  <h3>{title}</h3><p>{children}</p>
+  <div className="art"><Art /></div>
+</article>
 
-export default function Features() {
-  return <div className="cells">{cells.map(([title, text, Art, size]) => <article key={title} className={size}>
-    <div className="art"><Art /></div>
-    <p className="two"><b>{title}</b> {text}</p>
-  </article>)}</div>
-}
+// Sections follow the work: hand it off, step in, then finish it. Every example stays in view.
+export const HandOff = () => <section className="wrap" id="features">
+  <h2>Start big tasks from a small screen.</h2>
+  <Lead title="Agents can delegate to each other" Art={Delegation}>One agent can start up to three more, each in its own thread.</Lead>
+  <div className="pair">
+    <Feature title="Less typing" Art={Composer}>Commands, skills and files are one key away.</Feature>
+    <div>
+      <Feature title="A head start on your reply" Art={Suggestion}>Suggested after Claude and Codex replies. You decide what to send.</Feature>
+      <Feature title="Reasoning, per thread" Art={Reasoning}>Drag to set how hard the agent thinks.</Feature>
+    </div>
+  </div>
+</section>
+
+export const Routines = () => <section className="wrap" id="routines">
+  <h2>Put regular work on a schedule.</h2>
+  <Lead title="Just say when" Art={Routine} flip>Write the task and the time in one sentence. It runs even with the app closed.</Lead>
+</section>
+
+export const StepIn = () => <section className="wrap" id="approvals">
+  <h2>Step in only when it matters.</h2>
+  <Lead title="Swipe to answer" Art={Swipe}>Right allows a command once. Left denies it.</Lead>
+  <div className="pair">
+    <Feature title="A mode for each thread" Art={Approvals}>Choose what it can do without asking.</Feature>
+    <Feature title="Put the phone away" Art={Notifications}>Sonic tells you when a task finishes or needs an answer.</Feature>
+  </div>
+</section>
+
+export const Finish = () => <section className="wrap" id="tools">
+  <h2>Everything else you’d open a laptop for.</h2>
+  <Lead title="A real terminal" Art={Terminal} flip>Open a Termux shell in any project. It keeps running when you leave.</Lead>
+  <Lead title="See what’s left" Art={Usage}>Check your plan limits, tokens and cost in one place.</Lead>
+</section>
+
+const more = [
+  ['Edit files', 'Open any text file, change it and save.'],
+  ['Git changes', 'See each file against the last commit.'],
+  ['Steering', 'Redirect a task while it’s running.'],
+  ['A tidy Inbox', 'Pin, snooze or swipe threads away.'],
+  ['Projects', 'Create, clone from GitHub or import a ZIP.'],
+  ['Keep awake', 'The phone won’t sleep while agents work.'],
+]
+export const More = () => <section className="wrap" id="more">
+  <h2>And the small things.</h2>
+  <dl className="more">{more.map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}</dl>
+</section>
