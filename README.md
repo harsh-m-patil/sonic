@@ -46,7 +46,7 @@ Without a working `claude`, **Set up Claude** downloads Anthropic's Linux build 
 - **Editing:** tap **Edit** in any open file. Sonic warns before replacing a file that changed after you opened it. Files up to 512 KB, UTF-8 only.
 - **Appearance:** **Settings → Appearance** sets light or dark, the code theme, and code size and wrapping.
 - **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev. The **Limits** tab shows how much of your Claude, Codex, Antigravity and OpenCode plans is used and when they reset. Cursor and Pi have no way to read theirs.
-- **Terminal:** the terminal button in the Inbox opens a Termux shell in your home folder, and **⋯ → Terminal** opens one in the thread's project. Shells keep running until you type `exit` or Sonic disconnects.
+- **Terminal:** the terminal button in the Inbox opens a Termux shell in your home folder, and **⋯ → Terminal** opens one in the thread's project. Hold on a word to select it, drag to extend, then tap **Copy**. Shells keep running until you type `exit` or Sonic disconnects.
 
 ## Background and recovery
 

@@ -38,7 +38,8 @@ function createTerminal() {
   terminal.onData(typeTerminal);
   terminal.onResize(({cols,rows})=>{if(terminalView) rpc('terminal_resize',{id:terminalView,cols,rows});});
   if(window.ResizeObserver) new window.ResizeObserver(()=>{if(terminalOpen()) terminalFit.fit();}).observe($('shellScreen'));
-  scrollTerminal();
+  terminal.onSelectionChange(()=>{if(!terminal.hasSelection()) $('shellSelection').hidden=true;});
+  touchTerminal();
 }
 async function openTerminal(cwd) {
   terminalFrom=leavingPage();terminalFolder=cwd;
@@ -61,12 +62,13 @@ function attachTerminal() {
   terminalView=rpc('terminal_open',{cwd:terminalFolder,cols:terminal.cols,rows:terminal.rows});
 }
 function detachTerminal() {
+  clearTerminalSelection();
   if(terminalView) rpc('terminal_detach',{id:terminalView});
   terminalView='';
 }
 // The connection closed, or the page is about to.
 function dropTerminal() {
-  terminalView='';holdTerminal();
+  terminalView='';holdTerminal();clearTerminalSelection();
   terminal?.blur();Device.terminalInput?.(false);
 }
 function leaveTerminal() {
@@ -98,6 +100,7 @@ function typeTerminal(data) {
   if(terminalHeld.has('Ctrl') && /^[a-z@[\\\]^_ ]$/i.test(data)) data=String.fromCharCode(data.toUpperCase().charCodeAt(0)&31);
   if(terminalHeld.has('Alt')) data='\x1b'+data;
   if(terminalHeld.size) holdTerminal();
+  clearTerminalSelection();
   terminal.scrollToBottom();
   rpc('terminal_input',{id:terminalView,data});
 }
@@ -105,7 +108,7 @@ function pasteTerminal(e) {
   if(!terminalOpen()) return;
   if(e.text) terminal.paste(e.text);else toast(e.data?'Copy text first.':e.error || 'Copy text first.');
 }
-// Text in the terminal can't be selected by touch, so show it as a page that can.
+// For selecting across many screens, show the output as a page.
 function copyTerminal() {
   const buffer=terminal?.buffer.active,lines=[];
   if(!buffer) return;
@@ -118,10 +121,34 @@ function copyTerminal() {
   // The latest output is at the end, so the button goes there too.
   panel.append(el('pre','terminal-text',text),button('Copy all',()=>{Device.copy(text);close();toast('Copied.');},'primary'));panel.scrollTop=panel.scrollHeight;
 }
-// Ghostty has no touch scrolling. Programs that take over the screen get wheel events.
-function scrollTerminal() {
+function clearTerminalSelection() {
+  terminal?.clearSelection();$('shellSelection').hidden=true;
+}
+// The cell under a finger, counted from the start of the history.
+function terminalCell(x,y) {
+  const box=$('shellScreen').querySelector('canvas').getBoundingClientRect(),{cols,rows}=terminal;
+  const at=(offset,size,count)=>Math.min(count-1,Math.max(0,Math.floor(offset/(size/count))));
+  return (terminal.buffer.active.viewportY+at(y-box.top,box.height,rows))*cols+at(x-box.left,box.width,cols);
+}
+// The first and last cell of the word there, or just the cell if it is blank.
+function terminalWord(cell) {
+  const {cols}=terminal,row=Math.floor(cell/cols),line=terminal.buffer.active.getLine(row);
+  const filled=x=>{
+    const c=line?.getCell(x);
+    return !!c && (!c.getWidth() || !!c.getChars().trim()); // A wide character's second cell is part of it.
+  };
+  let first=cell%cols,last=first;
+  if(filled(first)) {
+    while(first>0 && filled(first-1)) first--;
+    while(last<cols-1 && filled(last+1)) last++;
+  }
+  return [row*cols+first,row*cols+last];
+}
+// Ghostty has no touch scrolling or selection. A drag scrolls; holding selects a word, and dragging on extends it.
+// Programs that take over the screen get wheel events.
+function touchTerminal() {
   const screen=$('shellScreen');
-  let y=0,rest=0,dragged=0,speed=0,last=0,frame=0;
+  let x=0,y=0,startY=0,startX=0,rest=0,dragged=0,speed=0,last=0,frame=0,held=0,edge=0,anchor=null,selected=false;
   const move=pixels=>{
     const height=screen.querySelector('canvas').clientHeight/terminal.rows || 16;
     rest+=pixels;
@@ -133,14 +160,46 @@ function scrollTerminal() {
     for(let i=0;i<Math.abs(lines);i++) screen.querySelector('canvas').dispatchEvent(new WheelEvent('wheel',
       {deltaY:Math.sign(lines),deltaMode:1,bubbles:true,cancelable:true,clientX:box.left+box.width/2,clientY:y}));
   };
-  screen.addEventListener('touchstart',e=>{cancelAnimationFrame(frame);y=e.touches[0].clientY;rest=speed=dragged=0;last=e.timeStamp;},{passive:true});
-  screen.addEventListener('touchmove',e=>{
-    const next=e.touches[0].clientY,change=y-next;
-    speed=.6*speed+.4*change/Math.max(1,e.timeStamp-last);last=e.timeStamp;y=next;dragged+=Math.abs(change);move(change);
+  const select=(first,final)=>terminal.select(first%terminal.cols,Math.floor(first/terminal.cols),final-first+1);
+  const extend=()=>{
+    const cell=terminalCell(x,y);
+    select(Math.min(cell,anchor[0]),Math.max(cell,anchor[1]));
+  };
+  const release=()=>{clearTimeout(held);clearInterval(edge);};
+  const hold=()=>{
+    anchor=terminalWord(terminalCell(x,y));
+    select(...anchor);
+    // Dragging to the top or bottom edge scrolls, to select past the screen.
+    edge=setInterval(()=>{
+      const box=screen.getBoundingClientRect(),way=y<box.top+32?-1:y>box.bottom-32?1:0;
+      if(way && Math.abs(y-startY)>8) {terminal.scrollLines(way);extend();}
+    },80);
+  };
+  screen.addEventListener('touchstart',e=>{
+    cancelAnimationFrame(frame);release();anchor=null;
+    ({clientX:x,clientY:y}=e.touches[0]);startX=x;startY=y;rest=speed=dragged=0;last=e.timeStamp;
+    selected=terminal.hasSelection();
+    if(e.touches.length===1) held=setTimeout(hold,450);
   },{passive:true});
+  screen.addEventListener('touchmove',e=>{
+    const {clientX,clientY}=e.touches[0],change=y-clientY;
+    x=clientX;y=clientY;
+    if(anchor) return extend();
+    speed=.6*speed+.4*change/Math.max(1,e.timeStamp-last);last=e.timeStamp;dragged+=Math.abs(change);
+    if(dragged>=8 || Math.abs(x-startX)>=8) clearTimeout(held);
+    move(change);
+  },{passive:true});
+  screen.addEventListener('touchcancel',()=>{release();anchor=null;},{passive:true});
   screen.addEventListener('touchend',e=>{
-    if(dragged<8) return;
-    e.stopPropagation(); // Only a tap opens the keyboard.
+    release();
+    const tap=dragged<8;
+    if(tap && !anchor && !selected) return;
+    e.stopPropagation(); // Only a tap with nothing selected opens the keyboard.
+    if(anchor || tap) {
+      e.preventDefault(); // No mouse events, which would drop the selection.
+      if(!anchor) return clearTerminalSelection();
+      anchor=null;$('shellSelection').hidden=!terminal.hasSelection();return;
+    }
     if(e.timeStamp-last>80 || terminal.buffer.active.type!=='normal') return;
     let then=performance.now();
     const glide=now=>{
@@ -149,7 +208,9 @@ function scrollTerminal() {
       if(Math.abs(speed)>.03) frame=requestAnimationFrame(glide);
     };
     frame=requestAnimationFrame(glide);
-  },{passive:true,capture:true});
+  },{capture:true});
+  // Android's long-press menu would cover the selection.
+  screen.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();},{capture:true});
 }
 function setupTerminal() {
   for(const [label,keys,name] of TERMINAL_KEYS) {
@@ -163,10 +224,11 @@ function setupTerminal() {
     $('shellKeys').append(key);
   }
   // Keep the keyboard open.
-  for(const id of ['shellKeys','shellPaste']) $(id).onmousedown=e=>e.preventDefault();
+  for(const id of ['shellKeys','shellPaste','shellSelection']) $(id).onmousedown=e=>e.preventDefault();
   $('shellBack').onclick=leaveTerminal;
   $('shellPaste').onclick=()=>Device.paste(TERMINAL_PASTE);
   $('shellCopy').onclick=copyTerminal;
+  $('shellSelection').onclick=()=>{Device.copy(terminal.getSelection());clearTerminalSelection();toast('Copied.');};
   $('openTerminal').onclick=()=>openTerminal(home);
   $('threadTerminal').onclick=()=>openTerminal(current.cwd);
   // Android can pause Sonic in the background. Let commands keep running without a reader.

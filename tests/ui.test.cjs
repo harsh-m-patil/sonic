@@ -1924,7 +1924,7 @@ test('the terminal types, holds Ctrl, replays quietly and returns to the thread'
   class Terminal {
     cols=40;rows=20;written=[];modes={applicationCursorKeysMode:false};textarea={focus() {}};
     constructor() {term=this;}
-    loadAddon() {} open() {} focus() {} blur() {} reset() {this.written=[];} scrollToBottom() {} onResize() {}
+    loadAddon() {} open() {} focus() {} blur() {} reset() {this.written=[];} scrollToBottom() {} onResize() {} onSelectionChange() {} clearSelection() {}
     onData(type) {this.type=type;}
     paste(text) {this.type(text);}
     write(data,done) {this.written.push(data);this.done=done;}
@@ -1949,6 +1949,41 @@ test('the terminal types, holds Ctrl, replays quietly and returns to the thread'
   term.modes.applicationCursorKeysMode=true;key('↑').click();assert.equal(last().data,'\x1bOA');
   emit('attachment',{epoch:-2,text:'pasted'});assert.equal(last().data,'pasted');
   assert(window.goBack());assert(!$('chat').hidden);assert.equal(last().type,'terminal_detach');
+});
+
+test('holding a word in the terminal selects it, dragging extends and Copy takes it',async()=>{
+  let term,hold;
+  const rows=['$ ls /tmp/a','next line'];
+  class Terminal {
+    cols=20;rows=2;selected=null;textarea={focus() {}};
+    buffer={active:{type:'normal',viewportY:0,getLine:y=>({getCell:x=>({getWidth:()=>1,getChars:()=>rows[y]?.[x]||''})})}};
+    constructor() {term=this;}
+    loadAddon() {} open() {} blur() {} onResize() {} onData() {} onSelectionChange() {}
+    select(column,row,length) {this.selected=[column,row,length];}
+    hasSelection() {return !!this.selected;}
+    clearSelection() {this.selected=null;}
+    getSelection() {return 'picked';}
+  }
+  const {$,copied,window,start}=app([],false,null,{getComputedStyle:()=>({getPropertyValue:()=>''}),
+    setTimeout:(run,ms)=>{if(ms===450) hold=run;return 1;},setInterval:()=>1,clearInterval() {},cancelAnimationFrame() {}});
+  window.GhosttyWeb={Terminal,FitAddon:class {fit() {}},init:async()=>{}};
+  start();$('more').click();$('threadTerminal').click();
+  await new Promise(setImmediate);
+  const screen=$('shellScreen'),canvas=screen.appendChild(window.document.createElement('canvas'));
+  canvas.getBoundingClientRect=()=>({left:0,top:0,width:200,height:40});
+  screen.getBoundingClientRect=canvas.getBoundingClientRect;
+  const touch=(type,x,y)=>{
+    const event=new window.Event(type,{bubbles:true,cancelable:true});
+    event.touches=[{clientX:x,clientY:y}];screen.dispatchEvent(event);return event;
+  };
+  touch('touchstart',65,5);hold();
+  assert.deepEqual(term.selected,[5,0,6],'the whole path');
+  touch('touchmove',35,25);
+  assert.deepEqual(term.selected,[5,0,19],'down to the finger');
+  assert(touch('touchend',35,25).defaultPrevented);
+  assert(!$('shellSelection').hidden);
+  $('shellSelection').click();
+  assert.equal(copied.at(-1),'picked');assert.equal(term.selected,null);assert($('shellSelection').hidden);
 });
 
 test('the bundled runtime has no terminal',()=>{
