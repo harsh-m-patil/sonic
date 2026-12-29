@@ -168,7 +168,7 @@ function rpc(type, props={}) {
 function page(id) {
   if(rolling) id='onboard'; // The app loads behind the first run.
   closeFamily();
-  for(const item of ['setup','projects','chat','shell','editor','preferences','onboard']) $(item).hidden=item!==id;
+  for(const item of ['setup','projects','chat','shell','editor','preferences','repo','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
 }
 function toast(text,undo) {
@@ -279,6 +279,7 @@ window.goBack=()=>{
   if(terminalOpen()){leaveTerminal();return true;}
   if(editorOpen()){backEditor();return true;}
   if(settingsOpen()){backSettings();return true;}
+  if(githubOpen()){githubBack();return true;}
   if(!$('suggest').hidden){dismissed=suggestion.start;hideSuggest();return true;}
   if(editing){draft.blur();return true;}
   if(!$('chat').hidden){projects();return true;}
@@ -1048,6 +1049,7 @@ function renderPicker() {
   list.scrollTop=top;
 }
 $('changes').onclick=()=>reviewRequest('changes','Git changes');
+$('github').onclick=showGithub;
 function setTokens(count) {
   threadTokens=count;
   const usage=$('usage');
@@ -1157,7 +1159,7 @@ function sync() {
     $('model').replaceChildren(harness?harnessMark(harness):icon('layers'),el('span','',modelName),...(shownLevel?[el('em','',shownLevel)]:[]),icon('down'));
     $('model').setAttribute('aria-label',choosing?'Choose a harness and model':
       `${HARNESSES[harness] || 'Harness'}, model and reasoning: ${modelName}${shownLevel?', '+shownLevel:''}`);
-    $('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('artifacts').disabled=$('usage').disabled=!ready;
+    $('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('github').disabled=$('artifacts').disabled=$('usage').disabled=!ready;
     const [modeName,modeIcon]=APPROVALS[approvals] || APPROVALS.edits;
     $('access').replaceChildren(icon(modeIcon));$('access').dataset.mode=approvals;
     $('access').setAttribute('aria-label','Approvals: '+modeName);
@@ -1397,6 +1399,7 @@ window.receive=e=>{
   if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
   if(e.kind==='codex_auth' || e.kind==='error' && e.command==='codex_auth') return codexResult(e);
   if(e.kind==='claude_setup' || e.kind==='error' && e.command==='claude_setup') return claudeResult(e);
+  if(/^github/.test(e.kind) || e.kind==='error' && /^github/.test(e.command)) return githubResult(e);
   if(e.kind==='usage' || e.kind==='error' && e.command==='usage') return usageResult(e);
   if(e.kind==='limits' || e.kind==='error' && e.command==='limits') return limitsResult(e);
   if(e.kind==='terminal' || e.kind==='terminal_exit' || e.kind==='error' && e.command?.startsWith('terminal_')) return terminalEvent(e);
@@ -1430,7 +1433,7 @@ window.receive=e=>{
       $('report').hidden=!e.error;
       $('problem').textContent=e.error+(e.retrying && !standalone()?` Trying again in ${e.retrying} seconds.`:'');$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
-      claudeWork=null; // Installs ran in the bridge that just stopped.
+      dropGithub();claudeWork=null; // Installs ran in the bridge that just stopped.
       for(const id of Object.keys(harnessWork)) delete harnessWork[id];
       rollLink(e);break;
     case 'connected': {

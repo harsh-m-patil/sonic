@@ -34,6 +34,7 @@ function showSettings(view) {
   settingsView=view;renderSettings();
   if((view==='agents' || view==='claude') && termuxRuntime() && !claudeWork?.stage) rpc('claude_setup',{action:'status'});
   if(view==='agents' || SETTINGS_PAGES[view]?.parent==='agents') checkAgents();
+  if(view==='github') githubAccount();
   if(view==='usage') {requestUsage();requestLimits();}
   $('preferences').scrollTop=0;
   $('preferences').querySelector('button').focus({preventScroll:true});
@@ -201,6 +202,7 @@ const SETTINGS_PAGES={
       mode=>{store('approvals',mode);refreshSettings('approvals');}).children),
     settingsNote((termuxRuntime()?'Only Claude has Auto. Other agents use Accept edits instead. ':'')+
       'Change an open thread with the button beside its context ring. Threads you’ve already started keep their own setting.')]},
+  github:{title:()=>'GitHub',render:()=>githubPage()},
   usage:{title:()=>'Usage',render:()=>usagePage()},
   appearance:{title:()=>'Appearance',render:()=>appearancePage()},
   privacy:{title:()=>'Privacy and access',render:()=>[
@@ -263,7 +265,7 @@ function settingsHub() {
       ...(standalone()?[settingsLink('layers','Model provider','',provider || 'Not connected',manageProvider)]:[]),
       settingsPageLink('agents','promptIcon'),settingsPageLink('approvals','shield','',APPROVALS[defaultApprovals()][0]),
       ...(termuxRuntime()?[suggestionsRow()]:[]),...(globalThis.Device?.routines?[routinesRow()]:[]),
-      settingsPageLink('usage','chartIcon')),
+      settingsPageLink('github','provider-github','',githubStatus()),settingsPageLink('usage','chartIcon')),
     settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',appearanceNote),notificationRow(),keepAwakeRow()),
     settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),reportRow(),plainRow('help','Version','',appVersion()))];
 }
@@ -276,6 +278,7 @@ function settingsMatches(query) {
     ['Approvals','permissions ask accept edits auto full access yolo commands',open('approvals')],
     ...(termux?[['Suggest next message','prompt suggestions ghost text autocomplete prediction follow up',open('')]]:[]),
     ...(globalThis.Device?.routines?[['Routines','schedule scheduled cron recurring automation',openRoutines]]:[]),
+    ['GitHub','token account pull requests issues gh source control',open('github')],
     ['Usage','tokens cost price spend stats sessions models limits quota plan reset',open('usage')],
     ['Theme','appearance dark light system color colour',open('appearance')],
     ['Code theme','syntax highlight github vscode tokyo night one atom catppuccin dracula editor',open('appearance')],

@@ -22,7 +22,7 @@
 #annotate {padding:4px 8px 8px 16px;background:var(--bg-elevated);border-top:1px solid var(--line)}
 #annotate .line b {flex:none;font-size:.875rem}
 #annotate .line small {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
-#noteDelete,#noteDelete[hidden]+#noteClose {margin-left:auto}
+#annotate .line button {flex:none}
 .note-entry {display:flex;align-items:flex-end;gap:8px;padding-right:8px}
 #noteText {flex:1;field-sizing:content;min-height:44px;max-height:30vh;padding:10px 12px;border-radius:var(--radius);background:var(--panel)}
 #noteText:focus {box-shadow:inset 0 0 0 1px var(--accent)}
@@ -60,6 +60,16 @@
 #editor .cm-note-box {padding:4px 0 8px 10px}
 #editor .cm-note {position:sticky;left:10px;display:block;width:min(420px,calc(100vw - 84px));min-height:0;margin:0;padding:8px 12px;border-radius:4px 12px 12px;background:var(--bg-elevated);box-shadow:inset 0 0 0 1px var(--line);
   font:.875rem/1.45 Geist,system-ui,sans-serif;text-align:left;white-space:pre-wrap;color:var(--ink)}
+
+.diff-note {padding:4px 12px 10px}
+.diff-note button {width:min(420px,100%);min-height:0;margin:0;padding:8px 12px;border-radius:4px 12px 12px;background:var(--bg-elevated);box-shadow:inset 0 0 0 1px var(--line);
+  font:.875rem/1.45 Geist,system-ui,sans-serif;text-align:left;justify-content:flex-start;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+
+/* @pierre/diffs draws in a shadow root, which takes only these. */
+diffs-container {--diffs-font-family:var(--mono);--diffs-header-font-family:Geist,system-ui,sans-serif;--diffs-font-size:var(--code-size,.8125rem);--diffs-line-height:1.6;--diffs-tab-size:4;
+  --diffs-addition-color-override:var(--gh-open);--diffs-deletion-color-override:var(--gh-closed);--diffs-modified-color-override:var(--accent);
+  user-select:text;-webkit-user-select:text}
+.diff-scroll {height:100%;padding-bottom:40vh;overflow-y:auto;overscroll-behavior:contain;background:var(--code-bg,var(--bg))}
 
 /* Find */
 #editor .cm-panels {background:var(--bg-elevated);color:var(--ink);border-bottom:1px solid var(--line)}

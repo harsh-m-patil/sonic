@@ -17,6 +17,7 @@
 <script src="markdown.js" defer></script>
 <script src="operations.js" defer></script>
 <script src="review.js" defer></script>
+<script src="github.js" defer></script>
 <script src="attachments.js" defer></script>
 <script src="inbox.js" defer></script>
 <script src="login.js" defer></script>
@@ -80,6 +81,14 @@
 <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
 <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M4 15V5a2 2 0 0 1 2-2h9"/></symbol>
 <symbol id="branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 8v8m12-8q0 6-12 6"/></symbol>
+<symbol id="ghPull" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-3m2.500-2.500L12 6l2.500 2.500"/></symbol>
+<symbol id="ghMerged" viewBox="0 0 24 24"><circle cx="7" cy="5.500" r="2.500"/><circle cx="7" cy="18.500" r="2.500"/><circle cx="18" cy="13" r="2.500"/><path d="M7 8v8M7 8c.4 3.200 3.500 5 8.500 5"/></symbol>
+<symbol id="ghClosedPull" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.500"/><circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="18" r="2.500"/><path d="M6 8.500v7m12 0V11m-2.500-7.500 5 5m0-5-5 5"/></symbol>
+<symbol id="ghDraft" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.500"/><circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="18" r="2.500"/><path d="M6 8.500v7M18 6v.6m0 4.400v.6"/></symbol>
+<symbol id="ghIssue" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="ghSkipped" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 16 8-8"/></symbol>
+<symbol id="ghFailed" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
+<symbol id="ghRunning" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.500" fill="currentColor" stroke="none"/></symbol>
 <symbol id="panel" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/></symbol>
 <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
 <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></symbol>
@@ -259,6 +268,7 @@
  <div id="editorBody"></div>
  <div id="annotate" role="group" aria-labelledby="noteLines" hidden>
   <div class="line"><b id="noteLines"></b><small id="noteHint">Tap a line number to select more</small>
+   <button id="noteUndo">Undo change</button>
    <button id="noteDelete" class="danger">Delete</button>
    <button id="noteClose" class="icon-btn" aria-label="Cancel comment"><svg><use href="#cross"/></svg></button></div>
   <div class="note-entry"><textarea id="noteText" rows="1" maxlength="4000" placeholder="Add a comment…" aria-label="Comment"></textarea>
@@ -280,6 +290,7 @@
  </div>
 </section>
 <section id="preferences" class="scroll" aria-label="Settings" hidden><div class="page"></div></section>
+<section id="repo" class="scroll" aria-label="GitHub" hidden><div class="page"></div></section>
 <section id="onboard" aria-label="Get started" hidden>
  <div class="scene"><div class="hills"></div><div class="ground"></div>
   <div class="world" aria-hidden="true">
@@ -308,6 +319,7 @@
   <hr>
   <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Files</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
+  <button class="row" id="github"><svg><use href="#provider-github"/></svg>GitHub</button>
   <button class="row" id="makeRoutine"><svg><use href="#clock"/></svg>Make routine</button>
   <button class="row" id="threadTerminal"><svg><use href="#terminal"/></svg>Terminal</button>
   <hr>
