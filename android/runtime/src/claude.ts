@@ -202,7 +202,7 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
       ...(saved.effort ? {effort: saved.effort} : {}),
       ...(saved.sessionId ? {resume: saved.sessionId} : {}),
       includePartialMessages: true,
-      promptSuggestions: true,
+      promptSuggestions: thread.suggests?.() !== false,
       permissionMode: CLAUDE_MODES[thread.mode as ApprovalMode],
       // Only lets the user switch to full access later. Claude refuses it for root.
       allowDangerouslySkipPermissions: process.getuid?.() !== 0,
@@ -320,7 +320,8 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
         break;
       // Claude's guess at the next message. It follows the result, unless a new turn beat it.
       case 'prompt_suggestion':
-        if (!busy && message.suggestion) emit({kind: 'suggestion', body: suggestion = message.suggestion});
+        // A query that is already running keeps the option it started with.
+        if (!busy && message.suggestion && thread.suggests?.() !== false) emit({kind: 'suggestion', body: suggestion = message.suggestion});
         break;
       case 'result': {
         const tokens = claudeTokens(message.usage);
@@ -383,7 +384,7 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
     emit({kind: 'history', partial: false, tokens});
     for (const row of rows) emit(row);
     emit({kind: 'ready', busy, stopping});
-    if (!busy && suggestion) emit({kind: 'suggestion', body: suggestion});
+    if (!busy && suggestion && thread.suggests?.() !== false) emit({kind: 'suggestion', body: suggestion});
     showApproval();
   }
 

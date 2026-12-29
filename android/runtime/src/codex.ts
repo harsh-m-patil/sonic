@@ -190,7 +190,7 @@ async function openCodex(dir: string, thread: BridgeThread, emit: Emit, deps: Ha
 
   async function suggest(turn: string, at: number) {
     const own = server;
-    const stale = () => at !== turns || busy || closing || server !== own || thread.watched?.() === false;
+    const stale = () => at !== turns || busy || closing || server !== own || thread.watched?.() === false || thread.suggests?.() === false;
     if (!own || stale()) return;
     try {
       const sample = await own.request<CodexSample>('thread/sample',
@@ -334,7 +334,7 @@ async function openCodex(dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     emit({kind: 'history', partial: false, tokens: rows.reduce((sum, row) => sum+(row.tokens || 0), 0)});
     for (const row of rows) emit({...row, history: true, tokens: 0});
     emit({kind: 'ready', busy, stopping});
-    if (!busy && suggestion) emit({kind: 'suggestion', body: suggestion});
+    if (!busy && suggestion && thread.suggests?.() !== false) emit({kind: 'suggestion', body: suggestion});
     showApproval();
   }
 

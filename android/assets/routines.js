@@ -43,6 +43,7 @@ function syncRoutines() {
 function routinesChanged() {
   syncRoutines();
   if(!$('projects').hidden) refreshRoutineSection();
+  refreshSettings('routines'); // The hub shows how many there are.
   if(sheet==='routines') showRoutines();
   if(sheet==='routine') showRoutine(routineDetailId);
 }

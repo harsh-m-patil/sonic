@@ -336,7 +336,7 @@ async function main() {
   // running sessions retain their own harness and approval gate, but don't stream
   // transcripts to Android.
   const threads = new Map<string | undefined, BridgeThread>();
-  let selected: BridgeThread | null | undefined, disconnected=false;
+  let selected: BridgeThread | null | undefined, disconnected=false, suggestions=true;
   const send=(obj: SonicEvent) => !socket.destroyed && socket.write(JSON.stringify(obj)+'\n');
   function release(thread: BridgeThread) {
     if(selected===thread) selected=null;
@@ -385,6 +385,7 @@ async function main() {
       thread={cwd,session,holds:0,harness,dir,approvals} as BridgeThread;
       // Lets a harness skip work that only helps whoever is looking.
       thread.watched=()=>thread===selected && !thread!.closing;
+      thread.suggests=()=>suggestions;
       threads.set(session,thread);
       const forward=joinDeltas(send);
       const keepImages=imageLog(path.join(dir,session+'.images.jsonl'),()=>thread!.harness);
@@ -469,6 +470,7 @@ async function main() {
         else if(type==='store_image') {if(validImage(req.image)) storeImage(req.image!);}
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') await open(req);
+        else if(type==='suggestions') suggestions=req.on!==false;
         else if(type==='routine') runRoutine(req).catch((err: unknown)=>send({kind:'error',command:'prompt',session,error:(err as Error).message}));
         else if(type==='release') {
           // An archived thread gives up its idle session.

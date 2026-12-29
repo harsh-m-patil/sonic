@@ -239,6 +239,20 @@ function keepAwakeRow() {
   item.setAttribute('role','switch');item.setAttribute('aria-checked',String(Device.keepAwake()));
   item.append(el('span','switch'));return item;
 }
+// Claude and Codex only. Off stops the runtime asking Codex, so it costs nothing.
+const suggestionsOn=()=>localStorage.getItem('suggestions')!=='0';
+function suggestionsRow() {
+  const item=row('insert','Suggest next message','Claude and Codex. Uses some extra of your plan.',()=>{
+    const on=!suggestionsOn();
+    store('suggestions',on?'':'0');item.setAttribute('aria-checked',String(on));
+    rpc('suggestions',{on});
+    if(!on) {followUp='';resize();}
+  });
+  item.setAttribute('role','switch');item.setAttribute('aria-checked',String(suggestionsOn()));
+  item.append(el('span','switch'));return item;
+}
+const openRoutines=()=>loadRoutines().length?showRoutines():routineForm();
+const routinesRow=()=>settingsLink('clock','Routines','',String(loadRoutines().length || 'None'),openRoutines);
 const reportRow=()=>settingsLink('help','Diagnostic report','Preview before sharing','',()=>Device.diagnostics(),'external');
 function settingsHub() {
   const theme=appearance[0].toUpperCase()+appearance.slice(1);
@@ -247,7 +261,9 @@ function settingsHub() {
     settingsCaption('Workspace'),settingsGroup(
       settingsPageLink('runtime','terminal','',termuxRuntime()?'Termux':'Bundled tools'),
       ...(standalone()?[settingsLink('layers','Model provider','',provider || 'Not connected',manageProvider)]:[]),
-      settingsPageLink('agents','promptIcon'),settingsPageLink('approvals','shield','',APPROVALS[defaultApprovals()][0]),settingsPageLink('usage','chartIcon')),
+      settingsPageLink('agents','promptIcon'),settingsPageLink('approvals','shield','',APPROVALS[defaultApprovals()][0]),
+      ...(termuxRuntime()?[suggestionsRow()]:[]),...(globalThis.Device?.routines?[routinesRow()]:[]),
+      settingsPageLink('usage','chartIcon')),
     settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',appearanceNote),notificationRow(),keepAwakeRow()),
     settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),reportRow(),plainRow('help','Version','',appVersion()))];
 }
@@ -258,6 +274,8 @@ function settingsMatches(query) {
     ...(standalone()?[['Model provider','api key account sign in out login',manageProvider]]:[]),
     ...Object.entries(HARNESSES).map(([id,name])=>[name,'agent harness account sign in out',open(termux && SETTINGS_PAGES[id]?id:'agents')]),
     ['Approvals','permissions ask accept edits auto full access yolo commands',open('approvals')],
+    ...(termux?[['Suggest next message','prompt suggestions ghost text autocomplete prediction follow up',open('')]]:[]),
+    ...(globalThis.Device?.routines?[['Routines','schedule scheduled cron recurring automation',openRoutines]]:[]),
     ['Usage','tokens cost price spend stats sessions models limits quota plan reset',open('usage')],
     ['Theme','appearance dark light system color colour',open('appearance')],
     ['Code theme','syntax highlight github vscode tokyo night one atom catppuccin dracula editor',open('appearance')],

@@ -2178,3 +2178,23 @@ test('a suggested next message is ghost text that only ever fills the draft',()=
   emit('user',{body:'Next'});
   assert($('accept').hidden);assert.notEqual(editor.placeholder,'Stale');
 });
+
+test('settings turns next-message suggestions off and tells the runtime, also after reconnecting',()=>{
+  const {$,sent,emit,start,local}=app();start();$('menu').click();$('workspaceSettings').click();
+  const toggle=prefs($,'Suggest next message');
+  assert.equal(toggle.getAttribute('aria-checked'),'true');
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-checked'),'false');assert.equal(local.get('suggestions'),'0');
+  assert.deepEqual([sent.at(-1).type,sent.at(-1).on],['suggestions',false]);
+  sent.length=0;emit('connected',{home});
+  assert(sent.some(e=>e.type==='suggestions' && e.on===false));
+});
+
+test('settings lists routines and keeps their count current',()=>{
+  const {$,emit,start,native}=withRoutines();start();$('menu').click();$('workspaceSettings').click();
+  assert.match(prefs($,'Routines').textContent,/None/);
+  native.routines=[{id:'r1',name:'Morning summary',type:'cron',spec:'0 9 * * *',cwd:home,harness:'pi',runs:[]}];
+  emit('routines');
+  assert.match(prefs($,'Routines').textContent,/1/);
+  prefs($,'Routines').click();assert.match($('content').textContent,/Morning summary/);
+});

@@ -1436,6 +1436,7 @@ window.receive=e=>{
     case 'connected': {
       home=e.home;phase='connected';store('configured','1');
       if(e.cursor) applyCursorSnapshot(e.cursor);
+      if(!suggestionsOn()) rpc('suggestions',{on:false});
       catalog={}; // Providers may have changed with the runtime.
       checkAgents();
       if(standalone()) {
