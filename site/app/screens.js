@@ -8,9 +8,8 @@ export const thread = `<section id="chat">
     <div id="workspace"><b id="projectTitle">Dark mode toggle</b><div class="metadata"><i></i><span id="status"></span></div></div>
     <button id="more" aria-label="Thread options">${icon('moreIcon')}</button>
   </header>
-  <main id="transcript"><div id="messages" aria-live="polite"></div></main>
+  <main id="transcript"><div id="messages" aria-live="polite"></div><div class="activity-line"><div id="activity"><i></i><span id="activityLabel"></span></div></div></main>
   <footer>
-    <div class="line activity-line"><div id="activity"><i></i><span id="activityLabel"></span></div></div>
     <section id="approval" aria-labelledby="approvalTitle">
       <small>Run this command?</small><h2 id="approvalTitle">Run the navbar tests</h2>
       <div class="output command-line"><pre class="code wrapped">npm test -- navbar</pre></div>
@@ -97,6 +96,51 @@ export const composer = sigil => `<div class="composer-fit"><div id="composer" d
   <button id="ring" class="icon-btn"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle id="ringFill" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="35 100"/></svg></button><button id="dictate" class="icon-btn">${icon('mic')}</button><button id="send" class="icon-btn">${icon('up')}</button>
 </div></div>`
 
+// After a reply, the composer offers a next message. Taking it fills the draft.
+export const followUp = 'Now test the saved theme'
+export const suggestion = `<div class="suggestion-demo">
+  ${answer('The toggle works, and the tests pass.')}
+  <div class="composer-fit"><div id="composer">
+    <textarea id="draft" rows="1" aria-label="Example message"></textarea>
+    <button id="attachMenu" class="icon-btn" inert>${icon('plus')}</button>
+    <button id="model" inert>${logo('claude')}<span>Claude Opus 5.6</span></button>
+    <button id="access" class="icon-btn" data-mode="edits" inert>${icon('edit')}</button>
+    <button id="dictate" class="icon-btn" inert>${icon('mic')}</button>
+    <button id="send" class="icon-btn" inert>${icon('up')}</button>
+    <button id="accept" class="icon-btn" aria-label="Use suggestion">${icon('insert')}</button>
+  </div></div>
+</div>`
+
+// Approvals waiting in the Inbox, oldest first.
+const asks = [
+  ['claude', 'Add a dark mode toggle', 'portfolio', 'Run the navbar tests', 'npm test -- navbar'],
+  ['codex', 'Import bank statements', 'expenses', 'Install the CSV parser', 'npm install csv-parse'],
+  ['cursor', 'Write the changelog', 'portfolio', 'Push the branch', 'git push origin changelog'],
+]
+export const requests = asks.map(([harness, title, project, note, command]) => `<div class="request">
+  <div class="row"><div class="harness-icon harness-logo agent-mark">${icon('harness-' + harness)}</div><span>${title}<small>${project} · ${note}</small></span></div>
+  <div class="output command-line"><pre class="code wrapped">${command}</pre></div>
+  <div class="swipe-hint"><span>← Deny</span><span>Allow once →</span></div>
+  <b class="stamp" aria-hidden="true">Allow</b><b class="stamp" aria-hidden="true">Deny</b>
+</div>`).join('')
+export const answered = `<div class="answered"><p>All answered.</p><button class="secondary">Show them again</button></div>`
+
+// The routine editor. preview.jsx fills in the stage as you type.
+export const routine = `<div class="routine-demo">
+  <div class="scroll routine-stage"></div>
+  <div class="routine-box">
+    <div class="routine-field"><div class="routine-mirror" aria-hidden="true"></div><textarea rows="2" maxlength="400" spellcheck="false" placeholder="Every weekday at 9am, summarize…" aria-label="Task and when to run it"></textarea></div>
+    <div class="routine-bar" inert>
+      <button class="routine-tool routine-when">${icon('clock')}<span></span></button>
+      <button class="routine-tool routine-project">${icon('folder')}<span>portfolio</span></button>
+      <button class="routine-tool">${logo('claude')}</button>
+      <button class="routine-tool">${icon('shield')}</button>
+      <button class="icon-btn routine-save">${icon('up')}</button>
+    </div>
+  </div>
+</div>`
+export const starter = text => `<button class="row" data-starter>${icon('insert')}<span>${text}</span></button>`
+
 const modes = [
   ['ask', 'help', 'Ask', 'Asks before edits and commands.'],
   ['edits', 'edit', 'Accept edits', 'Edits files freely. Asks before commands.'],
@@ -156,7 +200,7 @@ export const usage = `<div class="settings-body usage-body">
   <div class="usage-views"><div data-view="Tokens">${spend(false)}</div><div data-view="Cost">${spend(true)}</div><div data-view="Limits">${limits}</div></div>
 </div>`
 
-// Just enough highlighting for the samples below, with the app's color names.
+// Just enough highlighting for the sample below, with the app's color names.
 const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const token = /(?<comment>\/\/.*)|(?<string>"[^"]*"|`[^`]*`)|\b(?<keyword>import|from|export|default|async|function|const|return)\b|\b(?<number>\d+)\b|(?<title>(?<=<\/?)\w+|\w+(?=\())|(?<attr>\w+(?==[{"]))/g
 function paint(text) {
@@ -195,9 +239,3 @@ export const editor = `<section id="editor">
   </div>
   <div id="editorTools" inert><button id="editorPrevious" class="icon-btn" disabled>${icon('right')}</button><span id="editorPlace">1/2</span><button class="icon-btn">${icon('right')}</button><span class="spacer"></span><button class="icon-btn" aria-pressed="true">${icon('diffIcon')}</button><button class="icon-btn">${icon('wrap')}</button><button class="icon-btn">${icon('search')}</button><button id="editorComments">${icon('bubble')}<span>1</span></button></div>
 </section>`
-
-// The sample and swatches from Settings → Appearance.
-const sample = ['// Ships the build', 'async function deploy(app) {', '  const port = 8080;', '  return app.start(`:${port}`);', '}', '', 'export default deploy;']
-const codeThemes = { sonic: 'Sonic', github: 'GitHub', vscode: 'VS Code', 'tokyo-night': 'Tokyo Night', one: 'One', catppuccin: 'Catppuccin', dracula: 'Dracula' }
-export const themes = `<div class="code-sample"><small class="sample-file">deploy.js</small>${sample.map((line, i) => `<div class="sample-line"><span class="sample-number">${i + 1}</span><span>${paint(line)}</span></div>`).join('')}</div>
-  <div class="code-themes" role="group" aria-label="Code theme">${Object.entries(codeThemes).map(([id, name]) => `<button data-value="${id}"><span class="theme-orb" data-code-theme="${id}"><i></i><i></i><i></i></span><small>${name}</small></button>`).join('')}</div>`

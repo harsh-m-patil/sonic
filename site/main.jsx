@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import Features from './features.jsx'
+import { Finish, HandOff, More, Routines, StepIn } from './features.jsx'
 import { EditorScreen, Icon, Icons, InboxScreen, ThreadScreen } from './app/preview.jsx'
 import Menu from './menu.jsx'
 import './style.css'
@@ -50,7 +50,7 @@ function Agents() {
     style.opacity = 1
   }
   return <section className="wrap" id="agents">
-    <h2>Bring the agents you already use. <span>Pick one per thread. Sonic installs what it needs and uses your own login.</span></h2>
+    <h2>Bring the agents you already use. <span>Sign in with your own accounts, and pick one per thread.</span></h2>
     <div className="table" tabIndex="0" role="region" aria-label="Supported agents"><i className="glide" ref={glide} /><table>
       <thead><tr><th scope="col">Agent</th><th scope="col">Sign in</th><th scope="col">Models</th><th scope="col">Reasoning levels</th><th scope="col">Without Termux</th></tr></thead>
       <tbody onPointerOver={follow} onPointerLeave={() => { glide.current.style.opacity = 0 }}>{agents.map(([id, name, login, code, models, levels, alone]) => <tr key={id}>
@@ -92,13 +92,13 @@ const questions = [
   ['Do I need Termux?', 'For Claude, Codex, Cursor, Antigravity and OpenCode, yes. Pi also works without it, using the tools that come with Sonic. You can switch in Settings.'],
   ['Does my code leave the phone?', 'Your files, thread history and tools stay on the phone. Prompts, relevant code and attachments go to the AI provider you choose.'],
   ['What can the agents access?', 'By default they edit files without asking, and ask before shell commands. Each thread has its own mode: Ask also stops at edits, Auto lets Claude judge each action, and Full access never asks. Commands aren’t sandboxed: they can reach your other projects, and with Termux, everything Termux can. Claude also runs your Claude hooks, including a project’s, without asking. Only work with code you trust.'],
-  ['Will a task survive if I close the app?', 'Usually. Reopening Sonic reconnects you to the running task. Android can still stop the app, and a stopped task doesn’t continue by itself.'],
+  ['Will a task survive if I close the app?', 'Usually. Reopening Sonic reconnects you to the running task, and the phone stays awake while an agent works. Android can still stop the app, and a stopped task doesn’t continue by itself.'],
   ['What does it cost?', 'Sonic is free and open source under the MIT license. Your AI provider bills you for model use, and API usage can be charged separately from a subscription.'],
   ['What happens if I uninstall?', 'Projects and history kept inside Sonic are deleted, so export each project as a ZIP first. The ZIP leaves out Git history and node_modules. Projects in Termux stay in Termux.'],
 ]
 
 const menu = [
-  ['Agents', 'Section', '#agents'], ['Features', 'Section', '#features'], ['Get Sonic', 'Section', '#install'], ['Questions', 'Section', '#questions'],
+  ['Agents', 'Section', '#agents'], ['Features', 'Section', '#features'], ['Routines', 'Section', '#routines'], ['Approvals', 'Section', '#approvals'], ['Terminal and usage', 'Section', '#tools'], ['Get Sonic', 'Section', '#install'], ['Questions', 'Section', '#questions'],
   ['Copy build commands', 'Action', () => navigator.clipboard.writeText(commands)],
   ['Documentation', 'GitHub', `${repo}#readme`], ['Source code', 'GitHub', repo], ['Termux', 'F-Droid', 'https://f-droid.org/packages/com.termux/'],
 ]
@@ -106,14 +106,15 @@ const menu = [
 function App() {
   return <div id="top">
     <Icons />
-    <header><div className="wrap"><Brand /><nav aria-label="Main"><a href="#agents">Agents</a><a href="#features">Features</a><a href="#questions">Questions</a><a href={`${repo}#readme`}>Docs</a></nav><Menu items={menu} /><a className="button small" href="#install">Get Sonic</a></div></header>
+    <header><div className="wrap"><Brand /><nav aria-label="Main"><a href="#agents">Agents</a><a href="#features">Features</a><a href="#routines">Routines</a><a href="#approvals">Approvals</a><a href="#questions">Questions</a><a href={`${repo}#readme`}>Docs</a></nav><Menu items={menu} /><a className="button small" href="#install">Get Sonic</a></div></header>
     <main>
       <Hero />
       <Agents />
-      <section className="wrap" id="features">
-        <h2>Built for working from a phone. <span>Start a task, put the phone away, and step in when it matters.</span></h2>
-        <Features />
-      </section>
+      <HandOff />
+      <Routines />
+      <StepIn />
+      <Finish />
+      <More />
       <Install />
       <section className="wrap questions" id="questions">
         <h2>Questions</h2>
