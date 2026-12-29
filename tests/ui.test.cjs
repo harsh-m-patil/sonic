@@ -2155,3 +2155,26 @@ test('a saved routine shows its schedule and history, and can run now',()=>{
   [...$('content').querySelectorAll('button')].find(b=>b.textContent==='Run now').click();
   assert.deepEqual(native.run,['r1']);
 });
+
+test('a suggested next message is ghost text that only ever fills the draft',()=>{
+  const {$,sent,emit,start,window}=app([],true);
+  start();
+  const editor=$('draft'),key=name=>{let used=false;editor.onkeydown({key:name,preventDefault:()=>used=true});return used;};
+  emit('suggestion',{body:'Add tests'});
+  assert.equal(editor.placeholder,'Add tests');assert.equal(editor.value,'');
+  assert(!$('accept').hidden);assert($('send').hidden);
+  const before=sent.length;
+  $('accept').click();
+  assert.equal(editor.value,'Add tests');assert.equal(sent.length,before,'nothing is sent');
+  assert($('accept').hidden);assert(!$('send').hidden);
+  editor.value='';editor.oninput();
+  for(const name of ['Tab','ArrowRight']) {
+    emit('suggestion',{body:'Ship it'});assert(key(name));assert.equal(editor.value,'Ship it');
+    editor.value='';editor.oninput();
+  }
+  emit('suggestion',{body:'Ship it'});assert(key('Escape'));
+  assert($('accept').hidden);assert.notEqual(editor.placeholder,'Ship it');assert(!key('Tab'));
+  emit('suggestion',{body:'Stale'});
+  emit('user',{body:'Next'});
+  assert($('accept').hidden);assert.notEqual(editor.placeholder,'Stale');
+});

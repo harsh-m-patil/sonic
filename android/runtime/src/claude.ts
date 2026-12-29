@@ -123,7 +123,7 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
   // {sessionId, model, effort}. Without a model, Claude uses the user's own default.
   let saved = (readMeta(dir, session).claude || {}) as ClaudeSaved;
   let query: ClaudeQuery | null | undefined, send: (message: ClaudeUserMessage) => void, pumping: Promise<void>, starting: Promise<boolean> | null | undefined;
-  let busy = false, stopping = false, closing = false, problem = '';
+  let busy = false, stopping = false, closing = false, problem = '', suggestion = '';
   let stopTimer: NodeJS.Timeout | undefined;
   const granted = new Set<string>(); // Tools, or all 'edits', allowed until the turn ends.
   const approvals: ClaudeApproval[] = []; // Claude may ask for parallel calls. Show one at a time.
@@ -202,6 +202,7 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
       ...(saved.effort ? {effort: saved.effort} : {}),
       ...(saved.sessionId ? {resume: saved.sessionId} : {}),
       includePartialMessages: true,
+      promptSuggestions: true,
       permissionMode: CLAUDE_MODES[thread.mode as ApprovalMode],
       // Only lets the user switch to full access later. Claude refuses it for root.
       allowDangerouslySkipPermissions: process.getuid?.() !== 0,
@@ -279,6 +280,7 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
     // Claude can start a turn itself, such as when a background command finishes.
     if (!busy && !message.parent_tool_use_id && (message.type === 'stream_event' || message.type === 'assistant')) {
       busy = true;
+      suggestion = '';
       emit({kind: 'ready', busy, stopping});
     }
     if (message.parent_tool_use_id) return;
@@ -316,6 +318,10 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
           if (block.type === 'tool_result') emit(format.result(block.tool_use_id, block, !!block.is_error));
         }
         break;
+      // Claude's guess at the next message. It follows the result, unless a new turn beat it.
+      case 'prompt_suggestion':
+        if (!busy && message.suggestion) emit({kind: 'suggestion', body: suggestion = message.suggestion});
+        break;
       case 'result': {
         const tokens = claudeTokens(message.usage);
         if (tokens) emit({kind: 'answer', body: '', tokens});
@@ -329,6 +335,7 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
 
   async function prompt({message, images}: SonicRequest) {
     busy = true;
+    suggestion = '';
     emit({kind: 'user', body: message ?? '', images});
     if (!query) emit({kind: 'activity', body: 'Starting Claude…', thinking: false});
     try {
@@ -376,6 +383,7 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
     emit({kind: 'history', partial: false, tokens});
     for (const row of rows) emit(row);
     emit({kind: 'ready', busy, stopping});
+    if (!busy && suggestion) emit({kind: 'suggestion', body: suggestion});
     showApproval();
   }
 

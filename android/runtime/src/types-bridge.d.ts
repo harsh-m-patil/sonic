@@ -57,6 +57,8 @@ interface BridgeThread extends HarnessRuntime {
   opening: Promise<unknown>; closing?: Promise<unknown>;
   tools: SonicTool[]; note: string;
   files?: {time: number; list: Promise<string[]>};
+  /** Whether the app is showing this thread. */
+  watched?: () => boolean;
   offers?: () => ComposerOffers | Promise<ComposerOffers>;
   startTask(task: string): Promise<BridgeSubmission>;
   report(submission: BridgeSubmission): Promise<string>;

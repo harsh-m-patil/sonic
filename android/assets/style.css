@@ -562,6 +562,11 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #steer {grid-area:4/5}
 #dictate {grid-column:6}
 #send {grid-column:7;--action:var(--ink);--action-ink:var(--bg)}
+/* A suggested next message is the editor's ghost text. Its button takes Send's place. */
+#accept {grid-column:7}
+#accept svg {width:17px;height:17px;stroke-width:1.9}
+#composer[data-mode=compact].suggested :is(#draft,#mirror) {margin-right:88px}
+#composer[data-mode=compact].suggested #draft::placeholder {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #send svg {stroke-width:2.2}
 #steer,#review {flex:none;color:var(--accent);padding-inline:12px}
 .photos {display:flex;flex-wrap:wrap;gap:8px}

@@ -41,6 +41,16 @@ function codexResult(format: FmtHelpers, item: CodexItem): FmtRow {
   return format.result(item.id, {content: body.slice(0, 8000)}, failed);
 }
 
+// Codex has no predictor of its own here (`thread/prediction/request` is a stub), so ask the
+// thread's model on the side. The sample reuses the prompt cache and isn't kept in the thread.
+const CODEX_SUGGEST = 'Predict the message the user is most likely to send next in this conversation. ' +
+  'Reply with that message only, written as the user would type it: one line, at most 12 words, no quotes. ' +
+  'Do not use tools. If there is no natural next step, reply with exactly NONE.';
+const codexSuggestion = (text: string | null | undefined) => {
+  const line = (text || '').trim().replace(/^(["'`])(.*)\1$/, '$2').trim();
+  return /^none\W*$/i.test(line) || line.includes('\n') || line.length > 200 ? '' : line;
+};
+
 async function openCodex(dir: string, thread: BridgeThread, emit: Emit, deps: HarnessDeps) {
   const {cwd, session} = thread;
   const {format} = deps;
@@ -55,7 +65,7 @@ async function openCodex(dir: string, thread: BridgeThread, emit: Emit, deps: Ha
 
   let server: Client | null | undefined, starting: Promise<void> | null | undefined, endpoint: HarnessEndpoint | undefined,
     models: CodexModel[] | undefined, stopTimer: NodeJS.Timeout | undefined, turnId: string | undefined;
-  let busy = false, stopping = false, closing = false, failure = '', turnTokens = 0, seenTotal = 0;
+  let busy = false, stopping = false, closing = false, failure = '', turnTokens = 0, seenTotal = 0, turns = 0, suggestion = '';
   const items = new Map<string, CodexItem>(); // Item id -> the item as it started.
   const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
   const approvals: CodexApproval[] = []; // Parallel calls can all ask. Show one at a time.
@@ -170,8 +180,28 @@ async function openCodex(dir: string, thread: BridgeThread, emit: Emit, deps: Ha
         break;
       case 'turn/completed':
         if (params.turn!.status === 'interrupted') stopping = true;
+        const completed = params.turn!.status === 'completed';
         settle(params.turn!.status === 'failed' ? params.turn!.error?.message || failure || 'Codex could not finish.' : '');
+        // After the bridge has had the chance to let go of a thread nobody is viewing.
+        if (completed) setImmediate(suggest, params.turn!.id, turns);
         break;
+    }
+  }
+
+  async function suggest(turn: string, at: number) {
+    const own = server;
+    const stale = () => at !== turns || busy || closing || server !== own || thread.watched?.() === false;
+    if (!own || stale()) return;
+    try {
+      const sample = await own.request<CodexSample>('thread/sample',
+        {threadId: codexThreadId, expectedTurnId: turn, prompt: CODEX_SUGGEST, effort: 'low'});
+      const cacheRead = sample.cachedInputTokens || 0;
+      recordUsage({harness: 'codex', session, model: modelId!, context: true, cacheRead, cacheWrite: 0,
+        input: Math.max(0, (sample.inputTokens || 0)-cacheRead), output: sample.outputTokens || 0});
+      const body = codexSuggestion(sample.text);
+      if (body && !stale()) emit({kind: 'suggestion', body: suggestion = body});
+    } catch (err) {
+      console.error((err as Error).message); // A suggestion is never worth an error in the thread.
     }
   }
 
@@ -255,6 +285,8 @@ async function openCodex(dir: string, thread: BridgeThread, emit: Emit, deps: Ha
 
   async function prompt(req: SonicRequest) {
     busy = true;
+    turns++;
+    suggestion = '';
     record({kind: 'user', body: req.message ?? '', images: req.images});
     emit({kind: 'activity', body: server ? 'Waiting for Codex…' : 'Starting Codex…', thinking: false});
     try {
@@ -302,6 +334,7 @@ async function openCodex(dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     emit({kind: 'history', partial: false, tokens: rows.reduce((sum, row) => sum+(row.tokens || 0), 0)});
     for (const row of rows) emit({...row, history: true, tokens: 0});
     emit({kind: 'ready', busy, stopping});
+    if (!busy && suggestion) emit({kind: 'suggestion', body: suggestion});
     showApproval();
   }
 

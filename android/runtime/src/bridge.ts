@@ -383,6 +383,8 @@ async function main() {
       const dir=path.join(home,'.pi','pocket',createHash('sha256').update(cwd).digest('hex'));
       fs.mkdirSync(dir,{recursive:true,mode:0o700});
       thread={cwd,session,holds:0,harness,dir,approvals} as BridgeThread;
+      // Lets a harness skip work that only helps whoever is looking.
+      thread.watched=()=>thread===selected && !thread!.closing;
       threads.set(session,thread);
       const forward=joinDeltas(send);
       const keepImages=imageLog(path.join(dir,session+'.images.jsonl'),()=>thread!.harness);

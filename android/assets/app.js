@@ -702,7 +702,7 @@ function open(thread,resume=false,model=null) {
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
   persistDraft();dropEditor();current=thread;epoch++;store('active',JSON.stringify(current));
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
-  busy=stopping=false;levels=level=null;approvals='';syncThought();updateMenu();
+  busy=stopping=false;followUp='';levels=level=null;approvals='';syncThought();updateMenu();
   draft.value=localStorage.getItem('draft:'+current.session) || '';loadPicks();loadNotes();
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
@@ -1165,7 +1165,6 @@ function sync() {
     $('chatProvider').hidden=!needsProvider();
     $('welcome').hidden=!(ready || choosing) || !!log.childElementCount || busy;
     $('activity').hidden=!busy && phase!=='starting';
-    draft.placeholder=busy || log.childElementCount || current?.title?'Follow up…':harness?`What should ${harness==='pi'?'Pi':HARNESSES[harness]} do?`:'What should we build?';
     $('send').replaceChildren(icon(busy?'stop':'up'));
     $('send').setAttribute('aria-label',busy?'Stop':'Send');
   } finally {
@@ -1176,6 +1175,14 @@ function sync() {
 // Do not reset textarea height on every keystroke: that scrolls long drafts.
 let editing=false;
 const hasMessage=()=>!!(draft.value.trim() || images.length || notes.length);
+// The agent's guess at your next message. It is only ever inserted, never sent.
+let followUp='';
+const suggested=()=>!!followUp && phase==='ready' && !busy && !importing && !draft.value && !images.length && !notes.length;
+function acceptFollowUp() {
+  if(!suggested()) return;
+  draft.value=followUp;followUp='';persistDraft();resize();
+  draft.setSelectionRange?.(draft.value.length,draft.value.length);
+}
 function resize() {
   const filled=!!(draft.value || images.length || notes.length || importing);
   const choosing=phase==='choose';
@@ -1195,20 +1202,30 @@ function resize() {
   $('steer').hidden=!busy || !canSend || stopping || needsProvider();
   $('access').hidden=mode==='compact' || !approvals || !$('steer').hidden; // Steer needs the room.
   $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
+  const offered=suggested(),harness=ownHarness();
+  composer.classList.toggle('suggested',offered);$('accept').hidden=!offered;
+  draft.placeholder=offered?followUp:busy || log.childElementCount || current?.title?'Follow up…':harness?`What should ${harness==='pi'?'Pi':HARNESSES[harness]} do?`:'What should we build?';
   paintPills();syncApproval();
 }
+$('accept').onclick=acceptFollowUp;
 draft.onfocus=()=>{editing=true;resize();updateSuggest()};
 draft.onblur=()=>{editing=false;resize();hideSuggest()};
 $('collapse').onclick=()=>draft.blur();
 draft.oninput=()=>{resize();persistDraft();updateSuggest()};
 // Keep the insertion point and IME when tapping inline actions. Keyboard
 // navigation can still move focus to the buttons normally.
-for(const id of ['send','steer','ring','access','attachMenu','model','dictate','collapse']) $(id).onmousedown=e=>{
+for(const id of ['send','steer','ring','access','attachMenu','model','dictate','collapse','accept']) $(id).onmousedown=e=>{
   if(document.activeElement===draft) e.preventDefault();
 };
 draft.onkeydown=e=>{
   if(suggestKey(e)) return;
-  if(e.isComposing || e.keyCode===229 || !(e.ctrlKey || e.metaKey)) return;
+  if(e.isComposing || e.keyCode===229) return;
+  if(suggested() && !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) && ['Tab','ArrowRight','Escape'].includes(e.key)) {
+    e.preventDefault();
+    if(e.key!=='Escape') return acceptFollowUp();
+    followUp='';resize();return;
+  }
+  if(!(e.ctrlKey || e.metaKey)) return;
   if(e.key==='Enter') {
     e.preventDefault();
     if(!e.repeat && !stopping && !importing && hasMessage()) $(busy?'steer':'send').click();
@@ -1479,6 +1496,7 @@ window.receive=e=>{
       if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
     case 'ready':
       clearTimeout(startupTimer);phase='ready';picked.delete(current.session);busy=!!e.busy;stopping=busy && !!e.stopping;
+      if(busy) followUp='';
       setRun(current.session,stopping?'Stopping':busy?'Running':null);
       if(!busy) {
         tools.reset();
@@ -1495,7 +1513,8 @@ window.receive=e=>{
     case 'steered':steering.delete(e.id);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'attachment':attachmentResult(e);break;
-    case 'user':add(userMessage(e));updateActivity('Waiting for the model…');break;
+    case 'user':followUp='';add(userMessage(e));updateActivity('Waiting for the model…');resize();break;
+    case 'suggestion':followUp=e.body;resize();break;
     case 'delta':
       if(!preview || thoughtStart!==null) {
         if(!preview) preview=answer();

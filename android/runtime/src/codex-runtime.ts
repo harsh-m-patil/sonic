@@ -104,7 +104,7 @@ function spawnServer(cwd: string, {notify = () => {}, request: answer, closed = 
 type Server = ReturnType<typeof spawnServer>;
 
 const handshake = (server: Server) =>
-  server.request('initialize', {clientInfo: {name: 'sonic', title: 'Sonic', version: '1'}, capabilities: null}).pipe(
+  server.request('initialize', {clientInfo: {name: 'sonic', title: 'Sonic', version: '1'}, capabilities: {experimentalApi: true}}).pipe(
     Effect.andThen(Effect.sync(() => server.notify('initialized'))),
   );
 
