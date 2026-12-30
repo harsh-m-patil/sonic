@@ -4,20 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data: https://github.com https://*.githubusercontent.com https://github-production-user-asset-6210df.s3.amazonaws.com; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; img-src data: https://github.com https://*.githubusercontent.com https://github-production-user-asset-6210df.s3.amazonaws.com; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob:; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Sonic</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="code-themes.css">
 <link rel="stylesheet" href="onboarding.css">
 <link rel="stylesheet" href="terminal.css">
 <link rel="stylesheet" href="editor.css">
-<script src="vendor/marked.js" defer></script>
-<script src="vendor/highlight.js" defer></script>
+<script src="vendor/words.js" defer></script>
 <script src="syntax.js" defer></script>
 <script src="markdown.js" defer></script>
 <script src="operations.js" defer></script>
 <script src="review.js" defer></script>
 <script src="github.js" defer></script>
+<script src="pull-files.js" defer></script>
 <script src="attachments.js" defer></script>
 <script src="inbox.js" defer></script>
 <script src="login.js" defer></script>
@@ -30,6 +30,7 @@
 <script src="usage.js" defer></script>
 <script src="terminal.js" defer></script>
 <script src="editor.js" defer></script>
+<script src="changes.js" defer></script>
 <script src="onboarding.js" defer></script>
 <script src="app.js" defer></script>
 <script src="context.js" defer></script>

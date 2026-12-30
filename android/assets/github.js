@@ -29,7 +29,7 @@ function githubLoad(screen=githubTop(),{fresh=false,quiet=false}={}) {
     const kept=Object.values(githubTabs).includes(screen);
     if(screen.turn!==turn || !kept && !githubStack.includes(screen)) return;
     const plain=value=>JSON.stringify({...value,id:0,stale:0,asOf:0}),old=screen.saved;
-    const same=data && plain(data)===plain(screen.data);
+    const same=data && plain(data)===plain(screen.data),before=screen.data;
     if(data) {screen.data=data;screen.asOf=data.stale?data.asOf:Date.now();}
     // Say so when what is shown couldn't be refreshed.
     screen.saved=!!error && !!screen.data;
@@ -42,6 +42,7 @@ function githubLoad(screen=githubTop(),{fresh=false,quiet=false}={}) {
     }
     if(screen!==githubTop() || (same || error && screen.data) && old===screen.saved) return;
     if(error && screen.data && !quiet) toast(error);
+    if(data && githubOpen() && old===screen.saved && githubKeepFiles(screen,before)) return;
     screen.top=githubOpen()?$('repo').scrollTop:screen.top;githubPaint();
   };
   githubCall('github',{...screen.props,...(fresh && {fresh}),...(quiet && {quiet})},e=>settle(e,''),error=>settle(null,error));
@@ -54,7 +55,7 @@ function githubWatch() {
   const {pull}=data,running=pull?.checks==='running' || Array.isArray(pull?.checks) && pull.checks.some(c=>c.state==='running') || data.items?.some(item=>item.checks==='running');
   githubTimer=setTimeout(()=>{
     if(!githubOpen()) return;
-    if(document.visibilityState==='hidden' || sheet || githubTop().waiting) return githubWatch();
+    if(document.visibilityState==='hidden' || sheet || githubTop().waiting || githubTop().pick || githubTop().reply) return githubWatch();
     githubLoad(githubTop(),{quiet:true});
   },running?15000:60000);
 }
@@ -81,7 +82,9 @@ function githubBar(screen) {
   const bar=el('header'),back=button('',githubBack,'settings-back'),title=el('div','gh-heading');
   back.setAttribute('aria-label','Back');back.append(icon('right'));bar.append(back,title);
   const [owner,name]=(githubTabs.repo || '').split('/'),url=screen.link?.(screen.data) || !screen.link && githubTabs.url;
-  if(name) title.append(el('small','',screen.title?`${owner}/${name}`:owner),el('b','',screen.title || name));
+  const pull=screen.tab==='files' && screen.data?.pull;
+  if(name && pull) title.append(el('b','',pull.title),el('small','',`${owner}/${name} ${screen.title}`));
+  else if(name) title.append(el('small','',screen.title?`${owner}/${name}`:owner),el('b','',screen.title || name));
   else title.append(el('b','','GitHub'));
   if(url) {
     const out=button('',()=>Device.openUrl(url),'icon-btn');out.setAttribute('aria-label','Open on GitHub');out.append(icon('external'));bar.append(out);
@@ -337,11 +340,7 @@ function githubTalk(body,item) {
 }
 // Always in reach: write something, and the less common actions.
 function githubDock(body,item,kind,more) {
-  const dock=el('div','gh-dock'),write=button(kind==='pull' && ['open','draft'].includes(item.state)?'Comment or review…':'Add a comment…',()=>{
-    const screen=githubTop();
-    if(screen.pick && screen.tab==='files') githubLineComment(item,screen);else githubWrite(item,kind);
-  },'gh-write');
-  write.dataset.label=write.textContent;
+  const dock=el('div','gh-dock'),write=button(kind==='pull' && ['open','draft'].includes(item.state)?'Comment or review…':'Add a comment…',()=>githubWrite(item,kind),'gh-write');
   dock.append(write);
   if(more.length) {
     const menu=button('',()=>githubSheet('#'+item.number,...more.map(([symbol,title,note,action,cls])=>{
@@ -363,25 +362,28 @@ function githubIssue(body,issue) {
   githubTalk(body,issue);
   githubDock(body,issue,'issue',githubToggle(issue,'issue'));
 }
-function githubStat(additions,deletions) {
-  const stat=el('span','gh-stat'),total=additions+deletions,green=total?Math.max(additions?1:0,Math.min(deletions?4:5,Math.round(additions/total*5))):0;
-  stat.append(el('span','gh-good','+'+additions),el('span','gh-bad','−'+deletions));
-  const bar=el('span','gh-blocks');bar.setAttribute('aria-hidden','true');
-  for(let i=0;i<5;i++) {const block=el('u');block.dataset.tone=!total?'draft':i<green?'open':'closed';bar.append(block);}
-  stat.append(bar);return stat;
+const githubPullTabs=(pull,screen)=>githubTabBar('Pull request',[['talk','Conversation',pull.talk.length+pull.earlier || null],['checks','Checks',pull.checks.length+pull.hiddenChecks],['files','Files',pull.changedFiles]],
+  screen.tab,id=>{if(screen.tab!==id) {screen.tab=id;screen.top=id==='files'?0:$('repo').scrollTop;githubPaint();}});
+// New comments and checks leave the open diffs alone. Only the tabs show them.
+function githubKeepFiles(screen,before) {
+  const now=screen.data?.pull,tabs=$('repo').querySelector('.gh-tabs');
+  if(screen.tab!=='files' || !screen.files?.list || !tabs || !before?.pull || !now) return false;
+  if(['headRefOid','baseRefName','title','state','changedFiles','additions','deletions'].some(key=>now[key]!==before.pull[key])) return false;
+  tabs.replaceWith(githubPullTabs(now,screen));return true;
 }
 function githubPull(body,pull,screen) {
-  const refs=el('small','gh-refs');
-  refs.append(el('code','',pull.baseRefName),' ← ',el('code','',pull.headRefName));
-  githubHead(body,pull,'pull',refs);
-  body.append(githubTabBar('Pull request',[['talk','Conversation',pull.talk.length+pull.earlier || null],['checks','Checks',pull.checks.length+pull.hiddenChecks],['files','Files',pull.changedFiles]],
-    screen.tab,id=>{if(screen.tab!==id) {screen.tab=id;screen.top=$('repo').scrollTop;githubPaint();}}));
+  if(screen.tab!=='files') { // There, the title is in the bar and the room goes to the code.
+    const refs=el('small','gh-refs');
+    refs.append(el('code','',pull.baseRefName),' ← ',el('code','',pull.headRefName));
+    githubHead(body,pull,'pull',refs);
+  }
+  body.append(githubPullTabs(pull,screen));
   const live=['open','draft'].includes(pull.state);
   if(screen.tab==='talk') {githubTalk(body,pull);body.append(githubMergeBox(pull,()=>{screen.tab='checks';githubPaint();}));}
   else if(screen.tab==='checks') githubChecks(body,pull);
   else githubFiles(body,pull,screen);
   githubDock(body,pull,'pull',[...(live?[['branch','Check out',`Switch this project to ${pull.headRefName}`,()=>githubCheckout(pull)]]:[]),...githubToggle(pull,'pull')]);
-  githubWriteLabel(screen);
+  githubWriteBar(screen);
 }
 function githubCheckout(pull) {
   const go=button('Check out',()=>githubDo(go,'Checking out…',{action:'checkout',number:pull.number},({branch})=>{toast('Switched to '+branch);githubReload();}),'primary');
@@ -458,132 +460,6 @@ function githubChecks(body,pull) {
   body.append(card);
   if(pull.hiddenChecks) body.append(el('p','gh-hint',`${pull.hiddenChecks} more on GitHub.`));
 }
-function githubFiles(body,pull,screen) {
-  const total=el('div','gh-files-top');total.append(el('b','',plural(pull.changedFiles,'file')+' changed'),githubStat(pull.additions,pull.deletions));body.append(total);
-  // A new commit makes the loaded files old.
-  if(screen.files?.sha!==pull.headRefOid) {
-    screen.pick=null;
-    const files=screen.files={sha:pull.headRefOid,open:new Set()},redraw=()=>{if(githubTop()===screen && screen.files===files && screen.tab==='files') {screen.top=$('repo').scrollTop;githubPaint();}};
-    githubCall('github',{action:'pull_files',number:pull.number,sha:pull.headRefOid,base:pull.baseRefName},e=>{
-      if(JSON.stringify(files.list)===JSON.stringify(e.files)) return;
-      const first=!files.list;files.list=e.files;if(first && e.files.length<4) for(const f of e.files) files.open.add(f.path);redraw();},
-      error=>{if(files.list) return toast(error);files.error=error;redraw();});
-    githubThreads(pull,screen);
-  }
-  const {list,error}=screen.files;
-  if(error) return void body.append(githubBlank('warningIcon','Couldn’t load the files',error),button('Try again',()=>{screen.files=null;githubPaint();}));
-  if(!list) {const wait=el('div','gh-wait');wait.append(el('span'),el('span'));body.append(wait);return;}
-  for(const file of list) body.append(githubFile(file,screen,pull));
-  if(list.length===100) body.append(el('p','gh-hint','Showing the first 100 files.'));
-}
-const FILE_STATES={added:['added','open'],removed:['deleted','closed'],renamed:['renamed','running']};
-function githubFile(file,screen,pull) {
-  const {open,threads}=screen.files,box=el('section','gh-file'),name=el('span','gh-path'),cut=file.path.lastIndexOf('/')+1;
-  const top=button('',()=>{if(open.has(file.path)) open.delete(file.path);else open.add(file.path);paint();drawGithubDiffs();},'');
-  name.append(el('b','',file.path.slice(cut)),el('small','',[file.old && 'from '+file.old,file.path.slice(0,cut).replace(/\/$/,'')].filter(Boolean).join(' · ')));
-  const [word,tone]=FILE_STATES[file.status] || [],counts=el('span','gh-counts');
-  if(word) {const tag=el('span','gh-tag',word);tag.dataset.tone=tone;counts.append(tag);}
-  const said=threads?.filter(thread=>thread.path===file.path && !thread.resolved).length;
-  if(said) {const talk=el('span','gh-said',String(said));talk.prepend(icon('bubble'));talk.setAttribute('aria-label',plural(said,'open comment'));counts.append(talk);}
-  if(file.additions) counts.append(el('span','gh-good','+'+file.additions));
-  if(file.deletions) counts.append(el('span','gh-bad','−'+file.deletions));
-  top.append(icon('right'),name,counts);
-  function paint() {
-    const shown=open.has(file.path);top.setAttribute('aria-expanded',String(shown));
-    dropGithubDiffs(file.path);
-    if(screen.pick?.path===file.path && !shown) githubPick(screen,null);
-    box.replaceChildren(top);
-    if(shown) box.append(file.patch==null?el('p','gh-hint','No text diff to show, or it is too large.'):githubPatch(file,screen,pull));
-  }
-  paint();return box;
-}
-const githubDiffs=new Map(); // Path -> the diff drawn for it on this page.
-let githubDrawing=[]; // Diffs that are drawn once their place is on the page, before it scrolls back.
-function drawGithubDiffs() {for(const draw of githubDrawing.splice(0)) draw();}
-function dropGithubDiffs(path) {
-  for(const [key,view] of githubDiffs) if(path==null || key===path) {view.destroy();githubDiffs.delete(key);}
-}
-function githubPatch(file,screen,pull) {
-  const area=el('div','gh-diff');
-  const draw=vendor=>{
-    if(!area.isConnected || !githubOpen()) return;
-    // Lines around each change, which are all that GitHub takes comments on.
-    const near=[...file.patch.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(([,old,olds='1',now,nows='1'])=>({old:[+old,+old+ +olds],new:[+now,+now+ +nows]}));
-    const hunkOf=(side,line)=>near.findIndex(hunk=>line>=hunk[side][0] && line<hunk[side][1]);
-    try {
-      area.replaceChildren();
-      githubDiffs.set(file.path,vendor.show({parent:area,diff:file.diff ||= vendor.readPatch({patch:file.patch,name:file.path,old:file.old,status:file.status}),
-        wrap:localStorage.getItem('wrapCode')==='1',notes:githubNotes(screen,file.path),drawNote:thread=>githubThread(thread,pull),
-        load:()=>new Promise((resolve,reject)=>githubCall('github',{action:'pull_file',number:pull.number,sha:pull.headRefOid,path:file.path},e=>resolve(e.text),error=>{toast(error);reject(Error(error));})),
-        onLine({side,line},extend) {
-          const hunk=hunkOf(side,line),now=screen.pick?.path===file.path && screen.pick.side===side?screen.pick:null;
-          if(hunk<0) return toast('GitHub only takes comments on lines near a change.');
-          if(now && now.line===line && now.end===line) return githubPick(screen,null);
-          githubPick(screen,extend && now && hunkOf(side,now.line)===hunk?{...now,line:Math.min(now.line,line),end:Math.max(now.end,line)}:{path:file.path,side,line,end:line});
-        }}));
-      if(screen.pick?.path===file.path) githubDiffs.get(file.path).pick(screen.pick);
-    } catch(error) {area.replaceChildren(el('p','gh-hint',error.message));}
-  };
-  // Drawn at once when it can be, so the page keeps its height and place.
-  if(window.SonicDiffs) githubDrawing.push(()=>draw(window.SonicDiffs));
-  else {
-    area.append(el('p','gh-hint','Loading…'));
-    loadDiffs().then(draw,error=>area.replaceChildren(el('p','gh-hint',error.message)));
-  }
-  return area;
-}
-const githubNotes=(screen,path)=>(screen.files?.threads || []).filter(thread=>thread.path===path);
-// The lines to comment on. The button at the bottom of the page then writes about them.
-function githubPick(screen,lines) {
-  const before=screen.pick;screen.pick=lines;
-  if(before && before.path!==lines?.path) githubDiffs.get(before.path)?.pick(null);
-  if(before || lines) githubDiffs.get((lines || before).path)?.pick(lines);
-  githubWriteLabel(screen);
-}
-function githubWriteLabel(screen) {
-  const write=$('repo').querySelector('.gh-write');
-  if(write) write.textContent=screen.pick && screen.tab==='files'?`Comment on ${linesLabel(screen.pick).toLowerCase()}…`:write.dataset.label;
-}
-function githubLineComment(pull,screen) {
-  const {pick}=screen,body=githubField('textarea','Write in Markdown');
-  const send=button('Comment',()=>githubDo(send,'Sending…',{action:'line_comment',number:pull.number,sha:pull.headRefOid,...pick,body:body.value},()=>{
-    githubPick(screen,null);githubThreads(pull,screen);githubReload();}),'gh-go');
-  githubSheet(linesLabel(pick),el('p','path',pick.path),body,send);body.focus();
-}
-function githubThreads(pull,screen) {
-  const files=screen.files;
-  githubCall('github',{action:'pull_threads',number:pull.number},e=>{
-    if(screen.files!==files || JSON.stringify(files.threads)===JSON.stringify(e.threads)) return;
-    files.threads=e.threads;
-    if(githubTop()===screen && screen.tab==='files' && files.list) {screen.top=$('repo').scrollTop;githubPaint();}
-  },error=>{if(githubTop()===screen && screen.tab==='files') toast('Couldn’t load the comments. '+error);});
-}
-function githubThread(thread,pull) {
-  const box=el('div','gh-thread'),screen=githubTop(),changed=()=>{githubThreads(pull,screen);githubReload();};
-  const paint=open=>{
-    box.replaceChildren();
-    if(!open) {const show=button(`Resolved · ${plural(thread.talk.length+thread.more,'comment')}`,()=>paint(true),'preview-link');show.prepend(icon('doneIcon'));return void box.append(show);}
-    const card=el('section','gh-comment');
-    for(const entry of thread.talk) card.append(...githubComment(entry).childNodes);
-    if(thread.more) card.append(el('p','gh-hint',`${thread.more} more on GitHub.`));
-    const actions=el('div','gh-thread-actions');
-    if(thread.reply) actions.append(button('Reply',()=>{
-      const body=githubField('textarea','Write in Markdown'),send=button('Reply',()=>githubDo(send,'Sending…',{action:'reply',number:pull.number,to:thread.reply,body:body.value},changed),'gh-go');
-      githubSheet('Reply',body,send);body.focus();
-    }));
-    if(thread.settle) {
-      const settle=button(thread.resolved?'Unresolve':'Resolve',()=>{
-        settle.disabled=true;
-        githubCall('github',{action:'resolve',number:pull.number,thread:thread.id,on:!thread.resolved},changed,error=>{settle.disabled=false;toast(error);});
-      });
-      actions.append(settle);
-    }
-    if(actions.childElementCount) card.append(actions);
-    box.append(card);
-  };
-  paint(!thread.resolved);return box;
-}
-
 // Settings → GitHub.
 function githubAccount(action='status',value='') {
   if(action!=='status') githubState=null;

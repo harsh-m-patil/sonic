@@ -381,7 +381,12 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   fs.writeFileSync(path.join(cwd,'data.bin'),Buffer.from([0,1]));
   send({type:'file',path:'data.bin'});await next('error');
   fs.unlinkSync(path.join(cwd,'latin.txt'));fs.unlinkSync(path.join(cwd,'data.bin'));
-  send({type:'artifacts'});assert.equal((await next('artifacts')).entries[0].name,name);
+  fs.writeFileSync(path.join(cwd,'.gitignore'),'skipped.txt\n');fs.writeFileSync(path.join(cwd,'skipped.txt'),'');
+  fs.mkdirSync(path.join(cwd,'src'));fs.writeFileSync(path.join(cwd,'src','new.js'),'');
+  send({type:'artifacts'});
+  // Ignored files are listed; hidden ones are not.
+  assert.deepEqual((await next('artifacts')).paths,[name,'skipped.txt','src/new.js','test.txt'].sort());
+  fs.rmSync(path.join(cwd,'src'),{recursive:true});fs.unlinkSync(path.join(cwd,'.gitignore'));fs.unlinkSync(path.join(cwd,'skipped.txt'));
   send({type:'artifact',path:name});assert.equal((await next('artifact')).body,'# Hi\n');
   fs.writeFileSync(path.join(cwd,'app.js'),'const ok = true;\n');
   send({type:'file',path:'app.js'});assert.match((await next('file')).body,/const ok/);

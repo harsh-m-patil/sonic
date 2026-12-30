@@ -383,15 +383,16 @@ async function pullFiles(workspace: GithubWorkspace, number: number, sha: string
     return {path: filename, old: previous_filename, status, additions, deletions, patch: shown};
   })};
 }
-// Comments on lines of the diff. Ones on lines that have since changed stay in the conversation.
+// Comments on lines of the diff, and the files you ticked as viewed. Comments on lines that have since changed stay in the conversation.
 async function pullThreads({base}: GithubWorkspace, number: number): Promise<object> {
-  const {repository} = await githubQuery<{repository: {pullRequest: {reviewThreads: {nodes: GithubThread[]}} | null} | null}>(`
+  const {repository} = await githubQuery<{repository: {pullRequest: {reviewThreads: {nodes: GithubThread[]}; files?: {nodes: {path: string; viewerViewedState: string}[]} | null} | null} | null}>(`
     query($owner: String!, $name: String!, $number: Int!) {repository(owner: $owner, name: $name) {
-      pullRequest(number: $number) {reviewThreads(first: 100) {nodes {id isResolved isOutdated path line startLine diffSide
+      pullRequest(number: $number) {files(first: 100) {nodes {path viewerViewedState}} reviewThreads(first: 100) {nodes {id isResolved isOutdated path line startLine diffSide
         viewerCanReply viewerCanResolve viewerCanUnresolve comments(first: 50) {totalCount nodes {databaseId author {login} body createdAt}}}}}}}`,
     {owner: base.owner, name: base.name, number});
   if (!repository?.pullRequest) throw Error(`Pull request #${number} was not found.`);
-  return {threads: repository.pullRequest.reviewThreads.nodes.filter(t => t.line && !t.isOutdated && t.comments.nodes.length).map(t => ({
+  return {viewed: (repository.pullRequest.files?.nodes || []).filter(file => file.viewerViewedState === 'VIEWED').map(file => file.path),
+    threads: repository.pullRequest.reviewThreads.nodes.filter(t => t.line && !t.isOutdated && t.comments.nodes.length).map(t => ({
     id: t.id, path: t.path, line: t.startLine || t.line, end: t.line, side: t.diffSide === 'LEFT' ? 'old' : 'new', resolved: t.isResolved,
     reply: t.viewerCanReply ? t.comments.nodes[0].databaseId : null, settle: t.isResolved ? t.viewerCanUnresolve : t.viewerCanResolve,
     more: t.comments.totalCount-t.comments.nodes.length,
@@ -479,6 +480,11 @@ async function githubRequest(thread: BridgeThread, req: BridgeRequest, reads: Gi
       if (typeof req.thread !== 'string') throw Error('Unknown comment.');
       const name = req.on === false ? 'unresolveReviewThread' : 'resolveReviewThread';
       await githubQuery(`mutation($id: ID!) {${name}(input: {threadId: $id}) {thread {id}}}`, {id: req.thread});return {};
+    }
+    case 'view': {
+      if (typeof req.node !== 'string' || !req.node || typeof req.path !== 'string' || !req.path) throw Error('Choose a file.');
+      const name = req.on === false ? 'unmarkFileAsViewed' : 'markFileAsViewed';
+      await githubQuery(`mutation($id: ID!, $path: String!) {${name}(input: {pullRequestId: $id, path: $path}) {pullRequest {id}}}`, {id: req.node, path: req.path});return {};
     }
     case 'comment':
       if (!text) throw Error('Write a comment first.');

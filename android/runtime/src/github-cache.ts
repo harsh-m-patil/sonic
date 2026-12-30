@@ -86,12 +86,12 @@ async function cachedRead<T>(reads: GithubReads, repo: GithubRepoName, name: str
   return flight;
 }
 /** Forgets what a change may have altered. Names, diffs and other conversations stay. */
-async function forgetGithub(repo: GithubRepoName, number?: number): Promise<void> {
+async function forgetGithub(repo: GithubRepoName, number?: number, only?: string): Promise<void> {
   githubGeneration++;githubFlights.clear();
   try {
     const dir = await githubCacheDir(repo);
     for (const name of fs.readdirSync(dir))
-      if (/^(branch|list|pull|issue)/.test(name) || name === `activity${number}.json`) fs.rmSync(path.join(dir, name), {force: true});
+      if (only ? name === only+'.json' : /^(branch|list|pull|issue)/.test(name) || name === `activity${number}.json`) fs.rmSync(path.join(dir, name), {force: true});
   } catch {}
 }
 function forgetAllGithub(): void {
@@ -114,7 +114,10 @@ async function githubAnswer(thread: BridgeThread, req: BridgeRequest, respond: (
     let data: object;
     // A change that seems to fail may still have happened. The answer waits, as the page reloads on it.
     try {data = await githubRequest(thread, req, reads);}
-    finally {if (reads.base && action !== 'checkout') await forgetGithub(reads.base, Number(req.number));}
+    finally {if (reads.base && action !== 'checkout') {
+      // A tick changes nothing else, and there is one for every file.
+      await forgetGithub(reads.base, Number(req.number), action === 'view' ? 'pull-threads'+Number(req.number) : undefined);
+    }}
     respond(data);return;
   }
   if (!req.fresh) {

@@ -44,7 +44,8 @@ html,body,body>section {height:100%;margin:0;overflow:hidden;overscroll-behavior
 body {height:100dvh}
 [hidden] {display:none!important}
 svg.defs {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
-svg {flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+/* Icons. Math in Markdown keeps its own size and paint; the icons of its code blocks don't. */
+svg:where(:not(.markdown svg[role=img])) {flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .scroll,pre,textarea {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .page,footer,#messages,#welcome,.activity-line {width:100%;max-width:740px;margin:auto;padding:0 var(--gutter) 24px}
 .page {max-width:560px}
@@ -405,6 +406,8 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .markdown .task-item>input {float:left;margin:7px 8px 0 -22px;accent-color:var(--accent)}
 .markdown blockquote {margin:12px 0;padding:0 12px;border-left:3px solid var(--soft);color:var(--dim)}
 .markdown hr {border:0;border-top:1px solid var(--soft);margin:20px 0}
+/* A long equation scrolls rather than running off the screen. */
+.markdown p:has(>svg[role=img]) {overflow-x:auto;overflow-y:hidden;padding-block:2px}
 .markdown-link[role=link] {color:var(--accent);text-decoration:underline;cursor:pointer}
 .markdown-image {color:var(--dim)}
 .markdown img.markdown-image {display:block;max-width:100%;height:auto;margin:12px 0;border-radius:var(--small)}
@@ -423,17 +426,7 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 pre,code {font-family:var(--mono);letter-spacing:0;font-variant-ligatures:none}
 .answer code {font-size:.9em;background:var(--panel);padding:2px 1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 pre {font-size:.8125rem;line-height:1.55;color:var(--ink);background:var(--code);border-radius:var(--small);padding:12px;white-space:pre-wrap;tab-size:2}
-pre.hljs,pre.hljs>code {display:block;background:transparent;color:inherit;padding:0}
-.hljs :is(.hljs-keyword,.hljs-selector-tag,.hljs-literal,.hljs-section,.hljs-link){color:var(--hl-keyword);font-weight:500}
-.hljs :is(.hljs-string,.hljs-regexp,.hljs-addition){color:var(--hl-string)}
-.hljs :is(.hljs-number,.hljs-literal){color:var(--hl-number)}
-.hljs :is(.hljs-symbol,.hljs-bullet,.hljs-deletion){color:var(--hl-symbol)}
-.hljs :is(.hljs-title,.hljs-title.class_,.hljs-title.function_){color:var(--hl-title)}
-.hljs :is(.hljs-built_in,.hljs-type,.hljs-class_){color:var(--hl-built_in)}
-.hljs :is(.hljs-attr,.hljs-attribute,.hljs-variable,.hljs-template-variable){color:var(--hl-attr)}
-.hljs :is(.hljs-comment,.hljs-quote,.hljs-meta,.hljs-doctag){color:var(--hl-comment);font-style:italic}
-.hljs :is(.hljs-name,.hljs-selector-id,.hljs-selector-class,.hljs-subst){color:var(--hl-section)}
-.hljs .hljs-emphasis{font-style:italic}.hljs .hljs-strong{font-weight:600}
+pre.painted,pre.painted>code {display:block;background:transparent;color:inherit;padding:0}
 .block {margin:12px 0;background:var(--code);border-radius:var(--radius);overflow:hidden}
 .block .line {padding:0 4px 0 12px;background:var(--panel);gap:0}
 .block small {font:.75rem/1.4 var(--mono);overflow-wrap:anywhere}
@@ -1007,30 +1000,77 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 .gh-write {flex:1;justify-content:flex-start;padding-inline:16px;border-radius:var(--pill);background:var(--panel);color:var(--dim);font-weight:400;font-size:.9375rem}
 .gh-dock .icon-btn {background:var(--panel);border-radius:50%}
 
-.gh-files-top {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-inline:4px;font-size:.875rem}
-.gh-stat {display:flex;align-items:center;gap:6px;font-weight:600;font-variant-numeric:tabular-nums}
-.gh-blocks {display:flex;gap:2px;margin-left:2px}
-.gh-blocks u {width:8px;height:8px;border-radius:2px;background:var(--tone)}
-.gh-file {border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg-elevated)}
-.gh-file+.gh-file {margin-top:-6px}
-.gh-file>button {width:100%;min-height:52px;gap:10px;padding:8px 14px 8px 10px;border-radius:0;text-align:left;background:var(--panel)}
-.gh-file>button>svg {width:18px;height:18px;color:var(--soft)}
-.gh-file>[aria-expanded=true]>svg {transform:rotate(90deg)}
+/* Files. The bar at the top scrolls away here, and the row of an open file takes its place. */
+#repo .page:has(.gh-files)>header {position:relative}
+.gh-files {margin-inline:-16px}
+.gh-progress {display:flex;align-items:center;gap:8px;padding:0 16px 8px;font-size:.8125rem;font-weight:600;font-variant-numeric:tabular-nums}
+.gh-progress>span:not([class]) {flex:1;height:4px;margin-inline:4px;border-radius:2px;background:var(--raised);overflow:hidden}
+.gh-progress i {display:block;width:100%;height:100%;border-radius:0;background:var(--gh-open);transform-origin:left;transition:transform 200ms var(--ease)}
+.gh-files .gh-filter {padding:0 8px 4px 12px}
+.gh-files .gh-filter .icon-btn {margin-left:auto;padding:0}
+.gh-folder {padding:14px 16px 6px;font-size:.8125rem;font-weight:550;color:var(--dim);overflow-wrap:anywhere}
+.gh-file-top {display:flex;align-items:center;padding-right:6px;border-top:1px solid var(--line);background:var(--bg)}
+.gh-file.open>.gh-file-top {position:sticky;top:0;z-index:1;border-bottom:1px solid var(--line);background:var(--bg-elevated)}
+.gh-file-top>button:first-child {flex:1;min-height:52px;gap:10px;padding:6px 4px 6px 12px;border-radius:0;justify-content:flex-start;text-align:left;font-weight:400}
+.gh-file-top>button>svg {width:16px;height:16px;color:var(--soft);transition:transform 150ms var(--ease)}
+.gh-file-top>[aria-expanded=true]>svg {transform:rotate(90deg)}
 .gh-path {flex:1}
-.gh-path b {display:block;font:600 .8125rem/1.4 var(--mono);letter-spacing:-.01em;overflow-wrap:anywhere}
-.gh-path small {font-size:.75rem;overflow-wrap:anywhere}
-.gh-path small:empty {display:none}
-.gh-counts {flex:none;display:flex;align-items:center;gap:6px;font-size:.8125rem;font-weight:600;font-variant-numeric:tabular-nums}
-.gh-tag {padding:0 6px;border-radius:6px;font-size:.6875rem;line-height:18px;color:var(--tone);background:color-mix(in srgb,var(--tone) 15%,transparent)}
-.gh-file>.gh-hint {padding:16px}
-.gh-diff {border-top:1px solid var(--line);background:var(--code-bg,var(--bg))}
-.gh-diff>.gh-hint {padding:16px}
+.gh-path b {display:block;font-size:.875rem;font-weight:550;line-height:1.3;letter-spacing:-.01em;overflow-wrap:anywhere}
+.gh-path small {display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:.75rem;color:var(--soft);overflow-wrap:anywhere}
+.gh-amount {flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.gh-counts {display:flex;gap:6px;font-size:.75rem;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums}
+.gh-size {display:flex;gap:1px}
+.gh-size u {height:4px;border-radius:2px;background:var(--tone)}
+.viewed .gh-path b {color:var(--soft);font-weight:450}
+.viewed .gh-amount {opacity:.5}
+.gh-tag {padding:0 6px;border-radius:6px;font-size:.6875rem;line-height:18px;font-weight:550;color:var(--tone);background:color-mix(in srgb,var(--tone) 15%,transparent)}
 .gh-said {display:flex;align-items:center;gap:3px;color:var(--dim)}
 .gh-said svg {width:14px;height:14px}
-.gh-thread {max-width:640px;padding:8px 10px 12px;font:.9375rem/1.5 Geist,system-ui,sans-serif;color:var(--ink)}
-.gh-thread .gh-comment-top:not(:first-child) {border-top:1px solid var(--line)}
-.gh-thread-actions {display:flex;gap:8px;padding:8px 10px;border-top:1px solid var(--line)}
-.gh-thread-actions button {margin:0;padding-inline:14px}
+.gh-tick {flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%}
+.gh-tick:enabled:active {box-shadow:none}
+.gh-tick::before {content:'';grid-area:1/1;width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--soft);transition:background-color 150ms ease-out,box-shadow 150ms ease-out}
+.gh-tick:active::before {background-color:var(--raised)}
+.gh-file-top>.gh-tick svg {grid-area:1/1;width:15px;height:15px;stroke-width:2.6;color:#fff;opacity:0;transform:scale(.8);transition:opacity 150ms ease-out,transform 160ms var(--ease)}
+.gh-tick[aria-pressed=true]::before {background:var(--gh-open-fill);box-shadow:none}
+.gh-file-top>.gh-tick[aria-pressed=true] svg {opacity:1;transform:none}
+.gh-files .gh-hint {padding:16px}
+.gh-diff {padding-bottom:12px;background:var(--code-bg,var(--bg))}
+
+/* A thread under its line. The links are small to look at and 40px to touch. */
+.gh-thread {max-width:640px;padding:6px 12px 4px;font:.875rem/1.45 Geist,system-ui,sans-serif;white-space:normal;color:var(--ink)}
+.gh-thread .gh-avatar {width:22px;height:22px;font-size:.6875rem}
+.gh-line {width:100%;min-height:40px;gap:8px;padding:0 10px 0 8px;justify-content:flex-start;text-align:left;font-weight:400;background:var(--panel)}
+.gh-line svg {width:14px;height:14px;color:var(--soft);transition:transform 150ms var(--ease)}
+.gh-line[aria-expanded=true]>svg {transform:rotate(90deg)}
+.gh-line small {flex:none}
+.gh-faces {flex:none;display:flex}
+.gh-faces svg {width:16px;height:16px;margin-inline:3px;color:var(--gh-open)}
+.gh-faces .gh-avatar+.gh-avatar {margin-left:-7px;box-shadow:0 0 0 2px var(--panel)}
+.gh-gist {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gh-entry {display:grid;grid-template-columns:22px minmax(0,1fr);gap:0 8px;margin:10px 0 0 8px}
+.gh-entry-top {display:flex;align-items:baseline;gap:6px}
+.gh-entry-top b {font-size:.8125rem;line-height:22px}
+.gh-entry-top small {font-size:.75rem;color:var(--soft)}
+.gh-entry>:is(.answer,.gh-link) {grid-column:2;justify-self:start}
+.gh-entry .answer {width:100%;margin:0;padding:0;font-size:.875rem;line-height:1.45}
+.gh-entry .cut {max-height:4.35em;overflow:hidden}
+.gh-link {min-height:40px;margin:0 0 0 -10px;padding:0 10px;font-size:.8125rem;color:var(--dim)}
+.gh-entry .gh-link {margin-block:-4px;color:var(--accent)}
+.gh-thread-actions {display:flex;gap:14px;padding-left:38px}
+
+/* What you write about lines or a thread, in place of the page's bottom bar. */
+.gh-bar {position:sticky;bottom:0;z-index:2;margin:auto -16px 0;padding:4px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--bg-elevated)}
+.gh-body:has(>.gh-bar) {padding-bottom:0}
+.gh-about {display:flex;align-items:center;gap:10px;min-height:44px;padding-left:10px;font-size:.8125rem}
+.gh-about::before {content:'';flex:none;width:3px;height:20px;border-radius:2px;background:var(--accent)}
+.gh-about b {flex:none}
+.gh-about :is(code,span) {flex:1;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gh-about code {font:.75rem/1.5 var(--mono)}
+.gh-about svg {width:18px;height:18px}
+.gh-bar-line {display:flex;align-items:flex-end;gap:8px}
+.gh-bar textarea {flex:1;field-sizing:content;min-height:44px;max-height:38vh;padding:10px 16px;border-radius:22px;background:var(--panel)}
+.gh-send {flex:none;width:44px;height:44px;padding:0;border-radius:50%;color:#fff;background:var(--gh-open-fill)}
+@media (prefers-reduced-motion:reduce) {.gh-progress i,.gh-file-top>button>svg,.gh-line svg,.gh-tick::before,.gh-file-top>.gh-tick svg {transition:none}}
 
 .gh-text {margin-top:8px;padding:10px 12px;background:var(--panel);border-radius:var(--radius)}
 [data-view=github] .appearance-segments {margin-block:12px}
