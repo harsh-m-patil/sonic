@@ -17,6 +17,7 @@ import android.speech.RecognizerIntent;
 import android.view.*;
 import android.webkit.*;
 import org.json.JSONObject;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -68,7 +69,8 @@ public final class MainActivity extends Activity {
         flags.setDomStorageEnabled(true);
         flags.setAllowFileAccess(false);
         flags.setAllowContentAccess(false);
-        flags.setBlockNetworkLoads(true);
+        // The interceptor below turns away everything but GitHub's pictures.
+        flags.setBlockNetworkLoads(false);
         flags.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(ConsoleMessage msg) {
@@ -99,7 +101,10 @@ public final class MainActivity extends Activity {
                         break;
                     }
                 }
-                return null;
+                String scheme=r.getUrl().getScheme(),host=r.getUrl().getHost();
+                if(!"http".equals(scheme) && !"https".equals(scheme)) return null;
+                if("https".equals(scheme) && host!=null && ("github.com".equals(host) || host.endsWith(".githubusercontent.com"))) return null;
+                return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",null,new ByteArrayInputStream(new byte[0]));
             }
         });
         web.addJavascriptInterface(new Device(),"Device");

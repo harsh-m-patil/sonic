@@ -1,7 +1,10 @@
 'use strict';
 // Build the privileged UI from lexer tokens, never from generated or raw HTML.
 const pendingMarkdownImages=new Map();
+// The only pictures loaded over the network. index.html and MainActivity allow the same hosts.
+const GITHUB_IMAGE=/^https:\/\/(?:github\.com|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.githubusercontent\.com)\//i;
 function localImageRef(href) {
+  if(GITHUB_IMAGE.test(href)) return 'github';
   if(!href || /^javascript:/i.test(href) || /^https?:\/\//i.test(href)) return '';
   if(/^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(href)) return 'data';
   if(/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) return '';
@@ -51,7 +54,7 @@ function markdown(node, body, allowPreview=false) {
         const ref=localImageRef(token.href);
         if(ref) {
           const image=el('img','markdown-image');image.alt=token.text || '';image.loading='lazy';
-          if(ref==='data') {
+          if(ref!=='file') {
             image.src=token.href;
             image.onerror=()=>image.replaceWith(el('span','markdown-image',`[Image: ${image.alt}]`));
           } else queueMarkdownImage(image,token.href);

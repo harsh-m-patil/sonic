@@ -982,7 +982,10 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 .gh-comment-top b {font-size:.875rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gh-comment-top small {flex:none}
 .gh-comment .answer {margin:0;padding:12px 14px;font-size:.9375rem;border-top:1px solid var(--line)}
-.gh-avatar {flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font-size:.75rem;font-weight:650;color:#fff;background:color-mix(in srgb,var(--face) 78%,#000)}
+.gh-avatar {flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font-size:.75rem;font-weight:650;color:#fff;background:color-mix(in srgb,var(--face) 78%,#000);position:relative;overflow:hidden}
+.gh-avatar img {position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.gh-avatar.photo {color:transparent;background:var(--panel)}
+.gh-avatar.photo img {opacity:1}
 .gh-avatar[data-slot="1"] {--face:var(--slot-1)} .gh-avatar[data-slot="2"] {--face:var(--slot-2)}
 .gh-avatar[data-slot="3"] {--face:var(--slot-3)} .gh-avatar[data-slot="4"] {--face:var(--slot-4)}
 .gh-avatar[data-slot="5"] {--face:var(--slot-5)} .gh-avatar[data-slot="6"] {--face:var(--slot-6)}

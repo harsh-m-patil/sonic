@@ -2365,3 +2365,12 @@ test('Settings saves a GitHub token without keeping it on the page',()=>{
   assert.match($('preferences').textContent,/sam.*Token saved in Sonic.*Remove token/);
   assert(![...local.values()].some(value=>value.includes('secret-token')));
 });
+
+test('Markdown loads pictures from GitHub and from no other host',()=>{
+  const {$,emit,start}=app();start();
+  emit('answer',{body:'![a](https://github.com/user-attachments/assets/1) ![b](https://raw.githubusercontent.com/o/r/main/b.png) ![c](https://github.com.evil.test/c.png) ![d](http://github.com/d.png)'});
+  const answer=$('messages').querySelector('.markdown');
+  assert.deepEqual([...answer.querySelectorAll('img.markdown-image')].map(img=>img.getAttribute('src')),
+    ['https://github.com/user-attachments/assets/1','https://raw.githubusercontent.com/o/r/main/b.png']);
+  assert.match(answer.textContent,/\[Image: c\].*\[Image: d\]/);
+});

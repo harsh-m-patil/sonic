@@ -151,7 +151,10 @@ function githubAgo(time) {
 }
 function githubAvatar(name) {
   const face=el('span','gh-avatar',name.slice(0,1).toUpperCase());face.setAttribute('aria-hidden','true');
-  face.dataset.slot=[...name].reduce((sum,c)=>sum+c.codePointAt(0),0)%8+1;return face;
+  face.dataset.slot=[...name].reduce((sum,c)=>sum+c.codePointAt(0),0)%8+1;
+  // The letter stays until the photo arrives, and for good if it never does.
+  const photo=el('img');photo.alt='';photo.onload=()=>face.classList.add('photo');photo.onerror=()=>photo.remove();
+  photo.src='https://github.com/'+encodeURIComponent(name)+'.png?size=64';face.append(photo);return face;
 }
 function githubLabels(labels) {
   const wrap=el('span','gh-labels');
