@@ -124,6 +124,8 @@ function ensureAntigravityInstalled(): Promise<void> {
 class AgyError extends Data.TaggedError('AgyError')<{message: string; code?: number}> {}
 const agyFail = (message: string) => Effect.fail(new AgyError({message}));
 
+const decodeAgyLine = decodeJson(anyObject());
+
 // JSON-RPC over the process's stdio, one message per line.
 function agyAcp(cwd: string, {update = () => {}, permission, closed = () => {}}: AgyHandlers = {}) {
   const [command, args] = agyLaunch(agyArgs());
@@ -142,7 +144,7 @@ function agyAcp(cwd: string, {update = () => {}, permission, closed = () => {}}:
     closed(why);
   }
   const receive = (line: string) => Effect.gen(function*() {
-    const decoded = yield* Effect.option(decodeJson(anyObject())(line));
+    const decoded = yield* Effect.option(decodeAgyLine(line));
     if (Option.isNone(decoded)) return; // It also prints plain notices.
     const message = decoded.value as unknown as AgyIncoming;
     const {id, method, params} = message;
@@ -206,9 +208,9 @@ function agyStart(cwd: string, handlers?: AgyHandlers): Promise<AgyClient> {
 
 // `acp --login` prints a Google link, then waits for the code that page shows.
 function createAgyAuth() {
-  let child: AgyLoginChild | null | undefined, expiry: Fiber.Fiber<void> | undefined;
+  let child: AgyLoginChild | null | undefined, expiry: NodeJS.Timeout | undefined;
   function cancel() {
-    expiry?.interruptUnsafe();
+    clearTimeout(expiry);
     child?.kill('SIGTERM');
     child = null;
   }
@@ -231,7 +233,8 @@ function createAgyAuth() {
       own.once('error', () => resolve(1));
       own.once('close', code => resolve(code));
     });
-    expiry = Effect.runFork(Effect.sync(cancel).pipe(Effect.delay('10 minutes')));
+    expiry = setTimeout(cancel, 10*60_000);
+    expiry.unref?.(); // A sign-in nobody finishes must not keep a finished bridge alive.
     return {url: yield* signInLink(own)};
   });
   const submit = (code: string | undefined) => Effect.gen(function*() {

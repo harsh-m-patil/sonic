@@ -93,10 +93,10 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     });
   });
   const decision = (allow: boolean) => ({decision: allow ? 'accept' : stopping || closing ? 'cancel' : 'decline'});
-  const inside = (file: string) => attemptSync(() => {
+  const inside = (file: string) => {
     const relative = path.relative(cwd, path.resolve(cwd, file));
     return relative !== '..' && !relative.startsWith('../');
-  });
+  };
 
   const request = (method: string, params: CodexParams) => Effect.gen(function*() {
     switch (method) {
@@ -224,9 +224,13 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     items.clear();
     for (const item of approvals.splice(0)) item.resolve(false);
     if (usage) yield* save({codexContext: usage});
-    if (tokens) record({kind: 'answer', body: '', tokens});
-    if (error && !aborted) record({kind: 'answer', body: '', error});
-    emit({kind: 'idle', aborted, failed: !!error && !aborted});
+    // A transcript that can't be written must not leave the app waiting.
+    try {
+      if (tokens) record({kind: 'answer', body: '', tokens});
+      if (error && !aborted) record({kind: 'answer', body: '', error});
+    } finally {
+      emit({kind: 'idle', aborted, failed: !!error && !aborted});
+    }
   }).pipe(trapped);
 
   // Android has no sandbox Codex can use, so Sonic's approvals are the gate. Sent with
@@ -292,9 +296,9 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     busy = true;
     turns++;
     suggestion = '';
-    record({kind: 'user', body: req.message ?? '', images: req.images});
-    emit({kind: 'activity', body: server ? 'Waiting for Codex…' : 'Starting Codex…', thinking: false});
     yield* Effect.gen(function*() {
+      record({kind: 'user', body: req.message ?? '', images: req.images});
+      emit({kind: 'activity', body: server ? 'Waiting for Codex…' : 'Starting Codex…', thinking: false});
       if (!(yield* ready) || stopping) return yield* settle();
       const {turn} = yield* attempt(() => server!.request<CodexTurnStarted>('turn/start', {threadId: codexThreadId, input: input(req), ...policy(),
         sandboxPolicy: {type: 'dangerFullAccess'}, model: modelId, ...(level && {effort: level})}));

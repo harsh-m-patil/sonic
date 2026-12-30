@@ -112,8 +112,8 @@ const claudeStatusEffect = Effect.gen(function*() {
 });
 
 const claudeFetch = <T>(url: string, read: (response: Response) => Promise<T>) => Effect.gen(function*() {
-  const response = yield* attempt(signal => fetch(url, {signal})).pipe(
-    Effect.timeout('30 seconds'),
+  // The limit covers reading the reply too, not only its headers.
+  const response = yield* attempt(signal => fetch(url, {signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)])})).pipe(
     Effect.catch(err => fail('Could not reach Anthropic’s downloads. Check network access, then try again. '+err.message, err)));
   if (!response.ok) return yield* fail(`Anthropic’s downloads answered HTTP ${response.status}. Try again later.`);
   return yield* attempt(() => read(response));

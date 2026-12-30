@@ -432,7 +432,8 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
     ));
   }
 
-  const lock = yield* lockSession(path.join(dir, `${session}.lock`));
+  const dispose = Effect.ignore(attempt(async () => store.dispose()));
+  const lock = yield* lockSession(path.join(dir, `${session}.lock`)).pipe(Effect.onError(() => dispose));
   return yield* Effect.gen(function*() {
     const models = yield* listModels;
     const picked = yield* pickLocalModelId(models, modelId);
@@ -542,7 +543,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
       isBusy: () => busy,
       replay: () => Effect.runPromise(replay),
     };
-  }).pipe(Effect.onError(() => Effect.sync(() => lock.close())));
+  }).pipe(Effect.onError(() => dispose.pipe(Effect.ensuring(Effect.sync(() => lock.close())))));
 });
 function openCursor(...args: Parameters<typeof openCursorEffect>): Promise<HarnessRuntime> {
   return Effect.runPromise(openCursorEffect(...args));

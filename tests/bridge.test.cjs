@@ -845,6 +845,7 @@ test('subagent failures, unknown models and the depth limit reach the parent',{t
   assert.match(await ask([{task:'x',model:'gpt'}]),/claude has no model “gpt”/);
   assert.match(await ask([{task:'x',harness:'cursor'}]),/Sign in to Cursor|cursor is not set up/);
   assert.match(await ask([{task:'x',harness:'vim'}]),/Unknown harness/);
+  assert.match(await ask([null]),/destructure/); // Malformed arguments are a tool error, not a dead connection.
   assert.match(await ask([{task:'delegate:'+JSON.stringify({tasks:[{task:'leaf'}]})}]),/did: leaf \(no tools\)/);
   // The same limit applies to subagents the user starts.
   const root=randomUUID();send({type:'open',cwd:home,session:root,harness:'claude',epoch:++epoch});await until('ready');

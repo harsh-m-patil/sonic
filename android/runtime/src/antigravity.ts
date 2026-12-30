@@ -173,10 +173,14 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     tools.clear();
     for (const item of approvals.splice(0)) item.resolve(false);
     if (usage) yield* save({antigravityContext: usage});
-    if (error && !aborted) record({kind: 'answer', body: '', error});
-    // A stopped prompt can wedge the process. The next message starts a fresh one.
-    if (aborted) stop();
-    emit({kind: 'idle', aborted, failed: !!error && !aborted});
+    // A transcript that can't be written must not leave the app waiting.
+    try {
+      if (error && !aborted) record({kind: 'answer', body: '', error});
+      // A stopped prompt can wedge the process. The next message starts a fresh one.
+      if (aborted) stop();
+    } finally {
+      emit({kind: 'idle', aborted, failed: !!error && !aborted});
+    }
   }).pipe(trapped);
 
   const setOption = (option: AgyOption, value: string | null | undefined) => Effect.gen(function*() {
@@ -284,9 +288,9 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
   const prompt = (req: SonicRequest) => Effect.gen(function*() {
     busy = true;
     replied = false;
-    record({kind: 'user', body: req.message ?? '', images: req.images});
-    emit({kind: 'activity', body: acp ? 'Waiting for Antigravity…' : 'Starting Antigravity…', thinking: false});
     yield* Effect.gen(function*() {
+      record({kind: 'user', body: req.message ?? '', images: req.images});
+      emit({kind: 'activity', body: acp ? 'Waiting for Antigravity…' : 'Starting Antigravity…', thinking: false});
       if (!(yield* ready) || stopping) return yield* settle();
       yield* attemptSync(() => send(req));
     }).pipe(Effect.catchCause(cause => settle((Cause.squash(cause) as Error).message)));

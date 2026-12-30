@@ -79,3 +79,11 @@ test('only agents that are set up are asked, one failure stays with its agent, a
   await read();assert.equal(starts, 1);
   await api.reportLimits({cursor: {signedIn: false}, fresh: true}, () => {});assert.equal(starts, 2); // Retry skips the recent answer.
 });
+
+test('an unexpected reply from one agent does not hide the others', async () => {
+  const api = setup({availableHarnesses: () => ['codex', 'claude'], claudeProbe: claude({subscription_type: 'max', rate_limits: {}}).claudeProbe,
+    codexStart: async () => ({request: async () => ({}), close() {}}), codexAccount: () => null});
+  const out = [];
+  await api.reportLimits({cursor: {signedIn: false}}, data => out.push(data));
+  assert.equal(out.find(r => r.harness === 'claude').plan, 'Max');
+});

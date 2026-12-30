@@ -119,6 +119,7 @@ const reportLimitsEffect = ({login, cursor, off = [], fresh}: LimitRequest, resp
   const found = limitAgents(login, cursor, off);
   respond(found);
   yield* Effect.forEach(found.agents, harness => (fresh ? Cache.refresh(limitCache, harness) : Cache.get(limitCache, harness)).pipe(
+    trapped, // An unexpected reply from one agent must not cancel the others.
     Effect.match({onSuccess: data => respond({harness, ...data}), onFailure: err => respond({harness, error: (err as Error).message})}),
   ), {concurrency: 'unbounded', discard: true});
 });

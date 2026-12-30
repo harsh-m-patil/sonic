@@ -164,6 +164,7 @@ function subagentHost(dir: string, thread: BridgeThread, emit: Emit, launch: Bri
   const nested = (lineage.self?.depth as number) >= 2;
   thread.tools = [...nested ? [] : subagentTools().map(tool => ({...tool,
     call: (args: Record<string, unknown>, signal?: AbortSignal) => Effect.runPromise(run[tool.name](args || {}, signal).pipe(
+      trapped, // Malformed arguments are still a tool error.
       Effect.catch(err => Effect.succeed<SubagentOutcome>({isError: true, text: err.message})),
       Effect.map(out => ({isError: !!out.isError, content: [{type: 'text', text: out.text}]})),
     )),

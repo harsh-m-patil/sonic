@@ -19,7 +19,7 @@ const send=m=>process.stdout.write(JSON.stringify(m)+'\\n');
 const note=(method,params)=>send({method,params:{threadId:'cx-1',turnId:'turn-1',...params}});
 const done=status=>note('turn/completed',{turn:{id:'turn-1',status,error:null}});
 const run={type:'commandExecution',id:'c1',command:"/bin/sh -lc 'false'",status:'inProgress'};
-const edit={type:'fileChange',id:'f1',status:'inProgress',changes:[{path:process.env.HOME+'/a.txt',kind:{type:'add'},diff:'hello\\n'}]};
+const edit={type:'fileChange',id:'f1',status:'inProgress',changes:[{path:fs.existsSync(process.env.HOME+'/outside')?'/etc/a.txt':process.env.HOME+'/a.txt',kind:{type:'add'},diff:'hello\\n'}]};
 const model=name=>({model:name,displayName:name,hidden:false,defaultReasoningEffort:'medium',
   supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'}],isDefault:name==='small'});
 let rest='';
@@ -163,6 +163,19 @@ test('ask mode asks before an edit, and full access asks for nothing', async t =
   await second.command({type: 'prompt', message: 'go'});await full.until(e => e.kind === 'idle');
   assert(!full.events.some(e => e.kind === 'approval'));
   assert.equal(full.seen().find(m => m.method === 'turn/start').params.approvalPolicy, 'never');
+});
+
+test('accept edits still asks before an edit outside the project', async t => {
+  const {open, until, write} = await setup(t, 'edits');
+  write('outside', '');
+  const thread = await open();
+  await thread.command({type: 'prompt', message: 'go'});
+  const command = await until(e => e.kind === 'approval');
+  await thread.command({type: 'decision', request: command.id, value: 'Allow once'});
+  const edit = await until(e => e.kind === 'approval' && e.id !== command.id);
+  assert.equal(edit.grant, 'commands');
+  await thread.command({type: 'decision', request: edit.id, value: 'Deny'});
+  await until(e => e.kind === 'idle');
 });
 
 test('a running turn takes directions and stops', async t => {

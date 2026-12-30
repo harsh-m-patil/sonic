@@ -40,6 +40,8 @@ const ensureCodexInstalled = () => Effect.runPromise(ensureInstalled);
 
 type Handlers = CodexHandlers;
 
+const decodeCodexLine = decodeJson(anyObject());
+
 // `codex app-server` speaks JSON-RPC over stdio, one message per line, and both sides ask.
 function spawnServer(cwd: string, {notify = () => {}, request: answer, closed = () => {}}: Handlers) {
   const [command, args] = termuxLaunch(codexCommand()!, ['app-server']);
@@ -58,7 +60,7 @@ function spawnServer(cwd: string, {notify = () => {}, request: answer, closed = 
   }
 
   const receive = (line: string) => Effect.gen(function*() {
-    const decoded = yield* Effect.option(decodeJson(anyObject())(line));
+    const decoded = yield* Effect.option(decodeCodexLine(line));
     if (Option.isNone(decoded)) return;
     const message = decoded.value as unknown as CodexEnvelope;
     const {id, method, params, error} = message;
