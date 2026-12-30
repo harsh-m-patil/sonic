@@ -1,0 +1,112 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
+const {read} = require('../android/runtime/source.cjs');
+const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+// The render tools with the parts of the bridge they use.
+function runtime(t) {
+  const home = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'visuals-'));
+  t.after(() => fs.rmSync(home, {recursive: true, force: true}));
+  const bridge = read('bridge.ts'), part = (from, to) => bridge.slice(bridge.indexOf(from), bridge.indexOf(to));
+  const subagent = read('subagent.ts');
+  const code = `const fs=require('node:fs'),path=require('node:path'),{createHash,randomUUID}=require('node:crypto');`+
+    part('const formats', '// Every file in the project')+part('function text(', 'const maxImageChars')+
+    `const subagentTitle=String;`+subagent.slice(subagent.indexOf('function untilAborted'), subagent.indexOf('// Everything subagents add'))+
+    read('renders.ts').replace("'use strict';", '')+';({renderTools,loadRender,previews,previewDone,tool,result})';
+  const api = vm.runInNewContext(code, {require, process: {env: {HOME: home}}, Buffer, setTimeout, clearTimeout, console, Promise, AbortSignal});
+  const call = (name, args, signal) => api.renderTools(home).find(x => x.name === name).call(args, signal);
+  return {...api, home, call};
+}
+
+test('html_render snapshots a file, embeds its pictures and names the snapshot', async t => {
+  const {home, call, loadRender} = runtime(t), file = path.join(home, 'chart.html');
+  fs.writeFileSync(path.join(home, 'dot.png'), Buffer.from(PNG, 'base64'));
+  fs.writeFileSync(file, '<h1>Chart</h1><img alt="" src="dot.png"><script src="https://cdn.example/x.js"></script>');
+  const {isError, content: [{text}]} = await call('html_render', {title: 'Chart', path: 'chart.html'});
+  assert.equal(isError, false, text);
+  assert.match(text, /no network: https:\/\/cdn\.example\/x\.js/);
+  const id = /\[render:([0-9a-f]{64})\]/.exec(text)[1];
+  fs.rmSync(file);fs.rmSync(path.join(home, 'dot.png'));
+  assert(loadRender(id).includes('src="data:image/png;base64,'+PNG+'"'));
+  assert.throws(() => loadRender('../../../etc/passwd'), /Unknown visual/);
+});
+
+test('html_render rejects what it cannot show', async t => {
+  const {home, call} = runtime(t);
+  fs.writeFileSync(path.join(home, 'secret.txt'), 'x');
+  for (const [args, reason] of [[{}, /either/], [{html: 'a', path: 'b.html'}, /either/], [{path: 'secret.txt'}, /\.html/],
+    [{html: ' '}, /empty/], [{html: 'x'.repeat(600*1024)}, /512 KB/], [{html: '<img src="gone.png">'}, /Could not embed gone\.png/],
+    [{html: '<img src="secret.txt">'}, /Not a picture/]]) {
+    const {isError, content} = await call('html_render', {title: 'T', ...args});
+    assert(isError);assert.match(content[0].text, reason);
+  }
+});
+
+test('html_preview returns the screenshot, size and console from the app', async t => {
+  const {call, previews, previewDone} = runtime(t), asked = [];
+  assert.match((await call('html_preview', {html: '<p>x'})).content[0].text, /not connected/);
+  previews.send = event => {
+    asked.push(event);
+    setImmediate(() => previewDone({id: event.id, width: 360, height: 900, pageWidth: 520, console: ['error: boom'], image: 'aGk='}));
+  };
+  const {isError, content} = await call('html_preview', {html: '<p>x', theme: 'light'});
+  assert.equal(isError, false);assert.equal(asked[0].kind, 'html_preview');assert.equal(asked[0].theme, 'light');
+  assert.match(content[0].text, /360 CSS px wide, 900 px tall.*520 px[^]*error: boom/);
+  assert.equal(JSON.stringify(content[1]), '{"type":"image","data":"aGk=","mimeType":"image/jpeg"}');
+  // A stopped agent doesn't leave the next preview waiting.
+  previews.send = () => {};
+  const stop = new AbortController(), stopped = call('html_preview', {html: 'x'}, stop.signal);
+  setImmediate(() => stop.abort());
+  assert((await stopped).isError);
+  previews.send = event => setImmediate(() => previewDone({id: event.id, error: 'The page crashed the browser.'}));
+  assert.match((await call('html_preview', {html: 'x'})).content[0].text, /crashed/);
+});
+
+test('every harness spelling of html_render becomes the same row', t => {
+  const {tool} = runtime(t);
+  for (const name of ['html_render', 'mcp__sonic__html_render', 'sonic_0123abcd_html_render']) {
+    const row = tool('1', name, {title: 'Chart', path: 'a.html'});
+    assert.equal(row.name, 'html_render');assert.equal(row.label, 'Chart');
+  }
+  assert.equal(tool('1', 'mcp', {toolName: 'html_render', args: {title: 'Chart'}}).label, 'Chart');
+});
+
+test('only the first claim of the Android interface gets its key', () => {
+  let claims = 0;
+  const calls = [], Native = {claim: () => claims++ ? '' : 'key', names: key => key === 'key' ? '["send","embedded"]' : '[]',
+    call: (key, name, args) => {calls.push([key, name, args]);return name === 'embedded' ? '{"value":true}' : '{}';}};
+  const page = {Native}, frame = {Native};
+  vm.runInNewContext(asset('device.js'), page);vm.runInNewContext(asset('device.js'), frame);
+  assert.equal(page.Device.embedded(), true);assert.equal(page.Device.send('x'), undefined);
+  assert.deepEqual(calls[1], ['key', 'send', '["x"]']);
+  assert.equal(frame.Device.send, undefined);
+  // It has to run before anything else, and nothing may register the open interface again.
+  assert.equal(/<script src="([^"]+)"/.exec(asset('index.html'))[1], 'device.js');
+  const main = fs.readFileSync(path.join(__dirname, '../android/src/MainActivity.java'), 'utf8');
+  assert.deepEqual(main.match(/addJavascriptInterface\([^)]*\)[^)]*\)/g), ['addJavascriptInterface(new Native(),"Native")']);
+});
+
+test('the frame is sandboxed, offline and leaves the page its own names', () => {
+  const java = fs.readFileSync(path.join(__dirname, '../android/src/Render.java'), 'utf8');
+  assert.match(java, /"sandbox allow-scripts; default-src 'none'/);
+  assert.doesNotMatch(java, /allow-same-origin|connect-src|addJavascriptInterface\(/);
+  const {document} = parseHTML(asset('frame.html')), written = [], posted = [], listeners = {};
+  const parent = {postMessage: data => posted.push(data)};
+  const window = {parent, document, addEventListener: (type, fn) => {listeners[type] = fn;}, ResizeObserver: class {observe() {}}};
+  window.window = window;
+  Object.assign(document, {open() {}, write: html => written.push(html), close() {}});
+  document.documentElement.getBoundingClientRect = () => ({height: 321.4});
+  const context = vm.createContext(window);
+  vm.runInContext(document.querySelector('script').textContent, context);
+  assert.equal(posted[0].ready, true);
+  listeners.message({source: {}, data: {html: 'spoofed'}});assert.equal(written.length, 0);
+  listeners.message({source: parent, data: {html: '<p>Hi', theme: 'light'}});
+  assert.match(written[0], /data-theme="light"[^]*<p>Hi$/);assert.equal(posted[1].height, 322);
+  vm.runInContext('const show=1,measure=2,STYLE=3,embedded=4', context);
+});

@@ -238,6 +238,7 @@ window.systemThemeChanged=()=>{
   applyCodeTheme();
   refreshPicker();
   if(terminal) terminal.options.theme=terminalTheme();
+  themeVisuals();
 };
 systemTheme.addEventListener?.('change',window.systemThemeChanged);
 window.systemThemeChanged();applyCodeStyle();
@@ -1557,6 +1558,7 @@ window.receive=e=>{
     return;
   }
   if(e.kind==='routines') return routinesChanged();
+  if(e.kind==='render' || e.kind==='error' && e.command==='render') return visualResult(e);
   if(e.kind==='attachment' && e.epoch===TERMINAL_PASTE) return pasteTerminal(e);
   if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);

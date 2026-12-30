@@ -14,6 +14,7 @@ harness.ts
 usage.ts
 terminal.ts
 subagent.ts
+renders.ts
 fuzzy.js
 composer.ts
 cursor.ts

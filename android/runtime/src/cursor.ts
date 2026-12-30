@@ -13,6 +13,9 @@ function toolResultBody(toolCall: {result?: CursorToolResult} | undefined): stri
   const ok: CursorToolOutput = result.success || result;
   if (ok.output !== undefined) return String(ok.output).slice(0, 32000);
   if (ok.contents !== undefined) return String(ok.contents).slice(0, 32000);
+  if (Array.isArray(ok.content)) { // An MCP result.
+    return ok.content.map((c: {text?: string | {text?: string}}) => (typeof c.text === 'object' ? c.text.text : c.text) || '').join('\n').slice(0, 32000);
+  }
   if (ok.content !== undefined) return String(ok.content).slice(0, 32000);
   return JSON.stringify(ok).slice(0, 32000);
 }

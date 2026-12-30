@@ -22,6 +22,7 @@ function claudeTool(format: FmtHelpers, block: {id?: string; name?: string; inpu
     path: input.file_path || input.notebook_path || input.path || input.description || input.url || input.query || input.skill,
     tasks: input.tasks,
     harness: input.harness,
+    title: input.title,
   });
 }
 

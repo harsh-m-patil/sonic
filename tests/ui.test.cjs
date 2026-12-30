@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/words.js','syntax.js','markdown.js','operations.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -2691,4 +2691,26 @@ test('Markdown loads pictures from GitHub and from no other host',()=>{
   assert.deepEqual([...answer.querySelectorAll('img.markdown-image')].map(img=>img.getAttribute('src')),
     ['https://github.com/user-attachments/assets/1','https://raw.githubusercontent.com/o/r/main/b.png']);
   assert.match(answer.textContent,/\[Image: c\].*\[Image: d\]/);
+});
+
+test('a published visual shows in the conversation, live and from history',()=>{
+  const {document,window,emit,start,sent,$}=app([],false,undefined,{},{render:(...args)=>sent.push({type:'nativeRender',args})});start();
+  const id='a'.repeat(64),cards=()=>[...$('messages').querySelectorAll('.visual')];
+  emit('tool',{id:'r1',name:'html_render',label:'Sales'});assert.equal(cards().length,0);
+  emit('result',{id:'r1',body:`Shown to the user. [render:${id}]`});
+  const [card]=cards(),frame=card.querySelector('iframe');
+  assert.equal(card.querySelector('figcaption span').textContent,'Sales');
+  assert.equal(frame.getAttribute('sandbox'),'allow-scripts');
+  const request=sent.at(-1);assert.equal(request.type,'render');assert.equal(request.render,id);
+  emit('render',{id:request.id,html:'<p>Hi'});
+  assert.equal(frame.src,'https://render.invalid/frame.html');
+  card.querySelector('button').click();
+  assert.deepEqual([...sent.at(-1).args],['Sales','<p>Hi',document.documentElement.dataset.theme]);
+  // Failed calls and other tools' output never open one.
+  emit('tool',{id:'r2',name:'html_render',label:'Bad'});emit('result',{id:'r2',failed:true,body:`[render:${id}]`});
+  emit('tool',{id:'r3',name:'bash',label:'echo'});emit('result',{id:'r3',body:`[render:${id}]`});
+  assert.equal(cards().length,1);
+  emit('tool',{id:'r4',name:'html_render',label:'Old'});emit('result',{id:'r4',body:`[render:${'b'.repeat(64)}]`});
+  emit('error',{command:'render',id:sent.at(-1).id,error:'ENOENT'});
+  assert.match(cards()[1].textContent,/no longer available/);
 });

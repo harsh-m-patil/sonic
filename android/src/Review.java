@@ -67,10 +67,17 @@ final class Review extends Dialog {
         show();
         preview.loadUrl(documentUrl);
     }
+    void render(String html,String theme) {
+        WebView view=Render.view(getContext(),html,theme,null,()->{},this::dismiss);
+        view.getSettings().setBuiltInZoomControls(true);view.getSettings().setDisplayZoomControls(false);
+        root.addView(view,new LinearLayout.LayoutParams(-1,0,1));
+        setOnDismissListener(d->{view.stopLoading();root.removeView(view);view.destroy();});
+        show();
+    }
     void diagram(String source,boolean dark) {
         // JS is needed by Mermaid, but NEVER add a JavascriptInterface here.
-        // Android exposes interfaces to every frame, so an iframe in the main
-        // app WebView would not be a safe isolation boundary.
+        // Android exposes interfaces to every frame of a WebView. The main one
+        // needs a key for its own (MainActivity.Native); this one has none.
         final String origin="https://diagram.invalid/";
         WebView preview=new WebView(getContext());
         WebSettings settings=preview.getSettings();

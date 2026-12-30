@@ -91,7 +91,8 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r) {return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
-                for(String asset:new String[]{"index.html","vendor/words.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","github.js","pull-files.js","attachments.js","inbox.js","login.js","routines.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","changes.js","vendor/diffs.js","vendor/trees.js","onboarding.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                if(url.equals(Render.FRAME)) return Render.frame(MainActivity.this);
+                for(String asset:new String[]{"index.html","device.js","visuals.js","vendor/words.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","github.js","pull-files.js","attachments.js","inbox.js","login.js","routines.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","changes.js","vendor/diffs.js","vendor/trees.js","onboarding.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -107,7 +108,7 @@ public final class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",null,new ByteArrayInputStream(new byte[0]));
             }
         });
-        web.addJavascriptInterface(new Device(),"Device");
+        web.addJavascriptInterface(new Native(),"Native");
         loadInterface();
     }
     private void loadInterface() {
@@ -206,6 +207,42 @@ public final class MainActivity extends Activity {
             .setNeutralButton("Copy",(dialog,which)->getSystemService(ClipboardManager.class)
                 .setPrimaryClip(ClipData.newPlainText("Sonic diagnostic report",report)))
             .setNegativeButton("Close",null).show();
+    }
+    // Android offers this to every frame of the WebView, and agents' pages run in frames. So it
+    // does nothing without a key, which device.js claims before the page can add any frame.
+    public final class Native {
+        private final Device device=new Device();
+        private final java.util.Map<String,java.lang.reflect.Method> methods=new java.util.HashMap<>();
+        private final String key=java.util.UUID.randomUUID().toString();
+        private boolean claimed;
+        Native() {
+            for(var method:Device.class.getDeclaredMethods())
+                if(method.isAnnotationPresent(JavascriptInterface.class)) methods.put(method.getName(),method);
+        }
+        @JavascriptInterface public synchronized String claim() {
+            if(claimed) return "";
+            claimed=true;return key;
+        }
+        @JavascriptInterface public String names(String proof) {
+            return key.equals(proof)?new org.json.JSONArray(methods.keySet()).toString():"[]";
+        }
+        @JavascriptInterface public String call(String proof,String name,String json) {
+            var method=key.equals(proof)?methods.get(name):null;
+            if(method==null) return "{}";
+            try {
+                var values=new org.json.JSONArray(json);
+                Class<?>[] types=method.getParameterTypes();
+                Object[] args=new Object[types.length];
+                for(int i=0;i<types.length;i++)
+                    args[i]=types[i]==int.class?(Object)values.getInt(i):types[i]==boolean.class?(Object)values.getBoolean(i):
+                        values.isNull(i)?null:values.getString(i);
+                Object value=method.invoke(device,args);
+                return value==null?"{}":new JSONObject().put("value",value).toString();
+            } catch(org.json.JSONException | ReflectiveOperationException e) {
+                android.util.Log.e("Sonic","Device."+name,e);
+                return "{}";
+            }
+        }
     }
     public final class Device {
         @JavascriptInterface public String appearance() {return preferences.getString("appearance","system");}
@@ -316,6 +353,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void send(String line) {runOnUiThread(()->{if(web!=null) pocket.send(line);});}
         @JavascriptInterface public void html(String title,String source) {
             runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,title).html(source);});
+        }
+        @JavascriptInterface public void render(String title,String html,String theme) {
+            if(html!=null) runOnUiThread(()->{if(web!=null) new Review(MainActivity.this,title).render(html,theme);});
         }
         @JavascriptInterface public void diagram(String source,boolean dark) {
             if(source==null || source.length()>32000) return;

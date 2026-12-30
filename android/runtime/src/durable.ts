@@ -126,6 +126,7 @@ async function openDurable(dir: string, thread: SonicThread, emit: Emit, launch:
     if(m) Object.assign(agent,{model:ref(m),thinkingLevel:ai.clampThinkingLevel(m,wanted || initial.thinkingLevel || 'off')});
     agent.instructions+=SUBAGENT_ROLE;
   }
+  agent.instructions+=RENDER_NOTE;
   const Lineage: DurableDoc<BridgeLineage>=durable.defineDoc<BridgeLineage>({scope:'session',kind:'sonic.lineage',version:1,
     initial:()=>({children:[]}),checkpointWhen:()=>true});
   let lineage: BridgeLineage | undefined;
@@ -161,6 +162,13 @@ async function openDurable(dir: string, thread: SonicThread, emit: Emit, launch:
     }
   }));
   tools.push(...delegation);
+  tools.push(...renderTools(cwd).map(({name,description,inputSchema,call})=>defineTool<Record<string, unknown>>({
+    name,replay:'safe',description,parameters:schema.unsafe(inputSchema),
+    async execute(args,_api,context) {
+      const {isError,content}=await call(args,context.abortSignal);
+      return {isError,output:content};
+    }
+  })));
   if(seed?.info.depth!>=2) agent.tools={remove:delegation};
   // Each signal belongs to one tool task. Park before execution; only the
   // explicit decision persists. A task-wide grant never survives a restart.

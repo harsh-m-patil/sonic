@@ -157,12 +157,12 @@ function subagentHost(dir: string, thread: BridgeThread, emit: Emit, launch: Bri
     subagent_models: args => describeModels(args as {harness?: string; search?: string}, deps),
   };
   const nested = (lineage.self?.depth as number) >= 2;
-  thread.tools = nested ? [] : subagentTools().map(tool => ({...tool, async call(args: Record<string, unknown>, signal?: AbortSignal) {
+  thread.tools = [...nested ? [] : subagentTools().map(tool => ({...tool, async call(args: Record<string, unknown>, signal?: AbortSignal) {
     let out: SubagentOutcome;
     try {out = await run[tool.name](args || {}, signal);} catch (err) {out = {isError: true, text: (err as Error).message};}
     return {isError: !!out.isError, content: [{type: 'text', text: out.text}]};
-  }}));
-  thread.note = (lineage.self ? SUBAGENT_ROLE : '')+(nested ? '' : SUBAGENT_NOTE);
+  }})), ...renderTools(cwd)];
+  thread.note = (lineage.self ? SUBAGENT_ROLE : '')+(nested ? '' : SUBAGENT_NOTE)+RENDER_NOTE;
 
   function receive(event: SonicEvent): void {
     const done = turn && event.kind === 'idle' && !event.aborted && !event.failed;

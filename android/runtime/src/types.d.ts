@@ -27,7 +27,7 @@ interface ModelInfo {
 /** A tool the harness can offer its agent. */
 interface SonicTool {
   name: string; description: string; inputSchema: Record<string, unknown>;
-  call(args: Record<string, unknown>, signal?: AbortSignal): Promise<{isError: boolean; content: {type: string; text: string}[]}>;
+  call(args: Record<string, unknown>, signal?: AbortSignal): Promise<{isError: boolean; content: {type: string; text?: string; data?: string; mimeType?: string}[]}>;
 }
 
 /** What a harness adapter is opened with. */

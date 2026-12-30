@@ -24,7 +24,7 @@ function agyTool(format: FmtHelpers, call: AgyCall): FmtRow {
     input.AbsolutePath || input.TargetFile || input.path;
   const name = ({execute: 'bash', edit: 'edit', delete: 'delete', move: 'move', read: 'read', search: 'find', fetch: 'fetch'} as Record<string, string | undefined>)[call.kind as string];
   // Antigravity calls its MCP tools by these titles.
-  const own = /(?:^Run mcp_sonic_|^MCP Tool )(subagent(?:_models)?)$/.exec(call.title || '')?.[1];
+  const own = /(?:^Run mcp_sonic_|^MCP Tool )(subagent(?:_models)?|html_preview|html_render)$/.exec(call.title || '')?.[1];
   if (own) return format.tool(call.toolCallId, own, input.Arguments || input);
   return format.tool(call.toolCallId, name || String(call.title || 'tool').replace(/^Run /, ''), {
     command, pattern: input.Query || input.pattern,
@@ -46,7 +46,7 @@ function agyResult(format: FmtHelpers, call: AgyCall): FmtRow {
 function agyAllowed(cwd: string, call: AgyCall, mode: string): boolean {
   if (mode === 'full') return true;
   if (['read', 'search', 'think'].includes(call.kind!)) return true;
-  if (/^(Run mcp_sonic_|MCP Tool )subagent/.test(call.title || '') &&
+  if (/^(Run mcp_sonic_|MCP Tool )(subagent|html_)/.test(call.title || '') &&
       (call.title!.startsWith('Run ') || call.rawInput?.ServerName === 'sonic')) return true;
   if (call.kind !== 'edit' || mode === 'ask') return false;
   const files = [...(call.locations || []), ...(call.content || []).filter(c => c.type === 'diff')].map(x => x.path);

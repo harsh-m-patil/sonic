@@ -856,6 +856,13 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 .code-tools button.selected {background:var(--tint);color:var(--accent)}
 .code-tools output {min-width:3ch;text-align:center;font-size:.875rem;font-variant-numeric:tabular-nums}
 
+/* Pages agents show in the conversation */
+.visual {margin:12px 0;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--bg)}
+.visual figcaption {gap:8px;padding-left:12px;font-size:.875rem;color:var(--dim);border-bottom:1px solid var(--line)}
+.visual figcaption span {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.visual iframe {display:block;width:100%;border:0;background:var(--bg)}
+.visual .notice {margin:12px}
+
 /* Routines */
 .routine-prompt {max-height:9em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.875rem;color:var(--dim)}
 [data-view=routineForm] #content {display:flex;flex-direction:column;height:min(74vh,600px);margin-inline:-8px;overflow:hidden}

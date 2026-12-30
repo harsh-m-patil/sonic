@@ -116,7 +116,7 @@ async function openOpencode(dir: string, thread: SonicThread, emit: Emit, deps: 
   const mcpName = 'sonic_'+session.slice(0, 8);
   const system =
     'You are Sonic, a coding assistant in Termux on Android. Work in '+cwd+
-    '. Inspect files before editing. Ask before destructive changes. Never retry a denied command.'+thread.note.replace('`subagent`', '`'+mcpName+'_subagent`');
+    '. Inspect files before editing. Ask before destructive changes. Never retry a denied command.'+thread.note.replace(/`(subagent|html_\w+)`/g, '`'+mcpName+'_$1`');
   // The last matching rule wins. Sonic reviews every shell command and has no question sheet.
   // OpenCode's own subagents outlive the turn unseen. Sonic's are threads the user can open.
   // The server is shared, so its MCP servers are too: only offer this thread its own.

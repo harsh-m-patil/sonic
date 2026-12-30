@@ -214,10 +214,10 @@ function text(content: string | BridgeBlock[] | undefined): string {
   return typeof content==='string' ? content : (content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n');
 }
 function tool(id: string | undefined, name: string, args: BridgeToolArgs | undefined): SonicEvent {
-  if(/^subagent/.test(args?.toolName as string)) ({toolName:name,args}=args as {toolName: string; args: BridgeToolArgs}); // Cursor's wrapper.
+  if(/^(subagent|html_)/.test(args?.toolName as string)) ({toolName:name,args}=args as {toolName: string; args: BridgeToolArgs}); // Cursor's wrapper.
   name=name.replace(/^(mcp__sonic__|sonic_[0-9a-f]{8}_)/,'');
   const tasks=name==='subagent' && Array.isArray(args?.tasks) ? (args!.tasks as SubagentTask[]).map(t=>({title:subagentTitle(t?.task ?? t),harness:t?.harness})) : undefined;
-  const label=tasks ? tasks.map(t=>t.title).join(' · ') :
+  const label=tasks ? tasks.map(t=>t.title).join(' · ') : name==='html_render' ? args?.title :
     args?.command || (args?.pattern ? args.pattern+(args.path?' in '+args.path:'') : args?.path || args?.harness);
   // Some harnesses describe a command in a few plain words.
   const title=args?.command && typeof args.description==='string' ? args.description.trim().slice(0,200) : '';
@@ -467,6 +467,7 @@ async function main() {
     }
   }
   const terminals=openTerminals(send);
+  previews.send=send;
   setupProgress.send=(harness, data)=>send({kind:'harness_progress',harness,...data});
   // Loading an SDK holds up everything else, so checking on the agents waits until the
   // first thread has opened and had a moment to start its task, or until none opens.
@@ -482,6 +483,8 @@ async function main() {
       try {
         if(type==='browse') send({kind:'folders',id,...browse(req.path!)});
         else if(type==='store_image') {if(validImage(req.image)) storeImage(req.image!);}
+        else if(type==='render') send({kind:type,id,html:loadRender(req.render)});
+        else if(type==='html_previewed') previewDone(req as unknown as PreviewResult);
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
         else if(type==='open') {
           clearTimeout(quietTimer);
