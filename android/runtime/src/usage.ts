@@ -2,11 +2,16 @@
 // Token usage for Settings → Usage. Claude, Pi and OpenCode already store what
 // each reply used, so read their history. Cursor and Antigravity don't, so
 // Sonic logs their turns itself.
+import {lines} from './bridge.ts';
+import {HARNESSES} from './harness.ts';
+import {fs, path} from './runtime-prelude.ts';
+import {anyObject, attempt, attemptSync, decodeJson, fail, sonicHome, streamOf, trapped} from './sonic-path.ts';
+
 const usageLog = (): string => path.join(sonicHome(), 'usage.jsonl');
 const priceFile = (): string => path.join(sonicHome(), 'prices.json');
 const usageCount = (n: number | undefined): number => Number.isFinite(n) && n! > 0 ? n! : 0;
 
-const recordUsage = (row: UsageLogInput) => attemptSync(() => {
+export const recordUsage = (row: UsageLogInput) => attemptSync(() => {
   try {
     fs.mkdirSync(sonicHome(), {recursive: true, mode: 0o700});
     fs.appendFileSync(usageLog(), JSON.stringify({at: Date.now(), ...row})+'\n', {mode: 0o600});
@@ -199,6 +204,4 @@ const usageReportEffect = ({starts}: SonicRequest & {starts?: number[]}) => Effe
   }
   return {rows: [...days.values()], sessions, priced: !!prices, skipped};
 });
-const usageReport = (request: SonicRequest & {starts?: number[]}) => Effect.runPromise(usageReportEffect(request));
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).
+export const usageReport = (request: SonicRequest & {starts?: number[]}) => Effect.runPromise(usageReportEffect(request));

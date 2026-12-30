@@ -1,6 +1,9 @@
 'use strict';
 // Resolve @opencode/client and the OpenCode 2 CLI from ~/.sonic/opencode.
 // OpenCode 1 used another package and API. Its CLI is skipped wherever it is found.
+import {fs, path} from './runtime-prelude.ts';
+import {attemptSync, execute, fail, importModule, makeDirectory, npmInstall, setupProgress, singleFlight, sonicHome, termuxPackagesEffect} from './sonic-path.ts';
+
 const OPENCODE_VERSION = '2.6.7';
 
 function opencodeInstallRoot(): string {
@@ -46,14 +49,14 @@ function opencodeInstalledCliCandidates(): string[] {
   return paths;
 }
 
-function opencodeCliCandidates(): string[] {
+export function opencodeCliCandidates(): string[] {
   const home = path.join(process.env.HOME!, '.opencode', 'bin', 'opencode');
   return [process.env.OPENCODE_COMMAND?.trim(), ...opencodeInstalledCliCandidates(), home,
     path.join(process.env.PREFIX || '', 'bin', 'opencode')].filter(file => file && fs.existsSync(file)) as string[];
 }
 
-let opencodeCli: string | undefined; // The candidate that turned out to run OpenCode 2.
-const findOpencodeCliEffect = Effect.gen(function*() {
+export let opencodeCli: string | undefined; // The candidate that turned out to run OpenCode 2.
+export const findOpencodeCliEffect = Effect.gen(function*() {
   if (opencodeCli && fs.existsSync(opencodeCli)) return opencodeCli;
   for (const file of opencodeCliCandidates()) if (yield* verifyOpencodeCli(file)) return opencodeCli = file;
   return undefined;
@@ -62,7 +65,7 @@ function findOpencodeCli(): Promise<string | undefined> {
   return Effect.runPromise(findOpencodeCliEffect);
 }
 
-function opencodeSdkInstalled(): boolean {
+export function opencodeSdkInstalled(): boolean {
   try {
     return (JSON.parse(fs.readFileSync(path.join(opencodeClientDir(), 'package.json'), 'utf8')) as {version?: string}).version === OPENCODE_VERSION;
   } catch {
@@ -136,14 +139,12 @@ const installOpencodeSdk = singleFlight(Effect.gen(function*() {
 
 const installOpencode = installOpencodeSdk.pipe(
   Effect.andThen(Effect.suspend(() => process.env.OPENCODE_SERVER_URL?.trim() ? Effect.void : installOpencodeCli)));
-function ensureOpencodeInstalled(): Promise<void> {
+export function ensureOpencodeInstalled(): Promise<void> {
   return Effect.runPromise(installOpencode);
 }
 
-const loadOpencodeSdk = Effect.gen(function*() {
+export const loadOpencodeSdk = Effect.gen(function*() {
   yield* installOpencode;
   return yield* importModule<OpencodeSdk>(path.join(opencodeClientDir(), 'dist', 'promise', 'index.js')).pipe(
     Effect.catch(err => fail('Could not load OpenCode. Check network access, then try again. '+err.message, err)));
 });
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

@@ -1,12 +1,16 @@
 'use strict';
 // What GitHub answered, kept on disk so it survives a restart. Every kind of data has its own
 // entry and lifetime. A request first shows what is saved, whatever its age, then refreshes it.
-class GithubMiss extends Data.TaggedError('GithubMiss') {}
-const SECOND = 1000, MINUTE = 60*SECOND, HOUR = 60*MINUTE;
+import {githubCredential, type GithubRepoName, githubRequest} from './github.ts';
+import {createHash, fs, path, randomUUID} from './runtime-prelude.ts';
+import {attemptSync, decodeJson, fail, objectWith, sonicHome} from './sonic-path.ts';
+
+export class GithubMiss extends Data.TaggedError('GithubMiss') {}
+export const SECOND = 1000, MINUTE = 60*SECOND, HOUR = 60*MINUTE;
 const CACHE_DAYS = 14, CACHE_FILES = 400, CACHE_BYTES = 30e6;
 
 /** One request's view of the cache. */
-interface GithubReads {
+export interface GithubReads {
   /** Accept entries of any age, and never ask GitHub. */
   saved?: boolean;
   /** Ask again even for an entry that is still fresh. */
@@ -21,21 +25,21 @@ interface GithubEntry<T> { time: number; value: T }
 
 // The number changes with the shape of what is stored.
 const githubCacheRoot = () => path.join(sonicHome(), 'cache', 'github-1');
-const cacheHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
+export const cacheHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
 // Entries belong to a token, so another account never sees them.
-const githubCacheDir = ({owner, name}: GithubRepoName) => Effect.gen(function*() {
+export const githubCacheDir = ({owner, name}: GithubRepoName) => Effect.gen(function*() {
   const credential = yield* githubCredential();
   if (!credential) return yield* fail('Connect GitHub in Settings first.');
   return path.join(githubCacheRoot(), cacheHash(`${credential.token}\n${owner}/${name}`.toLowerCase()));
 });
-const readEntry = <T>(file: string) => attemptSync(() => fs.readFileSync(file, 'utf8')).pipe(
+export const readEntry = <T>(file: string) => attemptSync(() => fs.readFileSync(file, 'utf8')).pipe(
   Effect.flatMap(decodeJson(objectWith({time: Schema.Finite, value: Schema.Unknown}))),
   Effect.map(entry => entry.value === undefined ? null : entry as GithubEntry<T>),
   Effect.orElseSucceed(() => null),
 );
 // The cache is only ever a shortcut, so failing to write it is not an error.
 let githubCachePruned = false;
-function writeEntry(file: string, value: unknown): void {
+export function writeEntry(file: string, value: unknown): void {
   const temp = `${file}.${randomUUID()}`;
   try {
     fs.mkdirSync(path.dirname(file), {recursive: true, mode: 0o700});
@@ -58,10 +62,10 @@ function pruneGithubCache(): void {
 
 const githubFlights = new Map<string, Deferred.Deferred<any, Error>>();
 // Raised by every change, so a read that began before it can't save what it saw.
-let githubGeneration = 0;
+export let githubGeneration = 0;
 
 /** Reads `name` in a repository's cache. `life` can depend on the value: running checks age quickly. */
-const cachedRead = <T>(reads: GithubReads, repo: GithubRepoName, name: string, life: number | ((value: T) => number),
+export const cachedRead = <T>(reads: GithubReads, repo: GithubRepoName, name: string, life: number | ((value: T) => number),
   load: Effect.Effect<T, Error>, keep: (value: T) => boolean = () => true) => Effect.gen(function*() {
   const file = path.join(yield* githubCacheDir(repo), name+'.json'), entry = yield* readEntry<T>(file);
   const lasts = entry ? typeof life === 'number' ? life : life(entry.value) : 0;
@@ -95,14 +99,14 @@ const forgetGithub = (repo: GithubRepoName, number?: number, only?: string) => E
       if (only ? name === only+'.json' : /^(branch|list|pull|issue)/.test(name) || name === `activity${number}.json`) fs.rmSync(path.join(dir, name), {force: true});
   });
 }).pipe(Effect.ignore);
-function forgetAllGithub(): void {
+export function forgetAllGithub(): void {
   githubGeneration++;githubFlights.clear();
   try {fs.rmSync(githubCacheRoot(), {recursive: true, force: true});} catch {}
 }
 
 const newReads = (props: Partial<GithubReads> = {}): GithubReads => ({stale: false, asOf: Infinity, memo: new Map(), ...props});
 /** Runs `get` once for all the reads that share a memo. */
-const onceIn = <T>(reads: GithubReads, key: string, get: Effect.Effect<T, Error>) => Effect.suspend(() => {
+export const onceIn = <T>(reads: GithubReads, key: string, get: Effect.Effect<T, Error>) => Effect.suspend(() => {
   let once = reads.memo.get(key) as Effect.Effect<T, Error> | undefined;
   if (!once) reads.memo.set(key, once = Effect.runSync(Effect.cached(get)));
   return once;
@@ -136,7 +140,5 @@ const githubAnswerEffect = (thread: BridgeThread, req: BridgeRequest, respond: (
       yield* Effect.forkDetach(Effect.ignoreCause(githubRequest(thread, {...req, ...next}, newReads())), {startImmediately: true});
   }
 });
-const githubAnswer = (thread: BridgeThread, req: BridgeRequest, respond: (data: object) => unknown): Promise<void> =>
+export const githubAnswer = (thread: BridgeThread, req: BridgeRequest, respond: (data: object) => unknown): Promise<void> =>
   Effect.runPromise(githubAnswerEffect(thread, req, respond));
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

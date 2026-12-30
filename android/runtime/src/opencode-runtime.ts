@@ -2,6 +2,10 @@
 // Shared loopback OpenCode 2 server (t3code OpenCode2Server pattern: one process serves
 // every folder, with a password only Sonic knows). One event stream feeds all threads.
 
+import {findOpencodeCliEffect, loadOpencodeSdk, opencodeCli, opencodeCliCandidates, opencodeSdkInstalled} from './opencode-sdk.ts';
+import {net, projects, randomUUID, spawn} from './runtime-prelude.ts';
+import {attempt, attemptSync, fail, singleFlight, streamOf} from './sonic-path.ts';
+
 const findPort = Effect.callback<number, Error>(resume => {
   const server = net.createServer();
   server.once('error', error => resume(Effect.fail(error)));
@@ -12,7 +16,7 @@ const findPort = Effect.callback<number, Error>(resume => {
   return Effect.sync(() => {server.close();});
 });
 
-let shared: OpencodeRuntime | null | undefined;
+export let shared: OpencodeRuntime | null | undefined;
 let refs = 0;
 const listeners = new Map<string | undefined, Set<OpencodeEventHandler>>();
 
@@ -23,7 +27,7 @@ function notifyOpencode(handlers: Set<OpencodeEventHandler> | undefined, event: 
 }
 const notifyAllOpencode = (event: OpencodeEvent) => { for (const set of [...listeners.values()]) notifyOpencode(set, event); };
 
-function subscribeOpencodeSession(sessionID: string, handler: OpencodeEventHandler): () => boolean | undefined {
+export function subscribeOpencodeSession(sessionID: string, handler: OpencodeEventHandler): () => boolean | undefined {
   if (!listeners.has(sessionID)) listeners.set(sessionID, new Set());
   listeners.get(sessionID)!.add(handler);
   return () => listeners.get(sessionID)?.delete(handler);
@@ -97,18 +101,18 @@ const startOpencodeRuntime = Effect.gen(function*() {
 const startSharedOpencode = singleFlight(startOpencodeRuntime);
 const sharedOpencode = Effect.suspend(() =>
   shared ? Effect.succeed(shared) : startSharedOpencode.pipe(Effect.tap(runtime => Effect.sync(() => {shared = runtime;}))));
-function opencodeRuntime(): Promise<OpencodeRuntime> {
+export function opencodeRuntime(): Promise<OpencodeRuntime> {
   return Effect.runPromise(sharedOpencode);
 }
 const acquireOpencode = Effect.suspend(() => {
   refs++;
   return sharedOpencode;
 }).pipe(Effect.onError(() => Effect.sync(releaseOpencodeRuntime)));
-function acquireOpencodeRuntime(): Promise<OpencodeRuntime> {
+export function acquireOpencodeRuntime(): Promise<OpencodeRuntime> {
   return Effect.runPromise(acquireOpencode);
 }
 
-function releaseOpencodeRuntime(): void {
+export function releaseOpencodeRuntime(): void {
   refs = Math.max(0, refs - 1);
   if (refs > 0 || !shared) return;
   const {controller, server} = shared;
@@ -118,10 +122,8 @@ function releaseOpencodeRuntime(): void {
   listeners.clear();
 }
 
-function opencodeRuntimeStatus() {
+export function opencodeRuntimeStatus() {
   const cliReady = !!process.env.OPENCODE_SERVER_URL?.trim() || !!opencodeCli || opencodeCliCandidates().length > 0;
   const sdkReady = opencodeSdkInstalled();
   return {sdkReady, cliReady, ready: sdkReady && cliReady, serverReady: !!shared};
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

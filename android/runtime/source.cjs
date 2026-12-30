@@ -1,15 +1,27 @@
-// The runtime is one script: the files in files.txt, in order, sharing one scope.
+// The runtime's sources are modules, bundled from src/main.ts into one script.
 // TypeScript is only stripped of its types, so what runs is what is written.
 const fs = require('node:fs');
 const path = require('node:path');
 const {stripTypeScriptTypes} = require('node:module');
 
+/** One source as a plain script, for tests that load only some of them into one scope. */
 function read(name) {
-  if (name.endsWith('.ts')) return stripTypeScriptTypes(fs.readFileSync(path.join(__dirname, 'src', name), 'utf8'));
   // Effect is built by build.mjs. fuzzy.js is shared with the WebView.
-  const dir = name === 'effect.js' ? '../../build/runtime' : '../assets';
-  return fs.readFileSync(path.join(__dirname, dir, name), 'utf8');
+  if (!name.endsWith('.ts')) {
+    const dir = name === 'effect.js' ? '../../build/runtime' : '../assets';
+    return fs.readFileSync(path.join(__dirname, dir, name), 'utf8');
+  }
+  return stripTypeScriptTypes(fs.readFileSync(path.join(__dirname, 'src', name), 'utf8'))
+    .replace(/^import .*;$/gm, '').replace(/^export \{\};$/gm, '').replace(/^export /gm, '');
 }
-const files = () => fs.readFileSync(path.join(__dirname, 'files.txt'), 'utf8').trim().split('\n');
 
-module.exports = {read, files, source: () => files().map(read).join('\n')};
+/** The whole runtime. It has no wrapper, so a test can append code that replaces a function. */
+function source() {
+  const {outputFiles} = require('esbuild').buildSync({
+    absWorkingDir: __dirname, entryPoints: ['src/main.ts'], bundle: true, write: false,
+    format: 'esm', platform: 'node', target: 'node22', legalComments: 'none', logLevel: 'warning',
+  });
+  return ["'use strict';", read('effect.js'), read('fuzzy.js'), outputFiles[0].text].join('\n');
+}
+
+module.exports = {read, source};

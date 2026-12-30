@@ -1,5 +1,11 @@
 'use strict';
 // Local Cursor agent via @cursor/sdk (t3code CursorAgentSdk pattern: create/resume, onDelta, onToolApproval).
+import {cursorSdkEntry, installCursorSdk, loadCursorSdkEffect} from './cursor-sdk.ts';
+import {deniedNote, editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
+import {path, randomUUID} from './runtime-prelude.ts';
+import {approvalQueue, attempt, attemptSync, fail, importModule, lockSession, trapped} from './sonic-path.ts';
+import {recordUsage} from './usage.ts';
+
 const loadSqliteStore = Effect.gen(function*() {
   yield* installCursorSdk;
   return yield* importModule<CursorSqliteModule>(cursorSdkEntry('sqlite.js'));
@@ -167,7 +173,7 @@ function cursorContext(bytes: Uint8Array | undefined, lastCall: number): {used: 
   return {used: used[0] as number, max: max?.[0] as number | undefined, rows};
 }
 
-const listCursorModels = (Cursor: CursorClient, apiKey: string) => attempt(() => Cursor.models.list({apiKey})).pipe(
+export const listCursorModels = (Cursor: CursorClient, apiKey: string) => attempt(() => Cursor.models.list({apiKey})).pipe(
   Effect.map((list): CursorModel[] => list.map(m => ({
     id: m.id,
     name: m.name || m.id,
@@ -536,8 +542,6 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
     };
   }).pipe(Effect.onError(() => dispose.pipe(Effect.ensuring(Effect.sync(() => lock.close())))));
 });
-function openCursor(...args: Parameters<typeof openCursorEffect>): Promise<HarnessRuntime> {
+export function openCursor(...args: Parameters<typeof openCursorEffect>): Promise<HarnessRuntime> {
   return Effect.runPromise(openCursorEffect(...args));
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

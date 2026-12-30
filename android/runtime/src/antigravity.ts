@@ -3,6 +3,13 @@
 // (T3 Code's AntigravityAdapter pattern). Sonic keeps the transcript itself, because
 // loading a session over ACP replays its tools.
 
+import {agyProfile, agyStart} from './antigravity-runtime.ts';
+import {editReview, readMeta, writeMeta} from './harness.ts';
+import {fs, path} from './runtime-prelude.ts';
+import {approvalQueue, attempt, attemptSync, fail, isInside, lockSession, singleFlight, trapped} from './sonic-path.ts';
+import {subagentEndpoint} from './subagent.ts';
+import {recordUsage} from './usage.ts';
+
 const AGY_DENIED = 'Antigravity is waiting for this to be approved.';
 const AGY_CHILD_TOOL = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}:./i; // A subagent's call, forwarded.
 
@@ -63,7 +70,7 @@ const listAntigravityModelsEffect = Effect.suspend(() => {
     acp => Effect.sync(() => acp.close()),
   );
 });
-function listAntigravityModels(): Promise<ModelInfo[]> {
+export function listAntigravityModels(): Promise<ModelInfo[]> {
   return Effect.runPromise(listAntigravityModelsEffect);
 }
 
@@ -379,8 +386,6 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     },
   };
 });
-function openAntigravity(...args: Parameters<typeof openAntigravityEffect>) {
+export function openAntigravity(...args: Parameters<typeof openAntigravityEffect>) {
   return Effect.runPromise(openAntigravityEffect(...args));
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

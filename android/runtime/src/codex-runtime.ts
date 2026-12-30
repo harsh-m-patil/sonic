@@ -2,13 +2,16 @@
 // sign it in (T3 Code's Codex provider pattern). Codex keeps its own ~/.codex, so
 // Sonic shares the sign-in, settings and MCP servers of the terminal.
 
+import {fs, path, spawn} from './runtime-prelude.ts';
+import {attempt, rpcProcess, setupProgress, sonicEmbedded, termuxExec, termuxLaunch, termuxPackages} from './sonic-path.ts';
+
 const CODEX_SIGNED_OUT = 'Codex is not signed in. Sign in from Settings → Agents → Codex.';
 
 /** Its message is shown to the user. */
 class CodexError extends Data.TaggedError('CodexError')<{message: string}> {}
 const codexFail = (message: string) => Effect.fail(new CodexError({message}));
 
-function codexCommand(): string | undefined {
+export function codexCommand(): string | undefined {
   const dirs = (process.env.PATH || '').split(path.delimiter);
   dirs.push(path.join(process.env.PREFIX!, 'bin'), path.join(process.env.HOME!, '.local', 'bin'));
   return dirs.filter(Boolean).map(dir => path.join(dir, 'codex')).find(file => {
@@ -36,7 +39,7 @@ const ensureInstalled = Effect.gen(function*() {
   if (!codexCommand()) return yield* codexFail('Codex did not install. Run `pkg install codex` in Termux.');
 });
 
-const ensureCodexInstalled = () => Effect.runPromise(ensureInstalled);
+export const ensureCodexInstalled = () => Effect.runPromise(ensureInstalled);
 
 type Handlers = CodexHandlers;
 
@@ -88,10 +91,10 @@ const promised = (server: Server) => ({
   notify: server.notify,
   close: server.close,
 });
-type Client = ReturnType<typeof promised>;
+export type Client = ReturnType<typeof promised>;
 
 /** A server the caller closes. */
-const codexStart = (cwd: string, handlers: Handlers = {}): Promise<Client> => Effect.runPromise(Effect.gen(function*() {
+export const codexStart = (cwd: string, handlers: Handlers = {}): Promise<Client> => Effect.runPromise(Effect.gen(function*() {
   yield* ensureInstalled;
   const server = spawnServer(cwd, handlers);
   yield* handshake(server).pipe(Effect.onError(() => Effect.sync(() => server.close())));
@@ -99,7 +102,7 @@ const codexStart = (cwd: string, handlers: Handlers = {}): Promise<Client> => Ef
 }));
 
 // A custom model provider needs no OpenAI account.
-const codexAccount = (server: Client) => Effect.gen(function*() {
+export const codexAccount = (server: Client) => Effect.gen(function*() {
   const {account, requiresOpenaiAuth} = yield* attempt(() => server.request<CodexAccountRead>('account/read', {}));
   if (!account && requiresOpenaiAuth) return yield* codexFail(CODEX_SIGNED_OUT);
   return account;
@@ -109,7 +112,7 @@ const codexModel = (m: CodexModelInfo): CodexModel => ({id: m.model, name: m.dis
   vision: m.inputModalities?.includes('image') !== false, levels: (m.supportedReasoningEfforts || []).map(e => e.reasoningEffort),
   level: m.defaultReasoningEffort, isDefault: m.isDefault});
 
-const codexModels = (server: Client) => Effect.gen(function*() {
+export const codexModels = (server: Client) => Effect.gen(function*() {
   const models: CodexModel[] = [];
   let cursor: string | null = null;
   do {
@@ -121,12 +124,12 @@ const codexModels = (server: Client) => Effect.gen(function*() {
   return models;
 });
 
-const listCodexModelsEffect = Effect.gen(function*() {
+export const listCodexModelsEffect = Effect.gen(function*() {
   const server = promised(yield* session(process.env.HOME!));
   yield* codexAccount(server);
   return yield* codexModels(server);
 }).pipe(Effect.scoped);
-const listCodexModels = () => Effect.runPromise(listCodexModelsEffect);
+export const listCodexModels = () => Effect.runPromise(listCodexModelsEffect);
 
 interface SignIn { signedIn: boolean; error?: string }
 
@@ -159,7 +162,7 @@ const signIn = (url: Deferred.Deferred<{url: string}, unknown>): Effect.Effect<S
     Cause.hasInterrupts(exit.cause) ? new CodexError({message: 'Codex stopped.'}) : Cause.squash(exit.cause))),
 );
 
-function createCodexAuth(send: (outcome: SignIn) => void) {
+export function createCodexAuth(send: (outcome: SignIn) => void) {
   let signing: Fiber.Fiber<unknown, unknown> | undefined;
   function cancel() {
     signing?.interruptUnsafe();

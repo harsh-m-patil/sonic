@@ -1,9 +1,13 @@
 'use strict';
 // One login shell per folder, on a real terminal so colors, Ctrl+C and full-screen
 // programs work. Node can't create a PTY, so `script` from util-linux does.
+import {folder} from './bridge.ts';
+import {execFile, path, spawn} from './runtime-prelude.ts';
+import {attemptSync, fail, trapped} from './sonic-path.ts';
+
 const TERMINAL_HISTORY = 200_000, TERMINAL_UNREAD = 128_000;
 
-function openTerminals(send: Emit) {
+export function openTerminals(send: Emit) {
   const shells = new Map<string, TerminalShell>(); // By folder. They keep running while the page is closed.
   const bin = path.join(process.env.PREFIX!, 'bin');
   let view: TerminalView | null = null; // The one shell on screen: {id, shell, unread, pending, timer}.

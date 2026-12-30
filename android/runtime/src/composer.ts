@@ -1,6 +1,10 @@
 'use strict';
 // What the composer offers: a harness's skills and commands, and the workspace's files.
 // Claude and OpenCode list their own. For the others, read the folders they use.
+import {git} from './bridge.ts';
+import {fs, path} from './runtime-prelude.ts';
+import {attempt, attemptSync, fail} from './sonic-path.ts';
+
 const SKILL_FOLDERS: Record<string, {user: string[]; project: string[]}> = {
   pi: {user: ['.pi/agent/skills', '.agents/skills'], project: ['.pi/skills', '.agents/skills']},
   cursor: {user: ['.cursor/skills', '.agents/skills'], project: ['.cursor/skills', '.agents/skills']},
@@ -47,7 +51,7 @@ const listOffersEffect = (thread: BridgeThread) => composerOffers(thread).pipe(E
   const brief = <T extends ComposerCommand>(list: T[]) => list.filter(item => !/\s/.test(item.name)).map(({name, description}) => ({name, description: String(description || '').slice(0, 200)}));
   return {skills: brief(skills), commands: brief(commands)};
 }));
-function listOffers(thread: BridgeThread) {
+export function listOffers(thread: BridgeThread) {
   return Effect.runPromise(listOffersEffect(thread));
 }
 
@@ -72,10 +76,10 @@ const withSkillsEffect = (thread: BridgeThread, message: string, names: string[]
   }
   return `${message}\n\n<sonic-skills>\n${note}\n</sonic-skills>`;
 });
-function withSkills(thread: BridgeThread, message: string, names: string[] | undefined): Promise<string> {
+export function withSkills(thread: BridgeThread, message: string, names: string[] | undefined): Promise<string> {
   return Effect.runPromise(withSkillsEffect(thread, message, names));
 }
-const visibleText = (body: string) => body.replace(SKILL_NOTE, '');
+export const visibleText = (body: string) => body.replace(SKILL_NOTE, '');
 
 // Folders without Git, or that Git can't list. Hidden folders are skipped and links are not followed.
 const walkFiles = (cwd: string, limit = 20000) => Effect.gen(function*() {
@@ -106,8 +110,6 @@ const findFilesEffect = (thread: BridgeThread, query: unknown) => Effect.gen(fun
   const found = thread.files.list, list = yield* attempt(() => found);
   return {files: fuzzyFilter(query, list, (file: string) => file, 60).filter((file: string) => fs.existsSync(path.join(thread.cwd, file))).slice(0, 40)};
 });
-function findFiles(thread: BridgeThread, query: unknown) {
+export function findFiles(thread: BridgeThread, query: unknown) {
   return Effect.runPromise(findFilesEffect(thread, query));
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

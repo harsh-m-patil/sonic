@@ -83,16 +83,16 @@ interface SubagentDeps { login?: BridgeLogin; models(harness: string): Promise<M
 /** Everything a harness adapter is opened with. */
 interface HarnessDeps extends SubagentDeps {
   home: string;
-  cursorAuth: ReturnType<typeof createCursorAuth>;
-  openDurable: typeof openDurable;
-  openCursor: typeof openCursor;
-  openOpencode: typeof openOpencode;
-  openClaude: typeof openClaude;
-  openCodex: typeof openCodex;
-  openAntigravity: typeof openAntigravity;
+  cursorAuth: ReturnType<typeof import('./cursor-auth.ts').createCursorAuth>;
+  openDurable: typeof import('./durable.ts').openDurable;
+  openCursor: typeof import('./cursor.ts').openCursor;
+  openOpencode: typeof import('./opencode.ts').openOpencode;
+  openClaude: typeof import('./claude.ts').openClaude;
+  openCodex: typeof import('./codex.ts').openCodex;
+  openAntigravity: typeof import('./antigravity.ts').openAntigravity;
   format: {
-    message: typeof message; text: typeof text; tool: typeof tool; result: typeof result;
-    tokens: typeof tokens; model: typeof model;
+    message: typeof import('./bridge.ts').message; text: typeof import('./bridge.ts').text; tool: typeof import('./bridge.ts').tool; result: typeof import('./bridge.ts').result;
+    tokens: typeof import('./bridge.ts').tokens; model: typeof import('./bridge.ts').model;
   };
 }
 

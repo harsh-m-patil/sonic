@@ -1,28 +1,38 @@
 'use strict';
 
-const HARNESSES = new Set<string>(['pi', 'cursor', 'opencode', 'claude', 'codex', 'antigravity']);
+import {ensureAntigravityInstalled} from './antigravity-runtime.ts';
+import {claudeCommand, claudeSdkInstalled, ensureClaudeInstalled, loadClaudeSdkEffect} from './claude-sdk.ts';
+import {ensureCodexInstalled} from './codex-runtime.ts';
+import {cursorSdkInstalled, ensureCursorSdkInstalled, loadCursorSdkEffect} from './cursor-sdk.ts';
+import {loadEngine} from './durable.ts';
+import {ensureOpencodeInstalled} from './opencode-sdk.ts';
+import {fs, path} from './runtime-prelude.ts';
+import {attempt, attemptSync, decodeJson, fail, objectWith, singleFlight, sonicEmbedded, trapped} from './sonic-path.ts';
+import {subagentHost} from './subagent.ts';
+
+export const HARNESSES = new Set<string>(['pi', 'cursor', 'opencode', 'claude', 'codex', 'antigravity']);
 
 // The APK's bundled tools ship Pi Durable only. The others run from Termux.
-function availableHarnesses(): string[] {
+export function availableHarnesses(): string[] {
   return sonicEmbedded() ? ['pi'] : [...HARNESSES];
 }
 
 // Agents switched off in Settings. Kept on disk too: a routine can run before the app has said.
-let agentsOff = new Set<string>();
+export let agentsOff = new Set<string>();
 const agentsOffFile = () => path.join(process.env.HOME!, '.pi', 'pocket', 'agents-off.json');
-const loadAgentsOff = () => attemptSync(() => fs.readFileSync(agentsOffFile(), 'utf8')).pipe(
+export const loadAgentsOff = () => attemptSync(() => fs.readFileSync(agentsOffFile(), 'utf8')).pipe(
   Effect.flatMap(decodeJson(Schema.Array(Schema.String))),
   Effect.map(off => {agentsOff = new Set(off);}),
   Effect.ignore, // None are off.
 );
-const saveAgentsOff = (off: string[] = []) => attemptSync(() => {
+export const saveAgentsOff = (off: string[] = []) => attemptSync(() => {
   agentsOff = new Set(off.filter(id => HARNESSES.has(id)));
   fs.mkdirSync(path.dirname(agentsOffFile()), {recursive: true, mode: 0o700});
   fs.writeFileSync(agentsOffFile(), JSON.stringify([...agentsOff]), {mode: 0o600});
 });
-const enabledHarnesses = (): string[] => availableHarnesses().filter(id => !agentsOff.has(id));
+export const enabledHarnesses = (): string[] => availableHarnesses().filter(id => !agentsOff.has(id));
 
-const requireAvailable = (harness: string) => Effect.gen(function*() {
+export const requireAvailable = (harness: string) => Effect.gen(function*() {
   if (!availableHarnesses().includes(harness)) {
     return yield* fail('This harness needs the Termux runtime. Switch in Settings → Runtime, or start a new thread with Pi Durable.');
   }
@@ -34,13 +44,13 @@ function metaFile(dir: string, session: string): string {
 }
 
 // A thread with no readable record is a Pi thread.
-const readMeta = (dir: string, session: string): Effect.Effect<BridgeMeta> => attemptSync(() => fs.readFileSync(metaFile(dir, session), 'utf8')).pipe(
+export const readMeta = (dir: string, session: string): Effect.Effect<BridgeMeta> => attemptSync(() => fs.readFileSync(metaFile(dir, session), 'utf8')).pipe(
   Effect.flatMap(decodeJson(objectWith({harness: Schema.String}))),
   Effect.map(data => (HARNESSES.has(data.harness) ? data : {harness: 'pi'}) as BridgeMeta),
   Effect.orElseSucceed((): BridgeMeta => ({harness: 'pi'})),
 );
 
-const writeMeta = (dir: string, session: string, meta: BridgeMeta) => attemptSync(() => {
+export const writeMeta = (dir: string, session: string, meta: BridgeMeta) => attemptSync(() => {
   fs.writeFileSync(metaFile(dir, session), JSON.stringify(meta), {mode: 0o600});
 });
 
@@ -66,13 +76,13 @@ const resolveHarness = (dir: string, session: string, requested: string | undefi
 // What runs without asking. ask: nothing but reading. edits: file edits. auto: whatever
 // Claude's own safety check allows. full: everything.
 const APPROVAL_MODES: (string | undefined)[] = ['ask', 'edits', 'auto', 'full'];
-const approvalMode = (mode: string | undefined, harness: string): string =>
+export const approvalMode = (mode: string | undefined, harness: string): string =>
   !APPROVAL_MODES.includes(mode) || mode === 'auto' && harness !== 'claude' ? 'edits' : mode as string;
 // Work is 'commands', 'edits' or 'actions', which is anything else a harness asks about.
-const mustAsk = (mode: string, kind: string): boolean => mode === 'ask' || mode !== 'full' && kind === 'commands';
-const deniedNote = (kind: string): string => ({commands: 'Command', edits: 'Edit'}[kind] || 'Action')+' not approved. Do not retry it.';
+export const mustAsk = (mode: string, kind: string): boolean => mode === 'ask' || mode !== 'full' && kind === 'commands';
+export const deniedNote = (kind: string): string => ({commands: 'Command', edits: 'Edit'}[kind] || 'Action')+' not approved. Do not retry it.';
 
-const saveMode = (dir: string, thread: BridgeThread, mode: string) => Effect.gen(function*() {
+export const saveMode = (dir: string, thread: BridgeThread, mode: string) => Effect.gen(function*() {
   yield* writeMeta(dir, thread.session, {...(yield* readMeta(dir, thread.session)), approvals: mode});
   thread.mode = mode as ApprovalMode;
 }).pipe(trapped);
@@ -87,12 +97,12 @@ const changeModeEffect = (dir: string, thread: BridgeThread, mode: string | unde
   yield* attempt(async () => thread.applyMode?.(mode as ApprovalMode));
   yield* saveMode(dir, thread, mode as string);
 });
-function changeMode(dir: string, thread: BridgeThread, mode: string | undefined): Promise<void> {
+export function changeMode(dir: string, thread: BridgeThread, mode: string | undefined): Promise<void> {
   return Effect.runPromise(changeModeEffect(dir, thread, mode));
 }
 
 // An edit as the approval card shows it: the file, then what changes, as [before, after] pairs or a ready diff.
-function editReview(cwd: string, file: unknown, edits: string | (readonly [unknown, unknown])[]): {title: string; action: boolean; grant: string; body: string} {
+export function editReview(cwd: string, file: unknown, edits: string | (readonly [unknown, unknown])[]): {title: string; action: boolean; grant: string; body: string} {
   const name = path.relative(cwd, path.resolve(cwd, String(file)));
   const lines = (mark: string, value: unknown) => value == null || value === '' ? [] :
     (typeof value === 'string' ? value : JSON.stringify(value)).replace(/\n$/, '').split('\n').map(line => mark+line);
@@ -119,7 +129,7 @@ const openHarnessEffect = (dir: string, thread: BridgeThread, emit: Emit, launch
   const host = subagentHost(dir, thread, emit, launch, seed, deps);
   return host.attach(yield* attempt(() => open(dir, thread, host.receive, deps)));
 });
-function openHarness(dir: string, thread: BridgeThread, emit: Emit, launch: BridgeLaunch, seed: HarnessSeed | undefined, requestedHarness: string | undefined, deps: HarnessDeps): Promise<unknown> {
+export function openHarness(dir: string, thread: BridgeThread, emit: Emit, launch: BridgeLaunch, seed: HarnessSeed | undefined, requestedHarness: string | undefined, deps: HarnessDeps): Promise<unknown> {
   return Effect.runPromise(openHarnessEffect(dir, thread, emit, launch, seed, requestedHarness, deps));
 }
 
@@ -131,7 +141,7 @@ const preloadHarnessEffect = (harness: string | undefined) => Effect.gen(functio
   else if (harness === 'claude' && claudeCommand() && claudeSdkInstalled()) yield* loadClaudeSdkEffect;
   else if (harness === 'cursor' && cursorSdkInstalled()) yield* loadCursorSdkEffect;
 });
-function preloadHarness(harness: string | undefined): Promise<void> {
+export function preloadHarness(harness: string | undefined): Promise<void> {
   return Effect.runPromise(preloadHarnessEffect(harness));
 }
 
@@ -149,7 +159,7 @@ const listHarnessModelsEffect = (harness: string, deps: BridgeModelLists) => Eff
   }
   return yield* listing;
 });
-function listHarnessModels(harness: string, deps: BridgeModelLists): Promise<ModelInfo[]> {
+export function listHarnessModels(harness: string, deps: BridgeModelLists): Promise<ModelInfo[]> {
   return Effect.runPromise(listHarnessModelsEffect(harness, deps));
 }
 

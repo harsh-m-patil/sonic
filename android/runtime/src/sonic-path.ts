@@ -1,24 +1,26 @@
 'use strict';
 // Sonic runtime data lives under ~/.sonic (Termux home). Older versions used ~/sonic and ~/.pi/sonic.
+import {createHash, fs, path, pathToFileURL, run, spawn} from './runtime-prelude.ts';
+
 /** A failure whose message is shown to the user. */
-class SonicError extends Data.TaggedError('SonicError')<{message: string; cause?: unknown}> {}
-const fail = (message: string, cause?: unknown) => Effect.fail(new SonicError({message, cause}));
+export class SonicError extends Data.TaggedError('SonicError')<{message: string; cause?: unknown}> {}
+export const fail = (message: string, cause?: unknown) => Effect.fail(new SonicError({message, cause}));
 // Errors from outside keep their identity, so their `code` and `name` still say what happened.
 const thrown = (error: unknown) => error as Error;
-const attempt = <T>(run: (signal: AbortSignal) => PromiseLike<T>) => Effect.tryPromise({try: run, catch: thrown});
+export const attempt = <T>(run: (signal: AbortSignal) => PromiseLike<T>) => Effect.tryPromise({try: run, catch: thrown});
 // Everything an SDK or a socket yields, as a stream. Its errors keep their identity.
-const streamOf = <A>(source: AsyncIterable<A>) => Stream.fromAsyncIterable(source, thrown);
+export const streamOf = <A>(source: AsyncIterable<A>) => Stream.fromAsyncIterable(source, thrown);
 // In a generator, what is thrown is a defect. This makes it a failure, as `Effect.try` would.
-const trapped = <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.catchDefect(self, error => Effect.fail(error as Error));
+export const trapped = <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.catchDefect(self, error => Effect.fail(error as Error));
 // Data from outside, such as a saved file or another process's line, is checked before use.
-const decodeJson = <S extends import('effect/Schema').Constraint>(schema: S) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema));
-const anyObject = () => Schema.Record(Schema.String, Schema.Unknown);
+export const decodeJson = <S extends import('effect/Schema').Constraint>(schema: S) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema));
+export const anyObject = () => Schema.Record(Schema.String, Schema.Unknown);
 /** These fields are checked, and any others are kept. */
-const objectWith = <F extends import('effect/Schema').Struct.Fields>(fields: F) => Schema.StructWithRest(Schema.Struct(fields), [anyObject()]);
-const attemptSync = <T>(run: () => T) => Effect.try({try: run, catch: thrown});
+export const objectWith = <F extends import('effect/Schema').Struct.Fields>(fields: F) => Schema.StructWithRest(Schema.Struct(fields), [anyObject()]);
+export const attemptSync = <T>(run: () => T) => Effect.try({try: run, catch: thrown});
 
 // Fails when the parent agent stops waiting.
-const parentStopped = (signal?: AbortSignal) => Effect.callback<never, SonicError>(resume => {
+export const parentStopped = (signal?: AbortSignal) => Effect.callback<never, SonicError>(resume => {
   const stop = () => resume(fail('The parent stopped waiting.'));
   if (signal?.aborted) return stop();
   signal?.addEventListener('abort', stop, {once: true});
@@ -26,15 +28,15 @@ const parentStopped = (signal?: AbortSignal) => Effect.callback<never, SonicErro
 });
 
 // Callers that arrive while it runs share one run. Nothing is kept afterwards.
-function singleFlight<A>(work: Effect.Effect<A, Error>): Effect.Effect<A, Error> {
+export function singleFlight<A>(work: Effect.Effect<A, Error>): Effect.Effect<A, Error> {
   const flight = Effect.runSync(Cache.makeWith((_: 0) => work, {capacity: 1, timeToLive: () => 0}));
   return Cache.get(flight, 0);
 }
-const execute = (file: string, args: string[], options: import('node:child_process').ExecFileOptions = {}) =>
+export const execute = (file: string, args: string[], options: import('node:child_process').ExecFileOptions = {}) =>
   attempt(signal => run(file, args, {...options, signal}) as Promise<{stdout: string; stderr: string}>);
 
 // Runs the npm that came with Node. `missing` says what couldn't be installed without it.
-const npmInstall = (prefix: string, packages: string[], missing: string, {omit = [] as string[], maxBuffer = 16*1024*1024} = {}) => Effect.gen(function*() {
+export const npmInstall = (prefix: string, packages: string[], missing: string, {omit = [] as string[], maxBuffer = 16*1024*1024} = {}) => Effect.gen(function*() {
   const root = process.env.PREFIX;
   if (!root) return yield* fail(`No npm runtime is available to install ${missing}.`);
   const npm = [path.join(root, 'lib', 'node_modules', 'npm'), path.join(root, 'npm')]
@@ -43,17 +45,17 @@ const npmInstall = (prefix: string, packages: string[], missing: string, {omit =
   yield* execute(process.execPath, [npm, 'install', '--prefix', prefix, ...omit, '--ignore-scripts', '--save-exact', ...packages],
     {env: process.env, cwd: prefix, maxBuffer});
 });
-const makeDirectory = (dir: string) => attemptSync(() => fs.mkdirSync(dir, {recursive: true, mode: 0o700}));
-const importModule = <T>(file: string) => attempt(() => import(pathToFileURL(file).href) as Promise<T>);
+export const makeDirectory = (dir: string) => attemptSync(() => fs.mkdirSync(dir, {recursive: true, mode: 0o700}));
+export const importModule = <T>(file: string) => attempt(() => import(pathToFileURL(file).href) as Promise<T>);
 // Streams a file through a hash, so large downloads are not held in memory.
-const fileHash = (algorithm: string, file: string) => attempt(async signal => {
+export const fileHash = (algorithm: string, file: string) => attempt(async signal => {
   const hash = createHash(algorithm);
   for await (const chunk of fs.createReadStream(file, {signal}) as AsyncIterable<Buffer>) hash.update(chunk);
   return hash.digest('hex');
 });
 
 // One bridge at a time may use a conversation. SQLite releases the lock even when the process is killed.
-const lockSession = (file: string) => attemptSync(() => {
+export const lockSession = (file: string) => attemptSync(() => {
   const lock: import('node:sqlite').DatabaseSync = new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(file);
   try {
     lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
@@ -65,13 +67,13 @@ const lockSession = (file: string) => attemptSync(() => {
 });
 
 /** Whether `file`, taken from `cwd`, stays inside it. */
-function isInside(cwd: string, file: string): boolean {
+export function isInside(cwd: string, file: string): boolean {
   const relative = path.relative(cwd, path.resolve(cwd, file));
   return relative !== '..' && !relative.startsWith('../');
 }
 
 /** Parallel calls can all ask for approval, and one card is shown at a time. */
-function approvalQueue<T>(show: (item: T) => void) {
+export function approvalQueue<T>(show: (item: T) => void) {
   const items: T[] = [];
   const showFirst = () => { if (items.length) show(items[0]); };
   return {
@@ -100,7 +102,7 @@ interface RpcMessage { id?: number; method?: string; params?: unknown; result?: 
 const decodeRpcLine = decodeJson(anyObject());
 
 // JSON-RPC over a child process's stdio, one message per line, where both sides ask.
-function rpcProcess<E>(child: import('node:child_process').ChildProcessWithoutNullStreams, protocol: {
+export function rpcProcess<E>(child: import('node:child_process').ChildProcessWithoutNullStreams, protocol: {
   envelope?: {jsonrpc: string};
   /** An error saying why the process is gone, or that it took too long. */
   stopped(why: string): E;
@@ -167,16 +169,16 @@ function rpcProcess<E>(child: import('node:child_process').ChildProcessWithoutNu
   };
 }
 
-function sonicHome(): string {
+export function sonicHome(): string {
   return path.join(process.env.HOME!, '.sonic');
 }
 
 // Set only by the APK's bundled runtime.
-function sonicEmbedded(): boolean {
+export function sonicEmbedded(): boolean {
   return process.env.SONIC_EMBEDDED === '1';
 }
 
-function sonicRuntimeRoot(): string {
+export function sonicRuntimeRoot(): string {
   if (process.env.SONIC_RUNTIME) return process.env.SONIC_RUNTIME;
   const roots = [sonicHome(), path.join(process.env.HOME!, 'sonic'), path.join(process.env.HOME!, '.pi', 'sonic')];
   return roots.find(root => fs.existsSync(path.join(root, 'node_modules', '@earendil-works', 'pi-durable'))) || roots[0];
@@ -184,14 +186,14 @@ function sonicRuntimeRoot(): string {
 
 // Node's spawn is not covered by termux-exec, so a wrapper script needs its
 // interpreter named. A native binary runs directly.
-function termuxLaunch(file: string, args: string[]): [string, string[]] {
+export function termuxLaunch(file: string, args: string[]): [string, string[]] {
   const head = Buffer.alloc(2);
   const fd = fs.openSync(file, 'r');
   try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
   return head.toString('latin1') === '#!' ? [path.join(process.env.PREFIX!, 'bin', 'bash'), [file, ...args]] : [file, args];
 }
 // Termux's shell commands rely on it for paths such as /usr/bin/env.
-function termuxExec(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function termuxExec(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   if (process.platform === 'android' && !env.LD_PRELOAD) {
     const preload = ['libtermux-exec-ld-preload.so', 'libtermux-exec.so']
       .map(name => path.join(process.env.PREFIX!, 'lib', name)).find(file => fs.existsSync(file));
@@ -202,36 +204,19 @@ function termuxExec(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 // Reuse compiled engine code between launches. Not an environment variable: the
 // agents' own Node commands would inherit it.
-function enableCodeCache(): void {
+export function enableCodeCache(): void {
   const modules = path.join(sonicRuntimeRoot(), 'node_modules');
   // Without Pi there is no such folder, but the other agents' SDKs are worth keeping too.
   const dir = fs.existsSync(modules) ? path.join(modules, '.cache', 'sonic') : fs.existsSync(sonicHome()) ? path.join(sonicHome(), 'cache', 'code') : '';
   try {if (dir) (require('node:module') as typeof import('node:module')).enableCompileCache?.(dir);} catch {}
 }
 // Android kills the bridge, so do not leave saving to a clean exit.
-function saveCodeCache(): void {
+export function saveCodeCache(): void {
   try {(require('node:module') as typeof import('node:module')).flushCompileCache?.();} catch {}
 }
 
-// Move an older ~/sonic out of sight, with its sign-ins. People also keep projects
-// under that name, so take the rest only when everything in it is Sonic's.
-function moveSonicHome(): void {
-  const old = path.join(process.env.HOME!, 'sonic'), next = sonicHome();
-  const known = ['node_modules', 'package.json', 'package-lock.json', 'cursor', 'opencode', 'claude', 'antigravity', 'setup.log', 'setup.pid'];
-  let names: string[];
-  try {names = fs.readdirSync(old);} catch {return;}
-  const own = names.length && names.every(name => known.includes(name));
-  const moving = own ? names : fs.existsSync(path.join(old, 'antigravity', 'profile', 'antigravity-acp')) ? ['antigravity'] : [];
-  for (const name of moving) {
-    fs.mkdirSync(next, {recursive: true, mode: 0o700});
-    if (!fs.existsSync(path.join(next, name))) fs.renameSync(path.join(old, name), path.join(next, name));
-  }
-  try {if (own) fs.rmdirSync(old);} catch {} // Not empty: something was already in the new place.
-  if (own && claudeManaged(claudeLauncher()) && fs.existsSync(path.join(claudeRoot(), 'claude'))) writeClaudeLauncher();
-}
-
 // Installs can take minutes. The bridge forwards what they are doing to the app.
-const setupProgress: {send(harness?: string, data?: object): void} = {send() {}};
+export const setupProgress: {send(harness?: string, data?: object): void} = {send() {}};
 
 // Runs a command that reports its latest output line, and fails with the last few.
 // Interrupting it kills the command.
@@ -253,20 +238,20 @@ const runLive = (command: string, args: string[], options: import('node:child_pr
   Effect.runPromise(runLiveEffect(command, args, options, report));
 
 // An unrelated repository that is down fails the update but not the install.
-const termuxPackagesEffect = (report: (line: string) => void, ...steps: string[][]) => Effect.suspend(() => {
+export const termuxPackagesEffect = (report: (line: string) => void, ...steps: string[][]) => Effect.suspend(() => {
   const prefix = process.env.PREFIX!, env = {...process.env, DEBIAN_FRONTEND: 'noninteractive'};
   const options = ['-y', '-o', 'DPkg::Lock::Timeout=300', '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold'];
   const apt = (...args: string[]) => runLiveEffect(path.join(prefix, 'bin', 'apt-get'), [...options, ...args], {env}, report);
   return Effect.forEach(steps, step => Effect.ignore(apt('update')).pipe(Effect.andThen(apt(...step))), {discard: true});
 });
-const termuxPackages = (report: (line: string) => void, ...steps: string[][]): Promise<void> =>
+export const termuxPackages = (report: (line: string) => void, ...steps: string[][]): Promise<void> =>
   Effect.runPromise(termuxPackagesEffect(report, ...steps));
 
 type DownloadReport = (percent?: number, detail?: string) => void;
 
 // Continue a dropped download instead of starting over. One that goes silent is
 // dropped too, but a slow one is left to finish.
-const resumeDownloadEffect = (url: string, file: string, name: string, report: DownloadReport = () => {}, total = 0) => Effect.gen(function*() {
+export const resumeDownloadEffect = (url: string, file: string, name: string, report: DownloadReport = () => {}, total = 0) => Effect.gen(function*() {
   const have = () => fs.statSync(file, {throwIfNoEntry: false})?.size || 0;
   const samples: [number, number][] = [];
   const progress = () => {

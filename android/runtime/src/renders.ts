@@ -3,17 +3,21 @@
 // checks a page with the app's own offscreen WebView, then publishes a snapshot of it. The
 // result names the snapshot, so replaying any harness's history brings the visual back.
 
+import {formatOf, readLocal} from './bridge.ts';
+import {createHash, fs, path, randomUUID} from './runtime-prelude.ts';
+import {attemptSync, fail, parentStopped, trapped} from './sonic-path.ts';
+
 const RENDER_SOURCE = 512*1024, RENDER_LIMIT = 3*1024*1024; // Before and after pictures are embedded.
-const RENDER_NOTE = ' When a chart, diagram, table or mockup would explain something better than text, or the user asks for a visual, write a self-contained HTML file, check it with `html_preview`, then show it in the conversation with `html_render`. Never start a server for it.';
+export const RENDER_NOTE = ' When a chart, diagram, table or mockup would explain something better than text, or the user asks for a visual, write a self-contained HTML file, check it with `html_preview`, then show it in the conversation with `html_render`. Never start a server for it.';
 const renderDir = path.join(process.env.HOME!, '.pi', 'pocket', 'renders');
 
 // Asks the app to draw a page. main() sets `send` once the app is connected.
-const previews = {
+export const previews = {
   send: null as ((event: SonicEvent) => unknown) | null,
   waiting: new Map<string, (result: PreviewResult) => void>(),
   turn: Semaphore.makeUnsafe(1), // One at a time: each needs a WebView and a bitmap.
 };
-const previewDone = (result: PreviewResult): void => previews.waiting.get(result.id)?.(result);
+export const previewDone = (result: PreviewResult): void => previews.waiting.get(result.id)?.(result);
 
 const previewHtml = (html: string, {width, theme}: RenderArgs, signal?: AbortSignal) => Effect.gen(function*() {
   if (signal?.aborted) return yield* parentStopped(signal);
@@ -73,7 +77,7 @@ const storeRender = (html: string) => attemptSync(() => {
   fs.renameSync(temp, file);
   return id;
 });
-const loadRender = (id: unknown) => Effect.gen(function*() {
+export const loadRender = (id: unknown) => Effect.gen(function*() {
   if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) return yield* fail('Unknown visual.');
   return fs.readFileSync(path.join(renderDir, id+'.html'), 'utf8');
 }).pipe(trapped);
@@ -84,7 +88,7 @@ function describePreview({width, height, pageWidth, console: lines = []}: Previe
     (lines.length ? '\nConsole:\n'+lines.join('\n') : ' The console is empty.');
 }
 
-function renderTools(cwd: string): SonicTool[] {
+export function renderTools(cwd: string): SonicTool[] {
   const source = {
     path: {type: 'string', description: 'The .html file, absolute or in the workspace. Prefer this, so the page is only written once.'},
     html: {type: 'string', description: 'The document itself, instead of a path.'},
@@ -117,5 +121,3 @@ function renderTools(cwd: string): SonicTool[] {
     })),
   ];
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).
