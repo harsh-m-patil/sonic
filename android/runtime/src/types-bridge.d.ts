@@ -9,7 +9,7 @@ interface BridgeRequest extends SonicRequest {
   image?: NonNullable<SonicRequest['images']>[number];
   cwd?: string; name?: string; url?: string; approvals?: string; model?: ModelInfo;
   unattended?: 'pause' | 'deny';
-  cols?: number; rows?: number; size?: number; off?: string[]; on?: boolean;
+  cols?: number; rows?: number; size?: number; off?: string[]; fresh?: boolean; on?: boolean;
 }
 
 /** What the picker and the subagent tools need from the account store. */

@@ -136,7 +136,7 @@ test('standalone setup starts automatically, allows retry and guides key setup w
   $('disconnect').click();assert(!$('preferences').hidden);
   assert.doesNotMatch($('preferences').textContent,/Termux|Disconnect/);
   prefs($,'Model provider').click();assert.equal(native.dialogs,3);$('close').click();
-  prefs($,'Privacy').click();assert.match($('preferences').textContent,/Shell commands.*file edits.*private.*uninstall/);
+  prefs($,'Privacy').click();assert.match($('preferences').textContent,/Commands and edits.*private to Sonic.*Uninstalling/);
 });
 
 test('Sonic provider sheet shows ChatGPT exchange errors and offers the separate Codex flow',()=>{
@@ -197,7 +197,7 @@ test('standalone New Project creates and pins a private workspace, or clones wit
   const {$,sent,connect,emit,local,window}=standalone('openai');connect();
   assert($('providerIntro').hidden);$('newProject').click();
   const create=()=>$('content').querySelector('.primary');
-  assert(create().disabled);assert.match($('content').textContent,/private.*uninstall/);
+  assert(create().disabled);assert.match($('content').textContent,/private to Sonic.*Uninstalling/);
   $('projectName').value='  My app  ';$('projectName').oninput();create().click();
   const first=sent.at(-1);assert.equal(first.type,'createProject');assert.equal(first.name,'My app');assert(!first.url);
   assert(create().disabled && $('projectName').disabled);assert.match(create().textContent,/Creating/);
@@ -2063,6 +2063,12 @@ test('usage shows plan limits as each agent answers',()=>{
   [...pref.querySelectorAll('.limits button')].find(b=>b.textContent==='Try again').click();
   assert.equal(asked().length,2);assert.equal(pref.querySelectorAll('.limit').length,3); // Numbers stay while it asks again.
   assert.equal(pref.querySelectorAll('.limit-agent.waiting').length,1);
+  // The button waits for every answer, then stays on the page to refresh.
+  const again=()=>pref.querySelector('.limits button'),next=asked().at(-1);
+  assert(next.fresh);assert(again().disabled);
+  emit('limits',{id:next.id,agents:['claude'],silent:[]});
+  emit('limits',{id:next.id,harness:'claude',plan:'Pro',limits:[{name:'5 hours',used:30,resets:null}]});
+  assert.equal(again().textContent,'Refresh');assert(!again().disabled);
 });
 
 test('usage leaves out the limits of agents switched off',()=>{

@@ -116,12 +116,12 @@ function usageNotes(rows) {
 }
 // How much of each plan is used. Agents answer one at a time, because each has to start first.
 let limits={answers:{}},limitsRequest='',limitsFill=null;
-function requestLimits() {
+function requestLimits(fresh) {
   // Earlier numbers stay until new ones arrive. Failures go back to waiting.
   const last=limits.agents?limits:kept('limits') || {};
   limits={...last,error:'',answers:Object.fromEntries(Object.entries(last.answers || {}).filter(([,answer])=>!answer.error)
     .map(([id,answer])=>[id,{...answer,old:true,failed:''}]))};
-  limitsRequest=rpc('limits',{off:agentsOff});
+  limitsRequest=rpc('limits',{off:agentsOff,fresh});
 }
 function limitsResult(e) {
   if(e.id!==limitsRequest) return;
@@ -176,7 +176,7 @@ function limitsContent() {
   // An agent switched off since the last answer goes at once.
   const on=ids=>ids?.filter(id=>!agentsOff.includes(id));
   const agents=on(limits.agents),silent=on(limits.silent) || [];
-  const retry=()=>button('Try again',()=>{requestLimits();limitsFill();},'secondary');
+  const retry=(label='Try again')=>button(label,()=>{requestLimits(true);limitsFill();},'secondary');
   if(error && !agents) return [el('p','error',error),retry()];
   if(!agents) return [settingsNote('Checking limits…')];
   const cards=agents.map(id=>{
@@ -193,7 +193,12 @@ function limitsContent() {
   const out=[];
   if(cards.length) out.push(settingsGroup(...cards));
   if(error) out.push(el('p','error',error));
-  if(error || agents.some(id=>answers[id]?.error || answers[id]?.failed)) out.push(retry());
+  if(cards.length) {
+    const failed=error || agents.some(id=>answers[id]?.error || answers[id]?.failed);
+    const again=retry(failed?'Try again':'Refresh');
+    again.disabled=!error && agents.some(id=>!answers[id] || answers[id].old && !answers[id].failed);
+    out.push(again);
+  }
   if(silent.length) out.push(settingsNote(`${andList(silent.map(id=>HARNESSES[id]))} ${silent.length>1?'don’t':'doesn’t'} share plan limits with Sonic.`));
   else if(!cards.length) out.push(settingsNote('No agents are on yet.'));
   return out;
