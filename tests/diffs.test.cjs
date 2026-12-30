@@ -44,5 +44,7 @@ test('every language the app names is coloured by the bundled highlighter', asyn
   for (const name of syntax.names) assert(context.SonicDiffs.tokens('x', name), name);
   assert(coloured('const a = "b"; // c', 'javascript'));
   assert(coloured('if true; then echo "x"; fi', 'bash'));
-  assert(coloured('@@ -1 +1 @@\n-old\n+new', 'diff'));
+  // Added and removed lines, not only the hunk's header.
+  const lines = context.SonicDiffs.tokens('-old\n+new', 'diff').map(line => line.map(token => token.color).join());
+  assert.match(lines[0], /--gh-closed/);assert.match(lines[1], /--gh-open/);
 });

@@ -58,7 +58,7 @@ function paintTokens(pre,lines) {
     if(i) code.append('\n');
     for(const {content,color,fontStyle} of line) {
       // Ordinary text takes the colour around it.
-      const plain=!/--hl-/.test(color || '') && !(fontStyle&3);
+      const plain=!/--(?:hl|gh)-/.test(color || '') && !(fontStyle&3);
       if(plain) {code.append(content);continue;}
       const span=document.createElement('span');span.textContent=content;span.style.color=color;
       if(fontStyle&1) span.style.fontStyle='italic';

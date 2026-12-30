@@ -16,7 +16,9 @@ const theme = {name: 'sonic', appearance: 'dark', cssVariables, style: {
     type: color('built_in'), enum: color('built_in'), variant: color('built_in'), constructor: color('built_in'), namespace: color('built_in'),
     attribute: color('attr'), property: color('meta'), label: color('symbol'), link_text: color('section'), link_uri: color('section'),
     comment: {...color('comment'), font_style: 'italic'}, variable: ink, operator: ink, punctuation: ink, primary: ink, embedded: ink,
-    emphasis: {...ink, font_style: 'italic'}, 'emphasis.strong': {...ink, font_weight: 600}
+    emphasis: {...ink, font_style: 'italic'}, 'emphasis.strong': {...ink, font_weight: 600},
+    // Added and removed lines in a ```diff block, in the diff views' green and red.
+    'diff.plus': {color: 'gh-open'}, 'diff.minus': {color: 'gh-closed'}, 'diff.delta': color('attr')
   }}};
 registerCustomTheme('sonic', async () => theme, 'zed');
 
