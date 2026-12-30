@@ -37,7 +37,7 @@ Sonic is a native home for coding agents. Pi Durable is built in, and Cursor, Op
 
 Requires an ARM64 phone with Android 8.0+.
 
-1. [Build `Sonic.apk`](BUILDING.md) or get it from a source you trust, then install it.
+1. Download [`Sonic.apk` from the latest release](https://github.com/harsh-m-patil/sonic/releases/latest) and install it, or [build it](BUILDING.md). If you have an earlier build installed, Android won't update it, and uninstalling it deletes its private projects and history.
 2. Tap **Sign in or add API key**. API usage may be billed separately from subscriptions.
 3. Tap **New Project**: create, clone a public GitHub repo, or import a ZIP.
 

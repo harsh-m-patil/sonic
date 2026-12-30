@@ -71,15 +71,15 @@ function Install() {
     setTimeout(() => setCopied(''), 2500)
   }
   return <section className="wrap" id="install">
-    <h2>Build it from source. <span>There’s no ready-made APK yet.</span></h2>
+    <h2>Get the APK. <span>Or build it from source.</span></h2>
     <div className="install">
       <div className="terminal">
         <div><span>Terminal</span><button onClick={copy}><span className="swap" data-done={copied === 'Copied' || undefined}><Icon name="copy" /><Icon name="check" /></span><span className="label" aria-live="polite">{copied || 'Copy'}</span></button></div>
         <pre tabIndex="0" aria-label="Build commands">{commands.split('\n').map(line => <span key={line}>{line}{'\n'}</span>)}</pre>
       </div>
       <ol>
-        <li><b>Build on ARM64.</b> A phone running Termux works. See <a href={`${repo}#build`}>what you need</a>.</li>
-        <li><b>Open Sonic.apk.</b> It needs an ARM64 phone with Android 8 or later.</li>
+        <li><b>Build on ARM64.</b> A phone running Termux works. See <a href={`${repo}/blob/main/BUILDING.md`}>what you need</a>.</li>
+        <li><b>Open Sonic.apk.</b> <a href={`${repo}/releases/latest`}>Download it</a> or build it. It needs an ARM64 phone with Android 8 or later.</li>
         <li><b>Connect Termux.</b> Allow access and paste one line. Sonic installs Node.js, Git and Pi. Get Termux <a href="https://f-droid.org/packages/com.termux/">from F-Droid</a>.</li>
         <li><b>Pick an agent.</b> Sign in and start a thread. Claude may need a one-time download of about 350 MB.</li>
       </ol>
