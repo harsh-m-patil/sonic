@@ -3,9 +3,9 @@
 // can arrive after another group starts, or in a different order on replay.
 function operationLog(log, add, previewFile) {
   const active=new Map();
-  const verbs={subagent:'Delegating',subagent_models:'Checking subagent models',bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
-  const past={subagent:'Delegated',subagent_models:'Checked subagent models',bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
-  const icons={subagent:'branch',subagent_models:'branch',bash:'terminal',read:'file',write:'file',edit:'edit',ls:'folder',grep:'search',find:'search'};
+  const verbs={html_preview:'Checking a visual',html_render:'Showing',subagent:'Delegating',subagent_models:'Checking subagent models',bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
+  const past={html_preview:'Checked a visual',html_render:'Showed',subagent:'Delegated',subagent_models:'Checked subagent models',bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
+  const icons={html_preview:'eye',html_render:'eye',subagent:'branch',subagent_models:'branch',bash:'terminal',read:'file',write:'file',edit:'edit',ls:'folder',grep:'search',find:'search'};
   let group, serial=0, clock;
   // Harnesses often start with a cd into the project. Copying still gives the exact command.
   function shortCommand(command) {
@@ -169,6 +169,8 @@ function operationLog(log, add, previewFile) {
     const g=entry.group;active.delete(result.id);entry.result=result;entry.ended=Date.now();
     g.done++;if(result.failed) g.failed++;
     update(g,entry);
+    const visual=entry.event.name==='html_render' && !result.failed && visualId(result.body);
+    if(visual) add(visualCard(visual,entry.event.label || 'Visual'));
   }
   function reset() {
     for(const id of active.keys()) finish({id,failed:true,body:'Interrupted before a result arrived.'});

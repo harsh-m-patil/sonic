@@ -255,6 +255,10 @@ public final class Pocket extends Application {
             String session=e.optString("session");
             boolean flush=false;
             switch(e.optString("kind")) {
+                case "html_preview": // Works without the activity, so a task can go on in the background.
+                    Link asked=current;
+                    Render.preview(this,e,result->{if(current==asked) send(result.toString());});
+                    return;
                 case "connected":
                     connected=line;connectedAt=SystemClock.elapsedRealtime();
                     Diagnosis.add(log,"connected");

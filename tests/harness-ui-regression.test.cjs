@@ -7,7 +7,7 @@ const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
 const home = '/data/data/com.termux/files/home';
-const baseAssets = ['vendor/words.js', 'syntax.js', 'markdown.js', 'operations.js',
+const baseAssets = ['vendor/words.js', 'syntax.js', 'markdown.js', 'operations.js', 'visuals.js',
   'review.js', 'github.js', 'pull-files.js', 'attachments.js', 'inbox.js', 'routines.js', 'login.js', 'fuzzy.js', 'suggest.js', 'settings.js', 'terminal.js', 'editor.js', 'changes.js', 'onboarding.js'];
 
 function boot(files) {

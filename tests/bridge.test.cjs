@@ -99,8 +99,8 @@ async function mockProvider(t,home,reply) {
   const server=require('node:http').createServer(async(req,res)=>{
     let body='';for await(const chunk of req) body+=chunk;
     requests.push(JSON.parse(body));
-    const {command,content,tasks,write}=await reply(requests.at(-1),requests.length);
-    const call=tasks?{name:'subagent',arguments:JSON.stringify({tasks:tasks.map(task=>typeof task==='string'?{task}:task)})}:command?{name:'bash',arguments:JSON.stringify({command})}:write?{name:'write',arguments:JSON.stringify(write)}:null;
+    const {command,content,tasks,write,call:named}=await reply(requests.at(-1),requests.length);
+    const call=named?{name:named[0],arguments:JSON.stringify(named[1])}:tasks?{name:'subagent',arguments:JSON.stringify({tasks:tasks.map(task=>typeof task==='string'?{task}:task)})}:command?{name:'bash',arguments:JSON.stringify({command})}:write?{name:'write',arguments:JSON.stringify(write)}:null;
     const delta=call?{role:'assistant',tool_calls:[{index:0,type:'function',id:'cmd1',function:call}]}:{role:'assistant',content};
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     for(const choice of [{index:0,delta,finish_reason:null},{index:0,delta:{},finish_reason:call?'tool_calls':'stop'}]) {
@@ -728,7 +728,7 @@ export function query({prompt,options}) {
   (async()=>{for await(const m of prompt) {
     const text=m.message.content.at(-1).text,json=text.match(/delegate:(.*)/)?.[1];
     if(text.includes('hang')) continue;
-    const body=json?await call(JSON.parse(json)):'Claude '+(options.model || 'default')+' did: '+text+(options.mcpServers?'':' (no tools)');
+    const body=json?await call(JSON.parse(json)):'Claude '+(options.model || 'default')+' did: '+text+(options.allowedTools?.includes('mcp__sonic__subagent')?'':' (no tools)');
     push({type:'assistant',message:{content:[{type:'text',text:body}]}});
     push({type:'result',subtype:'success',is_error:false});
   }})();
@@ -989,4 +989,22 @@ test('subagent tools offer only the agents that are on when a thread opens',asyn
   assert((await offered()).every(ids=>ids.includes('cursor') && ids.length===6));
   send({type:'agents_off',off:['cursor']});
   const left=await offered();assert.equal(left.length,2);assert(left.every(ids=>!ids.includes('cursor') && ids.length===5));
+});
+
+test('Pi previews and publishes a visual, which history can show again',{timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  const page={html:'<h1>Hi</h1>'};
+  const requests=await mockProvider(t,home,(_,n)=>n===1?{call:['html_preview',page]}:n===2?{call:['html_render',{title:'Hello',...page}]}:{content:'Done'});
+  const open={type:'open',session:randomUUID(),cwd:home};send(open);await until('ready');
+  send({type:'prompt',message:'Show me'});
+  const preview=await until('html_preview');assert.equal(preview.html,page.html);
+  send({type:'html_previewed',id:preview.id,width:360,height:80,pageWidth:360,console:[],image:'iVBORw0KGgo='});
+  assert.match((await until('result')).body,/360 CSS px wide, 80 px tall/);
+  const shown=await until('tool');assert.equal(shown.name,'html_render');assert.equal(shown.label,'Hello');
+  const id=/\[render:([0-9a-f]{64})\]/.exec((await until('result')).body)[1];
+  await until('idle');assert.match(JSON.stringify(requests[1].messages),/image/);
+  send({type:'render',id:'9',render:id});assert.equal((await until('render')).html,page.html);
+  send({type:'render',id:'10',render:'../x'});assert.equal((await next('error')).id,'10');
+  send({...open,epoch:2});
+  let body='';while(!body.includes(id)) body=(await until('result')).body;
 });
