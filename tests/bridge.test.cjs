@@ -980,3 +980,13 @@ test('an agent that is off is refused everywhere, also after a restart, and fini
   assert.deepEqual(seen.sort(),['antigravity','claude','codex','opencode','pi']);
   send({type:'agents_off',off:[]});send({type:'open',session,cwd:home,harness:'cursor'});await next('ready');
 });
+
+test('subagent tools offer only the agents that are on when a thread opens',async t=>{
+  const prelude=`openHarness=async(dir,thread,emit)=>({close:async()=>{},isBusy:()=>false,command:async()=>{},
+    replay:async()=>emit({kind:'ready',offered:subagentTools().map(tool=>(tool.inputSchema.properties.harness || tool.inputSchema.properties.tasks.items.properties.harness).enum)})});`;
+  const {home,next,send}=await connect(t,true,undefined,{prelude});await next('connected');
+  const offered=async()=>{send({type:'open',session:randomUUID(),cwd:home});return (await next('ready')).offered;};
+  assert((await offered()).every(ids=>ids.includes('cursor') && ids.length===6));
+  send({type:'agents_off',off:['cursor']});
+  const left=await offered();assert.equal(left.length,2);assert(left.every(ids=>!ids.includes('cursor') && ids.length===5));
+});

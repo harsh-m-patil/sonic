@@ -2215,7 +2215,26 @@ test('a waiting first message returns to the draft if the thread fails or is lef
   assert.equal($('draft').value,'Go');$('send').click();
   $('more').click();$('new').click();
   assert.equal(local.get('draft:'+session),'Go');assert.equal(local.get('pending:'+session),'');assert.equal($('draft').value,'');
+  assert(JSON.parse(local.get('threads')).some(t=>t.session===session));
   assert(!sent.some(r=>r.type==='prompt'));
+});
+
+test('a waiting first message is listed in the Inbox, still sends from there, and stays reachable if opening fails',()=>{
+  for(const fails of [false,true]) {
+    const ui=app(),{$,sent,emit,local,window}=ui;newThread(ui);const {session}=ui.choose('claude',[gpt]);
+    $('draft').value='Go';$('draft').oninput();$('send').click();
+    window.goBack();assert(!$('projects').hidden);
+    const rows=()=>JSON.parse(local.get('threads')).filter(t=>t.session===session);
+    assert.equal(rows().length,1);assert.equal($('recent').querySelectorAll('.row').length,1);
+    if(fails) {
+      emit('error',{command:'open',error:'No CLI'});
+      assert.equal(local.get('draft:'+session),'Go');assert.equal(rows().length,1);
+      assert(!sent.some(r=>r.type==='prompt'));
+    } else {
+      emit('ready');assert.equal(sent.filter(r=>r.type==='prompt').length,1);
+      assert.equal(rows()[0].title,'Go');assert.match($('recent').textContent,/Go/);
+    }
+  }
 });
 
 test('the Inbox preloads the agent used last; opening a thread at launch does not',()=>{

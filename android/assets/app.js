@@ -1458,6 +1458,7 @@ function unqueue() {
   const waiting=queued;queued=null;
   if(!waiting || current?.session!==waiting.session) return;
   waiting.node.remove();clearPending();recover(waiting.payload.message,waiting.payload.images);
+  if(!recent.some(t=>t.session===current.session)) saveThread(); // Listed, so the draft can be found.
 }
 function submit(payload) {
   pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;

@@ -376,8 +376,8 @@ function showWorkspace(cwd) {
   if(threads().length) historyRows(rows,threads);
 }
 function projects() {
-  // A new thread with an unsent draft doesn't have a history row yet.
-  if(current && draft.value.trim() && !recent.some(t=>t.session===current.session)) saveThread();
+  // A new thread with an unsent draft, or a first message still waiting, doesn't have a history row yet.
+  if(current && (draft.value.trim() || queued) && !recent.some(t=>t.session===current.session)) saveThread();
   close();page('projects');updateInbox();
   refreshFolders();historyRows($('recent'),inboxThreads,INBOX_THREADS);refreshRoutineSection();scheduleWake();
 }
