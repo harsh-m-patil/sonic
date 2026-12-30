@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/words.js','syntax.js','markdown.js','operations.js','review.js','github.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/words.js','syntax.js','markdown.js','operations.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -2381,53 +2381,83 @@ test('saved GitHub data shows at once, then refreshes, and says when it could no
   assert.match(text(),/Couldn’t refresh. Showing what was saved 2h ago.*Refreshed/);
 });
 
-test('changed files show their diff and threads, and take comments on the lines near a change',async()=>{
-  const {$,emit,tap,answer,sent,text,window,last}=github({pull:listItem()}),views=[];
+const pullFile=props=>({path:'src/a.js',status:'modified',additions:2,deletions:1,patch:'@@ -10,2 +10,3 @@ run()\n same\n-old\n+new\n+more',...props});
+const pullThread=props=>({id:'T1',path:'src/a.js',line:10,end:11,side:'new',resolved:false,reply:5,settle:true,more:0,talk:[{author:'lee',body:'Why **this**?',time:1}],...props});
+// The Files tab, with a diff view that shows its threads.
+function pullFiles(files,threads=[],viewed=[]) {
+  const ui=github({pull:listItem()}),views=[],{$,window,tap,answer,sent}=ui;
   window.SonicDiffs={readPatch:({patch,name})=>({patch,name}),show:options=>{
-    const view={options,picks:[],pick:lines=>view.picks.push(lines),setNotes() {},destroy() {view.gone=true;}};views.push(view);
-    for(const note of options.notes) options.parent.append(options.drawNote(note));return view;}};
-  const asked=action=>sent.findLast(r=>r.action===action),view=()=>views.at(-1);
-  const thread=props=>({id:'T1',path:'src/a.js',line:10,end:11,side:'new',resolved:false,reply:5,settle:true,more:0,talk:[{author:'lee',body:'Why <b>this</b>?',time:1}],...props});
-  tap('Add login');answer({pull:pullRequest()});tap('Files');
-  answer({files:[{path:'src/a.js',status:'modified',additions:2,deletions:1,patch:'@@ -10,2 +10,3 @@ run()\n same\n-old\n+new\n+more'}]},asked('pull_files'));
-  assert.equal(view().options.diff.name,'src/a.js');
-  answer({threads:[thread(),thread({id:'T2',resolved:true})]},asked('pull_threads'));
-  assert(views[0].gone,'a redrawn page drops its old views');assert.equal(view().options.notes.length,2);
-  assert.match(text(),/lee.*Why.*Resolved · 1 comment/);assert.equal($('repo').querySelector('.gh-said').textContent,'1');
-  tap('Reply');$('content').querySelector('textarea').value='Because';tap('Reply','content');
-  assert.deepEqual([last().action,last().to,last().body],['reply',5,'Because']);answer({});
-  tap('Resolve');const {thread:id,on}=asked('resolve');assert.deepEqual([id,on],['T1',true]);
+    const notes=list=>{view.notes=list;options.parent.replaceChildren(...list.map(note=>options.drawNote(note)));};
+    const view={options,picks:[],pick:lines=>view.picks.push(lines),setNotes:notes,setWrap:on=>{view.wrap=on;},destroy() {view.gone=true;}};
+    views.push(view);notes(options.notes);return view;}};
+  const asked=action=>sent.findLast(r=>r.action===action);
+  tap('Add login');answer({pull:pullRequest({id:'PR'})});tap('Files');
+  answer({files},asked('pull_files'));answer({threads,viewed},asked('pull_threads'));
+  const row=name=>[...$('repo').querySelectorAll('.gh-file')].find(box=>box.querySelector('b').textContent===name);
+  const type=text=>{const field=$('repo').querySelector('.gh-bar textarea');field.value=text;field.oninput();};
+  return {...ui,views,asked,row,type,view:()=>views.at(-1),bar:()=>$('repo').querySelector('.gh-bar'),send:()=>$('repo').querySelector('.gh-send').click(),
+    names:()=>[...$('repo').querySelectorAll('.gh-path b')].map(b=>b.textContent),open:name=>row(name).querySelector('button').click(),tick:name=>row(name).querySelector('.gh-tick').click()};
+}
 
-  const {onLine,load}=view().options;
-  onLine({side:'new',line:40},false);assert.match($('toast').textContent,/near a change/);assert.match(text(),/Comment or review…/);
-  onLine({side:'new',line:11},false);assert.match(text(),/Comment on line 11…/);
-  onLine({side:'new',line:12},true);assert.match(text(),/Comment on lines 11–12…/);
-  tap('Comment on lines');$('content').querySelector('textarea').value='Rename these';tap('Comment','content');
-  const request=asked('line_comment');assert.deepEqual([request.path,request.side,request.line,request.end,request.sha,request.body],['src/a.js','new',11,12,SHA,'Rename these']);
-  answer({},request);assert.equal(last().action,'pull');assert.match(text(),/Comment or review…/);
+test('changed files start closed and are ticked off, which GitHub remembers',()=>{
+  const files=[pullFile({path:'README.md',additions:1,deletions:0}),pullFile(),pullFile({path:'src/new.js',status:'added',additions:90}),pullFile({path:'bun.lock',additions:900}),pullFile({path:'logo.png',patch:null,additions:0,deletions:0})];
+  const {$,emit,tap,answer,sent,text,last,views,asked,row,names,open,tick}=pullFiles(files,[],['src/new.js']);
+  assert.equal(views.length,0,'every diff starts closed');
+  assert.match(text(),/Add login.*me\/app #7.*1\/5 viewed.*Top folder.*README\.md.*src.*a\.js/);assert.match(row('new.js').textContent,/New/);assert.match(row('bun.lock').textContent,/Generated/);
+  assert.equal($('repo').querySelector('h1'),null,'the title is in the bar');
+  tap('Largest');assert.deepEqual(names(),['new.js','a.js','README.md','logo.png','bun.lock']);tap('Folders');
 
-  const whole=load();answer({text:'all'},asked('pull_file'));assert.equal(await whole,'all');
-  tap('a.js');assert(view().gone);assert.equal($('repo').querySelector('.gh-diff'),null);
-  tap('Conversation');tap('Files');assert.equal(sent.filter(r=>r.action==='pull_files').length,1);assert.match(text(),/1 file changed/);
+  open('a.js');open('README.md');assert.equal(views.length,2);assert(!views[0].gone,'several can be open');
+  open('logo.png');assert.match(row('logo.png').textContent,/No text diff/);
+  tick('a.js');assert(views[0].gone,'a tick closes the file');assert.match(text(),/2\/5 viewed/);
+  assert.deepEqual([last().action,last().node,last().path,last().on],['view','PR','src/a.js',true]);
+  emit('error',{command:'github',id:last().id,error:'No connection'});assert.match(text(),/1\/5 viewed/,'a tick GitHub did not take is undone');
+  tick('new.js');assert.equal(last().on,false);answer({});assert.match(text(),/0\/5 viewed/);
+  open('a.js');assert(!views.at(-1).gone);
+  $('repo').querySelector('[aria-label="List options"]').click();tap('Close all files','content');assert(views.every(view=>view.gone));
+
+  const shown=[...$('repo').querySelectorAll('.gh-file')][0];
+  tap('Conversation');assert.match(text(),/main ← login/);tap('Files');assert.equal(sent.filter(r=>r.action==='pull_files').length,1);
+  assert.notEqual([...$('repo').querySelectorAll('.gh-file')][0],shown);assert.match(text(),/0\/5 viewed/);assert(asked('pull_threads'));
 });
 
-test('a pull request reads as one list, with its threads and line comments',async()=>{
-  const {$,tap,answer,sent,window,last,text}=github({pull:listItem()}),made=fakeReview(window);
-  window.SonicDiffs.show=()=>({pick() {},setNotes() {},destroy() {}});
-  const asked=action=>sent.findLast(r=>r.action===action),patch='@@ -1 +1,2 @@\n a\n+b';
-  tap('Add login');answer({pull:pullRequest()});tap('Files');
-  answer({files:[{path:'a.js',status:'modified',additions:1,deletions:0,patch},{path:'b.bin',status:'modified',additions:0,deletions:0,patch:null}]},asked('pull_files'));
-  answer({threads:[]},asked('pull_threads'));
-  tap('Review in one list');await settle();
-  assert(!$('editor').hidden);assert.equal(made.options.files.length,2);assert.match(made.options.files[1].message,/No text diff/);
-  assert($('editorGithub').hidden);made.options.onLine('a.js',{side:'new',line:2},false);
-  assert.match($('editorGithub').textContent,/Comment on line 2/);assert.equal(made.picked.at(-1)[0],'a.js');
-  $('editorGithub').click();$('content').querySelector('textarea').value='Why?';tap('Comment','content');
-  assert.deepEqual([last().action,last().path,last().line],['line_comment','a.js',2]);
-  answer({});assert($('editorGithub').hidden);
-  answer({threads:[{id:'T',path:'a.js',line:2,side:'new',talk:[],more:0}]},asked('pull_threads'));
-  assert.equal(made.notes['a.js'].length,1);
-  window.goBack();assert(!$('repo').hidden && $('editor').hidden);assert.match(text(),/2 files changed|changed/);
+test('comments on lines and replies are written in the bar, and drafts are kept until sent',async()=>{
+  const {$,emit,tap,answer,sent,text,last,views,asked,open,view,bar,type,send,window}=pullFiles([pullFile()],[pullThread(),pullThread({id:'T2',resolved:true})]);
+  assert.equal($('repo').querySelector('.gh-said').textContent,'1');open('a.js');
+  const {onLine,load}=view().options,write=()=>bar().querySelector('textarea');
+  onLine({side:'new',line:40},false);assert.match($('toast').textContent,/near a change/);assert.equal(bar(),null);
+  onLine({side:'new',line:11},false);assert.match(bar().textContent,/Line 11new/);assert($('repo').querySelector('.gh-dock').hidden);
+  type('Rename');onLine({side:'new',line:10},false);assert.match(bar().textContent,/Line 11/,'a stray tap leaves a draft alone');
+  onLine({side:'new',line:12},true);assert.match(bar().textContent,/Lines 11–12/);assert.equal(write().value,'Rename','the text goes along');
+  $('repo').querySelector('[aria-label=Cancel]').click();assert.equal(bar(),null);assert(!$('repo').querySelector('.gh-dock').hidden);
+  onLine({side:'new',line:12},false);assert.equal(write().value,'Rename','and is still there later');
+  onLine({side:'new',line:11},true);type('Rename these');send();
+  const request=asked('line_comment');assert.deepEqual([request.path,request.side,request.line,request.end,request.sha,request.body],['src/a.js','new',11,12,SHA,'Rename these']);
+  emit('error',{command:'github',id:request.id,error:'No connection'});assert.equal(write().value,'Rename these','a failure keeps the text');
+  send();const count=views.length;answer({},asked('line_comment'));assert.equal(bar(),null);
+  answer({pull:pullRequest({id:'PR',talk:[{author:'sam',body:'x',time:1,lines:[]}]})},asked('pull'));
+  assert.equal(views.length,count,'the open diff is not drawn again');assert.match(text(),/Conversation1/);
+  answer({threads:[pullThread(),pullThread({id:'T3',talk:[{author:'sam',body:'Rename these',time:1}]})],viewed:[]},asked('pull_threads'));
+  assert.equal(view().notes.length,2);assert.equal($('repo').querySelector('.gh-said').textContent,'2');
+
+  tap('Why this?');tap('Reply');assert.match(bar().textContent,/Reply to leeWhy this\?/);
+  type('Because');send();assert.deepEqual([last().action,last().to,last().body],['reply',5,'Because']);answer({});assert.equal(bar(),null);
+  onLine({side:'old',line:11},false);assert.match(bar().textContent,/Line 11old/);open('a.js');assert.equal(bar(),null,'closing the file drops the choice');
+  open('a.js');const whole=view().options.load();answer({text:'all'},asked('pull_file'));assert.equal(await whole,'all');
+  assert(sent && window && load);
+});
+
+test('a thread is one line until it is opened, and a resolved one says so',()=>{
+  const long='A long remark. '.repeat(30);
+  const {$,tap,answer,text,asked,open,view}=pullFiles([pullFile()],[pullThread({talk:[{author:'lee',body:'**Bold** `start` <!-- hidden -->',time:1},{author:'kim',body:long,time:1}]})]);
+  open('a.js');const thread=()=>$('repo').querySelector('.gh-thread');
+  assert.match(thread().textContent,/^LKA long remark/);assert.doesNotMatch(text(),/Resolve|hidden/);
+  thread().querySelector('.gh-line').click();assert.match(thread().textContent,/2 comments.*Bold start/);assert(thread().querySelector('.cut'));
+  tap('Show more');assert.equal(thread().querySelector('.cut'),null);tap('Show less');
+  tap('Resolve');assert.deepEqual([asked('resolve').thread,asked('resolve').on],['T1',true]);answer({},asked('resolve'));
+  answer({threads:[pullThread({resolved:true})],viewed:[]},asked('pull_threads'));
+  assert.match(thread().textContent,/^Resolved · 1 comment/);assert.equal($('repo').querySelector('.gh-said'),null);
+  thread().querySelector('.gh-line').click();tap('Reopen');assert.equal(asked('resolve').on,false);assert.equal(view().notes.length,1);
 });
 
 test('Settings saves a GitHub token without keeping it on the page',()=>{

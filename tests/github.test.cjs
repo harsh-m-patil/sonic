@@ -256,9 +256,9 @@ test('comments go to the lines and the commit on screen, and threads come back b
   const thread = props => ({id: 'T', isResolved: false, isOutdated: false, path: 'a.js', line: 4, startLine: 2, diffSide: 'LEFT', viewerCanReply: true, viewerCanResolve: true, comments: talk, ...props});
   const ui = setup(t, {'GET /repos/me/app': repo, 'POST /repos/me/app/pulls/7/comments': {}, 'POST /repos/me/app/pulls/7/comments/5/replies': {},
     'POST /graphql': ({body}) => ({data: /mutation/.test(body.query) ? {resolveReviewThread: {thread: {id: 'T'}}} :
-      {repository: {pullRequest: {reviewThreads: {nodes: [thread(), thread({isOutdated: true}), thread({line: null})]}}}}})});
+      {repository: {pullRequest: {files: {nodes: [{path: 'a.js', viewerViewedState: 'VIEWED'}, {path: 'b.js', viewerViewedState: 'DISMISSED'}]}, reviewThreads: {nodes: [thread(), thread({isOutdated: true}), thread({line: null})]}}}}})});
   project(ui);ui.save();
-  const {threads} = await ui.ask({action: 'pull_threads', number: 7});
+  const {threads, viewed} = await ui.ask({action: 'pull_threads', number: 7});assert.deepEqual(viewed, ['a.js'], 'a file that changed since is not viewed');
   assert.equal(threads.length, 1);const [{line, end, side, reply, talk: [first]}] = threads;
   assert.deepEqual([line, end, side, reply, first.author], [2, 4, 'old', 5, 'ghost']);
   const comment = {action: 'line_comment', number: 7, sha: SHA, path: 'a.js', side: 'new', line: 3, end: 3, body: ' Why? '};
@@ -270,6 +270,12 @@ test('comments go to the lines and the commit on screen, and threads come back b
   await assert.rejects(ui.ask({action: 'reply', number: 7, to: '5/../6', body: 'Yes'}), /Unknown comment/);
   await ui.ask({action: 'resolve', number: 7, thread: 'T', on: true});
   assert.match(ui.calls.at(-1).body.query, /resolveReviewThread/);assert.deepEqual(ui.calls.at(-1).body.variables, {id: 'T'});
+  const view = {action: 'view', number: 7, node: 'PR', path: 'a.js', on: true}, reads = () => ui.calls.filter(c => /reviewThreads/.test(c.body?.query)).length;
+  await ui.ask({action: 'pull_threads', number: 7});const before = reads();
+  await ui.ask(view);assert.match(ui.calls.at(-1).body.query, /\{markFileAsViewed/);assert.deepEqual(ui.calls.at(-1).body.variables, {id: 'PR', path: 'a.js'});
+  await ui.ask({action: 'pull_threads', number: 7});assert.equal(reads(), before+1, 'saved ticks are read again');
+  await ui.ask({...view, on: false});assert.match(ui.calls.at(-1).body.query, /unmarkFileAsViewed/);
+  await assert.rejects(ui.ask({...view, path: ''}), /Choose a file/);
 });
 
 test('a whole file is read once per commit and never from outside the repository', async t => {

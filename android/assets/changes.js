@@ -42,7 +42,7 @@ function openReview(source) {
   opened={review:source,path:'',at:0};
   page('editor');paintEditor();
   $('editorBody').replaceChildren(el('p','loading','Loading…'));
-  const waiting=source.files.filter(file=>!file.message && !file.patch);
+  const waiting=source.files.filter(file=>!file.message);
   source.next=()=>{
     const file=waiting.shift();
     if(!file) {if(![...reviewCalls.values()].some(call=>call.source===source)) drawReview(source);return;}
@@ -76,16 +76,14 @@ async function drawReview(source) {
     for(const file of source.files) {
       if(file.message) continue;
       try {
-        file.diff=file.patch?vendor.readPatch({patch:file.patch,name:file.name,old:file.old,status:file.status}):
-          vendor.compare({name:file.name,old:file.old,before:file.base ?? '',after:file.body,removed:file.removed});
+        file.diff=vendor.compare({name:file.name,old:file.old,before:file.base ?? '',after:file.body,removed:file.removed});
         if(!file.diff.hunks.length) file.message=file.old?'Renamed without changes.':'No changes to show.';
       } catch(error) {file.message=error.message;}
       if(file.message) file.diff=null;
     }
     $('editorBody').replaceChildren();
     const view=vendor.review({parent:$('editorBody'),files:source.files,wrap:localStorage.getItem('wrapCode')==='1',
-      drawNote:source.drawNote || drawNote,onOpen:source.onOpen,load:source.load,
-      onLine:(key,pick,extend)=>source.onLine?source.onLine(key,pick,extend):reviewPick(key,pick,extend)});
+      drawNote,onOpen:source.onOpen,onLine:reviewPick});
     code=reviewCode(view,source);
     view.onScroll(at=>{if(!gone()) {opened.at=at;paintEditor();}});
     source.drawn?.(view);code.setNotes(notes);paintEditor();
@@ -98,9 +96,8 @@ function reviewCode(view,source) {
     text:()=>'',places:()=>[],stats:()=>null,setEditable() {},
     lines:(side,from,to)=>view.lines(opened.path,side,from,to),
     pick:lines=>view.pick(opened.path,lines),
-    // Comments for the agent. A pull request draws GitHub's own instead.
+    // Comments for the agent.
     setNotes() {
-      if(source.drawNote) return;
       for(const file of source.files) view.setNotes(file.key,notes.filter(note=>note.path===file.key));
     },
     find:()=>view.find(),setWrap:on=>view.setWrap(on),jump:step=>view.jump(step),
@@ -113,7 +110,7 @@ function reviewPick(key,line,extend) {
   pickLines(line,extend);
 }
 function paintReview() {
-  const {title,files,footer}=opened.review;
+  const {title,files}=opened.review;
   $('editorTitle').textContent=title;
   const note=$('editorNote');note.replaceChildren(el('span','',plural(files.length,'file')));note.hidden=false;
   const total=files.reduce((sum,file)=>{
@@ -127,7 +124,6 @@ function paintReview() {
   $('editorPlace').textContent=`${opened.at+1}/${files.length}`;
   $('editorWrap').disabled=$('editorFind').disabled=!code;
   $('editorWrap').setAttribute('aria-pressed',String(localStorage.getItem('wrapCode')==='1'));
-  $('editorComments').hidden=!notes.length || !!opened.review.drawNote;
+  $('editorComments').hidden=!notes.length;
   $('editorComments').querySelector('span').textContent=String(notes.length);
-  footer?.();
 }

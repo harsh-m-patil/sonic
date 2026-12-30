@@ -50,5 +50,3 @@ diffs-container {--diffs-font-family:var(--mono);--diffs-header-font-family:Geis
 .file-tree {height:60vh;min-height:240px}
 .file-tree file-tree-container {height:100%}
 .review-all {width:100%;margin-bottom:8px}
-#editorGithub {margin:8px var(--gutter)}
-#editorGithub[hidden] {display:none}

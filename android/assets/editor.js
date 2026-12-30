@@ -99,7 +99,6 @@ function drawNote(note) {
 function paintEditor() {
   if(!opened) return;
   if(opened.review) return paintReview(),paintAnnotate();
-  $('editorGithub').hidden=true;
   const {path,files,index,editing:edits,comparable,diff,removed,locked,stats,dirty}=opened;
   const folder=path.split('/').slice(0,-1).join('/');
   $('editorTitle').textContent=base(path);
@@ -273,7 +272,7 @@ function leaving(then) {
 }
 function dropEditor() {
   keepUnsaved();
-  code?.destroy();code=opened=choice=saving=null;editorId='';reviewCalls.clear();$('editorGithub').hidden=true;
+  code?.destroy();code=opened=choice=saving=null;editorId='';reviewCalls.clear();
   $('noteText').value='';$('annotate').hidden=true;$('editorBody').replaceChildren();
 }
 function leaveEditor() {

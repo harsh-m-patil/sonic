@@ -8,7 +8,7 @@ const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vend
 const html = asset('index.html');
 const home = '/data/data/com.termux/files/home';
 const baseAssets = ['vendor/words.js', 'syntax.js', 'markdown.js', 'operations.js',
-  'review.js', 'github.js', 'attachments.js', 'inbox.js', 'routines.js', 'login.js', 'fuzzy.js', 'suggest.js', 'settings.js', 'terminal.js', 'editor.js', 'changes.js', 'onboarding.js'];
+  'review.js', 'github.js', 'pull-files.js', 'attachments.js', 'inbox.js', 'routines.js', 'login.js', 'fuzzy.js', 'suggest.js', 'settings.js', 'terminal.js', 'editor.js', 'changes.js', 'onboarding.js'];
 
 function boot(files) {
   const source = files.map(asset).join('\n');
