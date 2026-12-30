@@ -22,7 +22,7 @@ function returnToPage(from) {
 function openSettings() {
   settingsFrom=leavingPage();
   settingsQuery='';close();page('preferences');showSettings('');
-  if(termuxRuntime()) rpc('cursor_auth_status');
+  if(termuxRuntime() && !agentOff('cursor')) rpc('cursor_auth_status');
 }
 const closeSettings=()=>returnToPage(settingsFrom);
 function backSettings() {
@@ -35,7 +35,7 @@ function showSettings(view) {
   settingsView=view;
   if(view==='usage') {requestUsage();requestLimits();} // First, so the page opens with the last numbers.
   renderSettings();
-  if((view==='agents' || view==='claude') && termuxRuntime() && !claudeWork?.stage) rpc('claude_setup',{action:'status'});
+  if((view==='agents' || view==='claude') && termuxRuntime() && !agentOff('claude') && !claudeWork?.stage) rpc('claude_setup',{action:'status'});
   if(view==='agents' || SETTINGS_PAGES[view]?.parent==='agents') checkAgents();
   if(view==='github') githubAccount();
   $('preferences').scrollTop=0;
@@ -69,6 +69,7 @@ const settingsCaption=text=>el('h2','caption',text);
 function agentStatus(id) {
   if(id==='cursor' && cursorAuthSnapshot?.inFlow || id==='codex' && codexLogin || id==='antigravity' && agyLogin) return 'Signing in…';
   if(id==='claude' && claudeWork?.stage) return 'Setting up…';
+  if(agentOff(id)) return 'Off';
   const state=agentState(id);
   if(id==='cursor' && state==='ready' && cursorAuthSnapshot?.usesApiKey) return 'Uses an API key';
   if(state==='ready') return ['cursor','codex','antigravity'].includes(id)?'Signed in':'Ready';
@@ -117,11 +118,15 @@ function agentSetup(id) {
   }
   return null;
 }
+// An agent that is off isn't checked, so there is nothing else to say about it.
+const agentOffPage=id=>[el('p','',HARNESSES[id]+' is off. Sonic doesn’t start it or check on it.'),
+  button('Turn on '+HARNESSES[id],()=>{switchAgent(id,true);showSettings(id);},'primary')];
 // One agent's page: set it up, sign in, or sign out.
 function agentPage(id) {
   const state=agentState(id),name=HARNESSES[id];
   const signOut=action=>button('Sign out of '+name,action,'secondary danger');
   const again=button('Check again',()=>{delete catalog[id];checkAgents();});
+  if(agentOff(id)) return agentOffPage(id);
   if(!state) return [el('p','',`Checking ${name}…`),again];
   if(id==='cursor' && cursorAuthSnapshot?.sdkReady) return [cursorAuthNote(),...cursorAuthActions()];
   if(id==='codex') return codexLogin || state!=='ready'?codexSignIn():
@@ -185,9 +190,10 @@ const SETTINGS_PAGES={
       if(!termux) return plainRow(mark,name,'Needs the Termux runtime');
       return agentRow(id,settingsPageLink(id,mark,'',agentStatus(id)));
     });
-    return [settingsGroup(...rows),settingsNote(termux?'Turning an agent off doesn’t sign it out.':'To use more agents, switch to Termux in Runtime.')];
+    return [settingsGroup(...rows),settingsNote(termux?'An agent that is off isn’t used by threads, subagents or routines. Turning it off doesn’t sign it out.':'To use more agents, switch to Termux in Runtime.')];
   }},
   claude:{title:()=>'Claude',parent:'agents',render() {
+    if(agentOff('claude')) return agentOffPage('claude');
     const steps=claudeSteps();
     if(steps) return steps;
     if(!claudeState) return [el('p','','Checking Claude…')];

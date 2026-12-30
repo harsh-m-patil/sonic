@@ -7,26 +7,29 @@ const SUBAGENT_ROLE = ' You are a subagent. Work on the assigned task and report
 const SUBAGENT_NOTE = ' Sonic’s `subagent` tool runs a task in a separate thread the user can open, on any harness and model. Use it when asked for subagents, another harness or another harness’s model.';
 const SUBAGENT_WAIT = 24*60*60*1000; // Children can wait hours for an approval.
 
-const subagentHarness = {type: 'string', enum: availableHarnesses()};
-const SUBAGENT_TOOLS: Pick<SonicTool, 'name' | 'description' | 'inputSchema'>[] = [{
-  name: 'subagent',
-  description: 'Delegate 1–3 independent tasks to parallel, user-visible agents in this workspace. Each can run on any harness and model. Each gets only its task, not your chat. Supply self-contained instructions. Waits for their final reports. Avoid overlapping edits and never delegate to bypass a denied command.',
-  inputSchema: {type: 'object', required: ['tasks'], additionalProperties: false, properties: {
-    tasks: {type: 'array', minItems: 1, maxItems: 3, items: {
-      type: 'object', required: ['task'], additionalProperties: false, properties: {
-        task: {type: 'string', minLength: 1, maxLength: 16000},
-        harness: {...subagentHarness, description: 'Defaults to yours.'},
-        model: {type: 'string', description: 'A model id from subagent_models. Defaults to yours, or to the default of another harness.'},
-      },
+// Built for each thread as it opens, to offer only the agents that are on.
+function subagentTools(): Pick<SonicTool, 'name' | 'description' | 'inputSchema'>[] {
+  const subagentHarness = {type: 'string', enum: enabledHarnesses()};
+  return [{
+    name: 'subagent',
+    description: 'Delegate 1–3 independent tasks to parallel, user-visible agents in this workspace. Each can run on any harness and model. Each gets only its task, not your chat. Supply self-contained instructions. Waits for their final reports. Avoid overlapping edits and never delegate to bypass a denied command.',
+    inputSchema: {type: 'object', required: ['tasks'], additionalProperties: false, properties: {
+      tasks: {type: 'array', minItems: 1, maxItems: 3, items: {
+        type: 'object', required: ['task'], additionalProperties: false, properties: {
+          task: {type: 'string', minLength: 1, maxLength: 16000},
+          harness: {...subagentHarness, description: 'Defaults to yours.'},
+          model: {type: 'string', description: 'A model id from subagent_models. Defaults to yours, or to the default of another harness.'},
+        },
+      }},
     }},
-  }},
-}, {
-  name: 'subagent_models',
-  description: 'List the harnesses a subagent can use, or the models of one harness.',
-  inputSchema: {type: 'object', additionalProperties: false, properties: {
-    harness: subagentHarness, search: {type: 'string', description: 'Filter by name or id.'},
-  }},
-}];
+  }, {
+    name: 'subagent_models',
+    description: 'List the harnesses a subagent can use, or the models of one harness.',
+    inputSchema: {type: 'object', additionalProperties: false, properties: {
+      harness: subagentHarness, search: {type: 'string', description: 'Filter by name or id.'},
+    }},
+  }];
+}
 
 function harnessReady(id: string, login: BridgeLogin | undefined): boolean | undefined {
   switch (id) {
@@ -65,6 +68,7 @@ async function harnessStatus(id: string, {login, cursorAuth, models}: {login?: B
 // An agent must not start a large download. Setting the harness up once does that.
 function requireHarness(id: string, deps: SubagentDeps): void {
   if (!availableHarnesses().includes(id)) throw Error(`Unknown harness. Use one of: ${availableHarnesses().join(', ')}.`);
+  requireAvailable(id);
   if (!harnessReady(id, deps.login)) throw Error(`${id} is not set up in Sonic. The user can set it up in Settings → Agents.`);
 }
 
@@ -108,7 +112,7 @@ function subagentReports(children: SubagentChild[], results: PromiseSettledResul
 
 async function describeModels({harness, search = ''}: {harness?: string; search?: string}, deps: SubagentDeps): Promise<SubagentOutcome> {
   if (!harness) {
-    return {text: availableHarnesses().map(id => id+(harnessReady(id, deps.login) ? '' : ' (not set up)')).join('\n')};
+    return {text: enabledHarnesses().map(id => id+(harnessReady(id, deps.login) ? '' : ' (not set up)')).join('\n')};
   }
   requireHarness(harness, deps);
   const rows = (await deps.models(harness)).map(m => (harness === 'pi' ? modelRef(m) : m.id)+' — '+m.name)
@@ -153,7 +157,7 @@ function subagentHost(dir: string, thread: BridgeThread, emit: Emit, launch: Bri
     subagent_models: args => describeModels(args as {harness?: string; search?: string}, deps),
   };
   const nested = (lineage.self?.depth as number) >= 2;
-  thread.tools = nested ? [] : SUBAGENT_TOOLS.map(tool => ({...tool, async call(args: Record<string, unknown>, signal?: AbortSignal) {
+  thread.tools = nested ? [] : subagentTools().map(tool => ({...tool, async call(args: Record<string, unknown>, signal?: AbortSignal) {
     let out: SubagentOutcome;
     try {out = await run[tool.name](args || {}, signal);} catch (err) {out = {isError: true, text: (err as Error).message};}
     return {isError: !!out.isError, content: [{type: 'text', text: out.text}]};

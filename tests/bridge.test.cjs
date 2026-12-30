@@ -938,3 +938,55 @@ test('GitHub answers over the bridge: no account, a bad token, and a folder with
   send({type:'github',action:'overview',id:'d'});
   const answer=await until('github');assert.deepEqual([answer.id,answer.setup],['d','git']);
 });
+
+test('agent checks wait for the first thread to open, and code is cached without Pi',async t=>{
+  const home=fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(home,'.sonic'));
+  const prelude=`availableHarnesses=()=>['claude'];harnessStatus=async()=>'ready';
+    openHarness=async(dir,thread,emit)=>{await new Promise(resolve=>setTimeout(resolve,500));
+      return {replay:async()=>emit({kind:'ready'}),close:async()=>{},isBusy:()=>false,command:async()=>{}};};`;
+  const {next,send}=await connect(t,true,home,{prelude,env:{SONIC_RUNTIME:''}});
+  const hello=await next('connected');assert.equal(hello.cursor,undefined);
+  send({type:'harness_status'});send({type:'open',session:randomUUID(),cwd:home});
+  await next('ready');
+  const kinds=[JSON.parse((await next()).value),JSON.parse((await next()).value)];
+  assert.equal(kinds.find(e=>e.kind==='harness_status').state,'ready');
+  assert.equal(kinds.find(e=>e.kind==='cursor_auth_status').cursor.sdkReady,false);
+  assert(fs.existsSync(path.join(home,'.sonic','cache','code')));
+});
+
+test('an agent that is off is refused everywhere, also after a restart, and finishes a running task first',async t=>{
+  const home=fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const prelude=`harnessStatus=async()=>'ready';openHarness=async(dir,thread,emit)=>{
+    thread.harness=resolveHarness(dir,thread.session,thread.harness);let busy=false;
+    return {replay:async()=>emit({kind:'ready'}),close:async()=>emit({kind:'notice'}),isBusy:()=>busy,command:async req=>{
+      if(req.type==='prompt') {busy=true;emit({kind:'user',body:req.message});}
+      if(req.type==='abort') {busy=false;emit({kind:'idle'});}
+    }};};`;
+  let {next,send,kill}=await connect(t,true,home,{prelude});await next('connected');
+  const session=randomUUID();
+  send({type:'open',session,cwd:home,harness:'cursor'});await next('ready');
+  send({type:'prompt',message:'Go'});await next('user');
+  send({type:'agents_off',off:['cursor','nonsense']});send({type:'abort'});await next('idle'); // Still answered.
+  send({type:'prompt',message:'More'});assert.match((await next('error')).error,/Open a project/);
+  send({type:'open',session,cwd:home,harness:'cursor'});assert.match((await next('error')).error,/Cursor is turned off/);
+  send({type:'harness_models',harness:'cursor'});assert.match((await next('error')).error,/Cursor is turned off/);
+  await kill();
+  ({next,send}=await connect(t,true,home,{prelude}));await next('connected');
+  send({type:'routine',session:randomUUID(),cwd:home,harness:'cursor',message:'Go'});
+  assert.match((await next('error')).error,/Cursor is turned off/);
+  send({type:'harness_status'});
+  const seen=[];for(let i=0;i<5;i++) seen.push((await next('harness_status')).harness);
+  assert.deepEqual(seen.sort(),['antigravity','claude','codex','opencode','pi']);
+  send({type:'agents_off',off:[]});send({type:'open',session,cwd:home,harness:'cursor'});await next('ready');
+});
+
+test('subagent tools offer only the agents that are on when a thread opens',async t=>{
+  const prelude=`openHarness=async(dir,thread,emit)=>({close:async()=>{},isBusy:()=>false,command:async()=>{},
+    replay:async()=>emit({kind:'ready',offered:subagentTools().map(tool=>(tool.inputSchema.properties.harness || tool.inputSchema.properties.tasks.items.properties.harness).enum)})});`;
+  const {home,next,send}=await connect(t,true,undefined,{prelude});await next('connected');
+  const offered=async()=>{send({type:'open',session:randomUUID(),cwd:home});return (await next('ready')).offered;};
+  assert((await offered()).every(ids=>ids.includes('cursor') && ids.length===6));
+  send({type:'agents_off',off:['cursor']});
+  const left=await offered();assert.equal(left.length,2);assert(left.every(ids=>!ids.includes('cursor') && ids.length===5));
+});

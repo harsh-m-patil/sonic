@@ -49,15 +49,23 @@ let agentStates=JSON.parse(localStorage.getItem('agents') || '{}');
 const agentState=id=>standalone()?(id==='pi' && provider?'ready':'missing'):agentStates[id] || '';
 // Agents switched off in Settings. One you set up is on until you say otherwise.
 let agentsOff=JSON.parse(localStorage.getItem('agentsOff') || '[]');
-const agentOn=id=>agentState(id)==='ready' && !agentsOff.includes(id);
+const agentOff=id=>termuxRuntime() && agentsOff.includes(id);
+const agentOn=id=>agentState(id)==='ready' && !agentOff(id);
 function switchAgent(id,on) {
   agentsOff=agentsOff.filter(other=>other!==id);
   if(!on) agentsOff.push(id);
   store('agentsOff',JSON.stringify(agentsOff));
+  delete catalog[id]; // It may only say that the agent was off.
+  if(phase==='offline') return; // Sent on connecting.
+  sendAgentsOff();
+  if(on) checkAgents();
+  else if(current && ownHarness()===id && !busy && ['ready','starting'].includes(phase)) turnedOff();
 }
+// The runtime must refuse them too: routines and subagents don't go through these lists.
+function sendAgentsOff() {if(termuxRuntime()) rpc('agents_off',{off:agentsOff});}
 const readyIds=()=>harnessIds().filter(agentOn);
 // The picker offers the agents that are on, plus the open thread's so its problem shows.
-const threadIds=()=>harnessIds().filter(id=>agentOn(id) || id===ownHarness());
+const threadIds=()=>harnessIds().filter(id=>agentOn(id) || id===ownHarness() && !agentOff(id));
 // A tab already open stays, even if its agent turns out to need signing in.
 const pickerIds=()=>harnessIds().filter(id=>threadIds().includes(id) || id===pickerTab);
 function checkAgents() {
@@ -151,6 +159,58 @@ function forgetKept(name) {
 // What the composer and header last showed for a thread: {model, level, tokens, ring, context}.
 const keptThread=()=>current && kept('thread:'+current.session) || {};
 function keepThread(props) {if(current) keep('thread:'+current.session,{...keptThread(),...props});}
+// The end of each recent thread. Reopening one shows it while the real history loads.
+const CHAT_ROWS=40,CHAT_SIZE=6e4,CHAT_THREADS=12,CHAT_OUTPUT=2000;
+const REPLAYED=['history','user','answer','tool','result','notice','delta','activity'];
+let chatRows=[]; // What the open thread shows, as it is saved.
+let replay=null; // The real history, held until it is whole. Null unless saved messages stand in for it.
+function noteRow(e) {
+  const {kind,id,body,timestamp,error}=e;
+  if(kind==='user') chatRows.push({kind,body,timestamp,history:true,imageCount:e.images?.length || e.imageCount}); // Never image bytes.
+  else if(kind==='answer' && (body || error)) chatRows.push({kind,body,timestamp,error,history:true});
+  else if(kind==='notice') chatRows.push({kind,body});
+  else if(kind==='tool') chatRows.push({kind,id,name:e.name,label:e.label,title:e.title,tasks:e.tasks});
+  else if(kind==='result') chatRows.push({kind,id,failed:e.failed,body:body?.length>CHAT_OUTPUT?body.slice(0,CHAT_OUTPUT)+'\n…':body});
+  if(chatRows.length>400) chatRows=chatRows.slice(-200);
+}
+function keepChat() {
+  const name='chat:'+current.session,done=new Set(chatRows.filter(e=>e.kind==='result').map(e=>e.id)),tail=[];
+  let size=0;
+  for(const e of chatRows.slice().reverse()) {
+    if(e.kind==='tool' && !done.has(e.id)) continue; // It would look as if it were still running.
+    size+=JSON.stringify(e).length;
+    if(tail.length===CHAT_ROWS || size>CHAT_SIZE) break;
+    tail.unshift(e);
+  }
+  forgetKept(name); // Saved again as the newest.
+  if(tail.length) keep(name,tail);
+  for(const [old] of keptIndex.filter(([other])=>other.startsWith('chat:')).slice(0,-CHAT_THREADS)) forgetKept(old);
+}
+function showSavedChat() {
+  chatRows=[];replay=null;
+  const saved=kept('chat:'+current.session);
+  if(!Array.isArray(saved) || !saved.length) return;
+  replay=[];
+  for(const e of saved) {
+    if(e.kind==='user') add(userMessage(e));
+    else if(e.kind==='tool') tools.start(e);
+    else if(e.kind==='result') tools.finish(e);
+    else if(e.kind==='notice') add(el('div','notice',e.body));
+    else {
+      if(e.body) renderAnswer(answer(),e);
+      if(e.error) add(el('div','error',e.error));
+    }
+  }
+  tools.reset();
+}
+// Replaces the saved messages in one step, so the chat never empties or flickers.
+function showReplay() {
+  const held=replay,below=following?null:scroller.scrollHeight-scroller.scrollTop;
+  replay=null;tools.reset();log.replaceChildren();
+  for(const e of held) window.receive(e);
+  // Someone reading further up stays where they were.
+  if(below!==null) scroller.scrollTop=scroller.scrollHeight-below;
+}
 // Android handles uiMode changes without recreating this WebView or losing drafts.
 const systemTheme=matchMedia('(prefers-color-scheme: dark)');
 let appearance=globalThis.Device?.appearance?.() || localStorage.getItem('appearance') || 'system';
@@ -742,6 +802,7 @@ function showFolders(data) {
 function open(thread,resume=false,model=null) {
   if(standalone() && !thread.harness) thread.harness='pi'; // Nothing to choose.
   const choosing=!resume && !thread.harness && !thread.title;
+  unqueue();
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
   persistDraft();dropEditor();current=thread;epoch++;store('active',JSON.stringify(current));
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
@@ -752,9 +813,11 @@ function open(thread,resume=false,model=null) {
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
   activity='';outcome='Ready';setTokens(keptThread().tokens || 0);ringRequest='';drawRing(keptThread().ring || 0);
   opening=model?{model,level:model.level}:keptThread();
-  importing=false;pendingImages=[];setImages(kept);sync();
+  importing=false;pendingImages=[];setImages(kept);showSavedChat();sync();scroll();
   clearTimeout(startupTimer);
   if(choosing) return showPicker();
+  // One still running can be watched until it finishes.
+  if(agentOff(ownHarness()) && !runs.has(current.session)) return turnedOff();
   // Keep the picked model until the thread is ready, so a retry asks for it too.
   if(model) picked.set(current.session,{provider:model.provider,id:model.id});
   rpc('open',{cwd:current.cwd,session:current.session,resume,harness:current.harness,model:picked.get(current.session),
@@ -764,9 +827,13 @@ function open(thread,resume=false,model=null) {
     `${HARNESSES[ownHarness()]} did not start. Check Termux setup and reconnect.`
   ),ownHarness()==='opencode'?75000:30000); // OpenCode's local server may take a minute.
 }
-function failed(error) {
-  clearTimeout(startupTimer);phase='failed';busy=false;approval=null;close();tools.reset();sync();
-  log.append(el('div','error',error),button(standalone() || ownHarness()!=='pi'?'Try again':'Restart Pi',()=>open(current)));
+function turnedOff() {
+  const id=ownHarness();
+  failed(HARNESSES[id]+' is turned off.',button('Turn on '+HARNESSES[id],()=>{switchAgent(id,true);open(current);}));
+}
+function failed(error,fix) {
+  clearTimeout(startupTimer);phase='failed';busy=false;approval=null;replay=null;unqueue();close();tools.reset();sync();
+  log.append(el('div','error',error),fix || button(standalone() || ownHarness()!=='pi'?'Try again':'Restart Pi',()=>open(current)));
   if(!threadStarted()) log.append(button('Choose another harness',()=>showPicker()));
   log.append(button('Choose a folder',()=>browse()));
   if(termuxRuntime()) log.append(button('Disconnect',disconnect));
@@ -865,6 +932,7 @@ const levelsKey=m=>`levels:${ownHarness()}:${m.provider}:${m.id}`;
 function loadHarness(id) {
   if(catalog[id] && !catalog[id].error) return;
   if(id==='pi' && standalone() && !provider || id==='cursor' && cursorAuthSnapshot?.inFlow) return;
+  if(agentOff(id)) {catalog[id]={error:HARNESSES[id]+' is turned off in Settings → Agents.'};return;}
   catalog[id]={loading:true};rpc('harness_models',{harness:id});
 }
 const pickerOpen=()=>sheet==='models' || sheet==='quick';
@@ -1014,7 +1082,7 @@ function openAgentSettings(id='') {
 }
 function harnessList() {
   const list=el('div','harness-list'),ids=readyIds();
-  const checking=!ids.length && harnessIds().some(id=>!agentState(id));
+  const checking=!ids.length && harnessIds().some(id=>!agentState(id) && !agentOff(id));
   list.append(el('p','picker-note',ids.length?'Choose a harness for this thread.':checking?'Checking your agents…':'No agents are on yet.'));
   for(const id of ids) {
     const item=row(harnessMark(id),HARNESSES[id],harnessNotes[id],()=>showTab(id));
@@ -1227,7 +1295,7 @@ function sync() {
     $('access').setAttribute('aria-label','Approvals: '+modeName);
     $('access').disabled=!ready || !approvals;
     $('chatProvider').hidden=!needsProvider();
-    $('welcome').hidden=!(ready || choosing) || !!log.childElementCount || busy;
+    $('welcome').hidden=!(ready || choosing || phase==='starting' && !threadStarted()) || !!log.childElementCount || busy;
     $('activity').hidden=!busy && phase!=='starting';
     $('send').replaceChildren(icon(busy?'stop':'up'));
     $('send').setAttribute('aria-label',busy?'Stop':'Send');
@@ -1262,7 +1330,7 @@ function resize() {
   $('attach').disabled=$('attachMenu').disabled || images.length>=imageLimit;
   $('ring').disabled=phase!=='ready';
   $('send').hidden=!busy && !canSend;
-  $('send').disabled=!choosing && phase!=='ready' || stopping || (!busy && (!canSend || needsProvider()));
+  $('send').disabled=!choosing && phase!=='ready' && !canQueue() || stopping || (!busy && (!canSend || needsProvider()));
   $('steer').hidden=!busy || !canSend || stopping || needsProvider();
   $('access').hidden=mode==='compact' || !approvals || !$('steer').hidden; // Steer needs the room.
   $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
@@ -1303,7 +1371,7 @@ scroller.onscroll=()=>{
 // Batch history and token bursts into one layout read per frame. Recheck
 // following at paint time so a user scrolling up always wins.
 function scroll() {
-  if(!following || streamFrame || !log.childElementCount || phase==='starting') return;
+  if(!following || streamFrame || !log.childElementCount || phase==='starting' && !replay && !queued) return;
   streamFrame=requestAnimationFrame(()=>{
     streamFrame=null;
     if(following) {scroller.scrollTop=scroller.scrollHeight;$('latest').hidden=true;}
@@ -1376,9 +1444,30 @@ function recover(text,photos=[]) {
   if(!text && !photos.length) return;
   draft.value=[text,draft.value].filter(Boolean).join('\n');persistDraft();setImages([...photos,...images]);
 }
+// A new thread takes its first message before its agent is ready, and sends it then.
+let queued=null; // {session, payload, node}. The node stands in until the agent repeats the message.
+let echo=null; // That node, once the message is sent.
+const canQueue=()=>phase==='starting' && !threadStarted() && !queued && !pendingText;
+function queue(payload) {
+  pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
+  queued={session:current.session,payload,node:add(userMessage({body:payload.message,images:payload.images}))};
+  sync();
+}
+// The thread didn't open, or was left first. Nothing was sent, so it is a draft again.
+function unqueue() {
+  const waiting=queued;queued=null;
+  if(!waiting || current?.session!==waiting.session) return;
+  waiting.node.remove();clearPending();recover(waiting.payload.message,waiting.payload.images);
+  if(!recent.some(t=>t.session===current.session)) saveThread(); // Listed, so the draft can be found.
+}
+function submit(payload) {
+  pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
+  busy=true;outcome='Ready';activity='Sending task…';reactivate(current.session);setRun(current.session,'Running');saveThread(pendingText || 'Image');
+  $('projectTitle').textContent=current.title;sync();rpc('prompt',payload);
+}
 function takeDraft() {
   const typed=draft.value.trim(),message=withNotes(typed);
-  if(importing || phase!=='ready' || !hasMessage() || needsProvider()) return;
+  if(importing || phase!=='ready' && !canQueue() || !hasMessage() || needsProvider()) return;
   if(message.length>64000) return toast('Message would exceed 64,000 characters.');
   if(images.length>imageLimit) return toast('Remove images to send up to three at once.');
   if(images.length && selectedModel?.vision===false) return toast('Choose a model that supports images.');
@@ -1393,9 +1482,7 @@ $('send').onclick=()=>{
   if(busy){stopping=true;approval=null;setRun(current.session,'Stopping');rpc('abort');sync();return;}
   const payload=takeDraft();if(!payload) return;
   if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
-  pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
-  busy=true;outcome='Ready';activity='Sending task…';reactivate(current.session);setRun(current.session,'Running');saveThread(pendingText || 'Image');
-  $('projectTitle').textContent=current.title;sync();rpc('prompt',payload);
+  if(phase==='starting') queue(payload);else submit(payload);
 };
 function steer() {
   if(!busy || stopping || runCommand()) return;
@@ -1432,6 +1519,7 @@ function problem(e) {
     if(payload) recover(payload.message,payload.images);
   }
   if(e.command==='prompt') {
+    echo?.remove();echo=null;
     busy=stopping=false;setRun(current.session,null,'Failed');outcome='Failed';recover(pendingText,pendingImages);clearPending();sync();
   }
   add(el('div','error',e.error));
@@ -1489,9 +1577,12 @@ window.receive=e=>{
   if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e);
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
+  if(replay && phase==='starting' && REPLAYED.includes(e.kind)) {replay.push(e);return;}
+  noteRow(e);
   switch(e.kind) {
     case 'connecting':connecting();break;
     case 'offline':
+      unqueue();replay=null;
       // Keep unsent photos in memory for the same thread across a key change.
       if(standalone() && current && images.length) reconnectImages={session:current.session,images};
       clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();requests.clear();syncThought();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
@@ -1518,7 +1609,7 @@ window.receive=e=>{
       if(e.cursor) applyCursorSnapshot(e.cursor);
       if(!suggestionsOn()) rpc('suggestions',{on:false});
       catalog={}; // Providers may have changed with the runtime.
-      checkAgents();
+      sendAgentsOff();checkAgents();
       if(standalone()) {
         provider=Device.provider();
         if(loginComplete) {
@@ -1542,7 +1633,11 @@ window.receive=e=>{
       if(target && !localStorage.getItem('inboxOpen')) {
         open(target,!!e.live && !waiting);
         if(reconnectImages && reconnectImages.session===target.session) setImages(reconnectImages.images);
-      } else projects();
+      } else {
+        projects();
+        // Most likely the next to open.
+        if(recent.length) rpc('preload',{harness:recent[0].harness || 'pi'});
+      }
       reconnectImages=null;rollLink(e);break;
     }
     case 'folders':showFolders(e);break;
@@ -1582,20 +1677,32 @@ window.receive=e=>{
       if(!same) refreshPicker();break;
     }
     case 'history':
-      syncThought();activity='';setTokens(e.tokens || 0);
+      chatRows=[];syncThought();activity='';setTokens(e.tokens || 0);
       if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
-    case 'ready':
+    case 'ready': {
+      const reading=!!replay && !following,first=queued;
+      if(replay) showReplay();
       clearTimeout(startupTimer);phase='ready';picked.delete(current.session);busy=!!e.busy;stopping=busy && !!e.stopping;
       if(busy) followUp='';
       setRun(current.session,stopping?'Stopping':busy?'Running':null);
       if(!busy) {
         tools.reset();
-        if(pendingText && !Array.from(log.querySelectorAll('.user')).some(user=>user.textContent===pendingText)) {
+        if(!first && pendingText && !Array.from(log.querySelectorAll('.user')).some(user=>user.textContent===pendingText)) {
           recover(pendingText);toast('Unfinished message restored to drafts.');
         }
-        clearPending();
+        if(!first) clearPending();
+        keepChat();
       }
-      sync();following=true;scroll();applyWantedLevel();requestRing();break;
+      if(!reading) following=true;
+      sync();scroll();applyWantedLevel();
+      if(first && (busy || first.payload.images && selectedModel?.vision===false)) {
+        unqueue();sync();
+        if(!busy) toast('Choose a model that supports images.');
+      } else if(first) {
+        queued=null;echo=first.node;submit(first.payload);refreshThreadViews();
+      }
+      requestRing();break;
+    }
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
       approval=e;requests.set(current.session,e);setRun(current.session,'Review');updateActivity();
@@ -1603,7 +1710,7 @@ window.receive=e=>{
     case 'steered':steering.delete(e.id);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'attachment':attachmentResult(e);break;
-    case 'user':followUp='';add(userMessage(e));updateActivity('Waiting for the model…');resize();break;
+    case 'user':followUp='';echo?.remove();echo=null;add(userMessage(e));updateActivity('Waiting for the model…');resize();break;
     case 'suggestion':followUp=e.body;resize();break;
     case 'delta':
       if(!preview || thoughtStart!==null) {
@@ -1627,11 +1734,14 @@ window.receive=e=>{
       busy=stopping=false;
       setRun(current.session,null,e.aborted?null:e.failed || outcome==='Failed'?'Failed':$('chat').hidden?'Finished':null);
       preview=approval=null;tools.reset();clearPending();
+      if(!replay) keepChat();
       requestRing();
       if(sheet==='context') requestContext();
       refreshEditor();
       if(e.aborted) {outcome='Stopped';add(el('p','notice','Stopped.'));}
-      sync();scroll();break;
+      sync();scroll();
+      if(agentOff(ownHarness())) turnedOff(); // It was only finishing its task.
+      break;
   }
 };
 $('setup').hidden=false;

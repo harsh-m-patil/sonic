@@ -321,6 +321,7 @@ async function main() {
     try {moveSonicHome();} catch(err) {console.error((err as Error).message);} // The old folder still works for Pi.
   }
   enableCodeCache();
+  if(!embedded) loadAgentsOff();
   const cursorAuth = createCursorAuth();
   const agyAuth = createAgyAuth();
   // Sign-in finishes later, when the browser comes back.
@@ -353,7 +354,7 @@ async function main() {
       .finally(()=>threads.delete(thread.session));
   }
   function retire(thread: BridgeThread) {
-    if(thread!==selected && !thread.holds && !thread.isBusy()) release(thread);
+    if((thread!==selected || agentsOff.has(thread.harness)) && !thread.holds && !thread.isBusy()) release(thread);
   }
   const pickerDeps: BridgeModelLists = {
     listPiModels:()=>listPiModels(login),
@@ -467,7 +468,11 @@ async function main() {
   }
   const terminals=openTerminals(send);
   setupProgress.send=(harness, data)=>send({kind:'harness_progress',harness,...data});
-  send({kind:'connected',home:projects,cursor:await cursorAuth.view().catch(()=>({phase:'idle',sdkReady:cursorSdkInstalled(),signedIn:false})),opencode:opencodeRuntimeStatus()});
+  // Loading an SDK holds up everything else, so checking on the agents waits until the
+  // first thread has opened and had a moment to start its task, or until none opens.
+  const quiet=Promise.withResolvers<void>();
+  let quietTimer=setTimeout(quiet.resolve,300);
+  send({kind:'connected',home:projects,opencode:opencodeRuntimeStatus()});
   try {
     for await(const raw of input) {
       const req=JSON.parse(raw) as BridgeRequest;
@@ -478,7 +483,17 @@ async function main() {
         if(type==='browse') send({kind:'folders',id,...browse(req.path!)});
         else if(type==='store_image') {if(validImage(req.image)) storeImage(req.image!);}
         else if(type==='createProject') createProject(req).then(data=>send({kind:type,id,...data}),fail);
-        else if(type==='open') await open(req);
+        else if(type==='open') {
+          clearTimeout(quietTimer);
+          try {await open(req);} finally {quietTimer=setTimeout(quiet.resolve,1000);}
+        }
+        else if(type==='agents_off') {
+          if(embedded) continue; // Pi is its only agent.
+          saveAgentsOff(req.off);
+          // A running task finishes first. Its thread closes after that.
+          for(const thread of threads.values()) if(agentsOff.has(thread.harness)) retire(thread);
+        }
+        else if(type==='preload') preloadHarness(req.harness).catch(()=>{}); // Opening a thread reports what's wrong.
         else if(type==='suggestions') suggestions=req.on!==false;
         else if(type==='routine') runRoutine(req).catch((err: unknown)=>send({kind:'error',command:'prompt',session,error:(err as Error).message}));
         else if(type==='release') {
@@ -492,12 +507,19 @@ async function main() {
         }
         else if(type==='harness_status') {
           // Each answers on its own, so a slow agent doesn't hold back the rest.
-          for(const harness of availableHarnesses()) harnessStatus(harness,{login,cursorAuth,models:id=>listHarnessModels(id,pickerDeps)}).then(
-            state=>respond({harness,state}),(err: Error)=>console.error(err.message));
+          quiet.promise.then(()=>{
+            const checks=enabledHarnesses().map(harness=>harnessStatus(harness,{login,cursorAuth,models:id=>listHarnessModels(id,pickerDeps)}).then(
+              state=>respond({harness,state})));
+            if(!agentsOff.has('cursor')) checks.push(cursorAuth.view().then(cursor=>send({kind:'cursor_auth_status',cursor})));
+            return Promise.all(checks.map(check=>check.catch((err: Error)=>console.error(err.message)))).then(saveCodeCache);
+          });
         }
         else if(!embedded && terminals.handles(type)) terminals.request(req);
         else if(type==='usage') usageReport(req).then(respond,fail);
-        else if(type==='limits') cursorAuth.view().catch(()=>({})).then(cursor=>reportLimits({login,cursor,off:req.off},respond)).catch(fail);
+        else if(type==='limits') {
+          const off=[...agentsOff,...req.off || []];
+          (off.includes('cursor')?Promise.resolve({}):cursorAuth.view().catch(()=>({}))).then(cursor=>reportLimits({login,cursor,off},respond)).catch(fail);
+        }
         else if(type==='github_account') githubAccount(req).then(data=>respond({action:req.action,...data}),
           (err: unknown)=>send({kind:'error',command:type,id,action:req.action,source:(err as {source?: string}).source,error:(err as Error).message}));
         // Sign-in downloads agy the first time, then waits for Google.
@@ -554,6 +576,6 @@ async function main() {
         } else throw Error('Unknown request');
       } catch(err) {fail(err);}
     }
-  } finally {disconnected=true;codexAuth.close();terminals.close();socket.destroy();login?.close();await Promise.all([...threads.values()].map(release));releaseOpencodeRuntime();}
+  } finally {disconnected=true;clearTimeout(quietTimer);codexAuth.close();terminals.close();socket.destroy();login?.close();await Promise.all([...threads.values()].map(release));releaseOpencodeRuntime();}
 }
 main().catch((err: unknown)=>{console.error((err as Error).message);process.exitCode=1});

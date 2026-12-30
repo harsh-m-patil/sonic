@@ -37,7 +37,9 @@ function termuxExec(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 // agents' own Node commands would inherit it.
 function enableCodeCache(): void {
   const modules = path.join(sonicRuntimeRoot(), 'node_modules');
-  try {if (fs.existsSync(modules)) (require('node:module') as typeof import('node:module')).enableCompileCache?.(path.join(modules, '.cache', 'sonic'));} catch {}
+  // Without Pi there is no such folder, but the other agents' SDKs are worth keeping too.
+  const dir = fs.existsSync(modules) ? path.join(modules, '.cache', 'sonic') : fs.existsSync(sonicHome()) ? path.join(sonicHome(), 'cache', 'code') : '';
+  try {if (dir) (require('node:module') as typeof import('node:module')).enableCompileCache?.(dir);} catch {}
 }
 // Android kills the bridge, so do not leave saving to a clean exit.
 function saveCodeCache(): void {

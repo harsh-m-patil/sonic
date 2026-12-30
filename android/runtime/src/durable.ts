@@ -151,7 +151,7 @@ async function openDurable(dir: string, thread: SonicThread, emit: Emit, launch:
     return subagentReports(children,await Promise.allSettled(children.map((child,i)=>
       launch(child,tasks[i].task as string,api && {signal:context!.abortSignal}))));
   }
-  const delegation=SUBAGENT_TOOLS.map(({name,description,inputSchema})=>defineTool<DurableDelegationArgs>({
+  const delegation=subagentTools().map(({name,description,inputSchema})=>defineTool<DurableDelegationArgs>({
     name,replay:'safe',description,parameters:schema.unsafe(inputSchema),
     async execute(args,api,context) {
       const {model:own,thinkingLevel}=await api.agent(context);
