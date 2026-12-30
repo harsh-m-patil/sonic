@@ -38,10 +38,10 @@ test('saved messages keep tools, failures and images', () => {
 test('ask mode reviews edits as well as commands; full access answers by itself', async () => {
   const full = read('opencode.ts'), events = [], replies = [], thread = {mode: 'ask'};
   const rules = full.slice(full.indexOf('  const rule = '), full.indexOf('  // The server may have restarted'));
-  const gate = full.slice(full.indexOf('  const showApproval ='), full.indexOf('  function settle('));
+  const gate = full.slice(full.indexOf('  const approvals = approvalQueue'), full.indexOf('  function settle('));
   const asking = full.slice(full.indexOf('  const ask ='), full.indexOf('  const receive ='));
   const {ask, tools, approvals, permissions} = new Function('fs', 'path', 'thread', 'emit', 'connect', read('effect.js')+read('sonic-path.ts')+read('harness.ts')+`
-    const mcpName='sonic_1',session='s',cwd='/w',stopping=false,granted=new Set(),approvals=[],tools=new Map(),format={};
+    const mcpName='sonic_1',session='s',cwd='/w',stopping=false,granted=new Set(),tools=new Map(),format={};
     const opencodeTool=()=>({title:undefined});
     ${rules}${gate}${asking}
     return {ask:request=>Effect.runSync(ask(request)),tools,approvals,permissions};`)(fs, path, thread, e => events.push(e),
@@ -51,7 +51,7 @@ test('ask mode reviews edits as well as commands; full access answers by itself'
   tools.set('c', {input: {path: 'a.js', oldString: 'one', newString: 'two'}});
   ask({id: '1', sessionID: 'x', action: 'edit', resources: ['a.js'], source: {id: 'c'}});
   assert.deepEqual(events, [{kind: 'approval', id: 's:1', title: 'Edit a.js', body: 'a.js\n- one\n+ two', action: true, grant: 'edits'}]);
-  approvals.length = 0;thread.mode = 'full';
+  approvals.drain();thread.mode = 'full';
   ask({id: '2', sessionID: 'x', action: 'shell', resources: ['ls']});await new Promise(setImmediate);
   assert.equal(events.length, 1);assert.deepEqual(replies, [{sessionID: 'x', requestID: '2', decision: 'once'}]);
 });

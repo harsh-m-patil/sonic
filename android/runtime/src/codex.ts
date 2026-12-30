@@ -71,32 +71,17 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
   let busy = false, stopping = false, closing = false, failure = '', turnTokens = 0, seenTotal = 0, turns = 0, suggestion = '';
   const items = new Map<string, CodexItem>(); // Item id -> the item as it started.
   const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
-  const approvals: CodexApproval[] = []; // Parallel calls can all ask. Show one at a time.
-
-  const showApproval = () => {
-    if (approvals.length) emit({kind: 'approval', id: approvals[0].id, ...approvals[0].card});
-  };
-  function answerApproval(item: CodexApproval, allow: boolean) {
-    const index = approvals.indexOf(item);
-    if (index < 0) return;
-    approvals.splice(index, 1);
-    item.resolve(allow);
-    if (index === 0) showApproval();
-  }
+  const approvals = approvalQueue<CodexApproval>(({id, card}) => emit({kind: 'approval', id, ...card}));
+  const answerApproval = (item: CodexApproval, allow: boolean) => approvals.take([item], each => each.resolve(allow));
   // Succeeds with whether the work may run. `card` is what the user is shown.
   const approve = (kind: string, id: string, card: CodexCard) => Effect.suspend(() => {
     if (stopping || closing) return Effect.succeed(false);
     if (granted.has(kind) || !mustAsk(thread.mode, kind)) return Effect.succeed(true);
     return Effect.callback<boolean>(resume => {
-      approvals.push({id: session+':'+id, kind, card, resolve: allow => resume(Effect.succeed(allow))});
-      if (approvals.length === 1) showApproval();
+      approvals.add({id: session+':'+id, kind, card, resolve: allow => resume(Effect.succeed(allow))});
     });
   });
   const decision = (allow: boolean) => ({decision: allow ? 'accept' : stopping || closing ? 'cancel' : 'decline'});
-  const inside = (file: string) => {
-    const relative = path.relative(cwd, path.resolve(cwd, file));
-    return relative !== '..' && !relative.startsWith('../');
-  };
 
   const request = (method: string, params: CodexParams) => Effect.gen(function*() {
     switch (method) {
@@ -109,7 +94,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
         const changes = items.get(params.itemId!)?.changes || [];
         const paths = codexPaths(changes);
         // Accept edits covers the project. Anywhere else still asks.
-        const kind = paths.length && paths.every(inside) ? 'edits' : 'commands';
+        const kind = paths.length && paths.every(file => isInside(cwd, file)) ? 'edits' : 'commands';
         const card = {...editReview(cwd, paths[0] || cwd, changes.map(codexDiff).join('\n')), grant: kind === 'edits' ? 'edits' : 'commands'};
         return decision(yield* approve(kind, params.itemId!, card));
       }
@@ -222,7 +207,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     failure = '';
     granted.clear();
     items.clear();
-    for (const item of approvals.splice(0)) item.resolve(false);
+    for (const item of approvals.drain()) item.resolve(false);
     if (usage) yield* save({codexContext: usage});
     // A transcript that can't be written must not leave the app waiting.
     try {
@@ -340,7 +325,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     for (const row of rows) emit({...row, history: true, tokens: 0});
     emit({kind: 'ready', busy, stopping});
     if (!busy && suggestion && thread.suggests?.() !== false) emit({kind: 'suggestion', body: suggestion});
-    showApproval();
+    approvals.show();
   });
 
   const command = (req: SonicRequest) => Effect.gen(function*() {
@@ -372,17 +357,17 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
         return emit({kind: 'changed'});
       }
       case 'decision': {
-        const item = approvals[0];
+        const item = approvals.items[0];
         if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
         const all = req.value === 'Allow for task';
         if (all) granted.add(item.kind);
-        for (const next of all ? approvals.filter(a => a !== item && a.kind === item.kind) : []) answerApproval(next, true);
+        for (const next of all ? approvals.items.filter(a => a !== item && a.kind === item.kind) : []) answerApproval(next, true);
         return answerApproval(item, all || req.value === 'Allow once');
       }
       case 'abort':
         if (!busy) return;
         stopping = true;
-        for (const item of [...approvals]) answerApproval(item, false);
+        for (const item of [...approvals.items]) answerApproval(item, false);
         return interrupt();
       case 'prompt':
         if (busy) return yield* fail('Wait for the current turn to finish or steer.');
@@ -405,7 +390,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     close: async () => {
       closing = true;
       clearStopTimer();
-      for (const item of approvals.splice(0)) item.resolve(false);
+      for (const item of approvals.drain()) item.resolve(false);
       stop();
       endpoint?.close();
       lock.close();

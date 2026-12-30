@@ -120,23 +120,23 @@ test('cached tokens are counted once: Cursor includes them in the prompt', () =>
 test('parallel approvals queue, and a task grant covers one kind of work', async () => {
   const full = require('../android/runtime/source.cjs').read('cursor.ts');
   const harness = require('../android/runtime/source.cjs').read('harness.ts');
-  const gate = full.slice(full.indexOf('  const showApproval ='), full.indexOf('  const listModels ='));
+  const gate = full.slice(full.indexOf('  const approvals = approvalQueue'), full.indexOf('  const listModels ='));
   const events = [], thread = {mode: 'ask'};
   const {ask, approvals, granted, answerApproval} = vm.runInNewContext(`(() => {${effect}${harness}
-    const granted=new Set(),approvals=[],stopping=false,closing=false;
+    const granted=new Set(),stopping=false,closing=false;
     ${gate}
     return {ask:toolApproval(),approvals,granted,answerApproval};
   })()`, {fs, path, process, setTimeout, clearTimeout, setImmediate, AbortController, thread, session: 's', cwd: '/w', emit: e => events.push(JSON.parse(JSON.stringify(e)))});
   const shell = ask({kind: 'shell', toolCallId: '1', command: 'ls'});
   const write = ask({kind: 'write', toolCallId: '2', path: '/w/a.js', diff: '-a\n+b'});
   assert.deepEqual(events, [{kind: 'approval', id: 's:1', body: 'ls'}]);
-  answerApproval(approvals[0], false);
+  answerApproval(approvals.items[0], false);
   assert.match((await shell).reason, /Command not approved/);
   assert.deepEqual(events.at(-1), {kind: 'approval', id: 's:2', title: 'Edit a.js', body: 'a.js\n-a\n+b', action: true, grant: 'edits'});
-  answerApproval(approvals[0], true);assert.equal((await write).kind, 'approved');
+  answerApproval(approvals.items[0], true);assert.equal((await write).kind, 'approved');
   granted.add('edits');assert.equal((await ask({kind: 'delete', path: '/w/a.js'})).kind, 'approved');
   void ask({kind: 'mcp', toolCallId: '3', serverName: 'x', toolName: 'y', args: {}});assert.match(events.at(-1).body, /^mcp: .*"toolName":"y"/);
-  approvals.length = 0;thread.mode = 'edits';assert.equal((await ask({kind: 'mcp'})).kind, 'approved');
+  approvals.drain();thread.mode = 'edits';assert.equal((await ask({kind: 'mcp'})).kind, 'approved');
   thread.mode = 'full';assert.equal((await ask({kind: 'shell', command: 'ls'})).kind, 'approved');
 });
 

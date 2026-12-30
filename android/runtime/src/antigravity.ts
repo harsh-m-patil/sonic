@@ -50,10 +50,7 @@ function agyAllowed(cwd: string, call: AgyCall, mode: string): boolean {
       (call.title!.startsWith('Run ') || call.rawInput?.ServerName === 'sonic')) return true;
   if (call.kind !== 'edit' || mode === 'ask') return false;
   const files = [...(call.locations || []), ...(call.content || []).filter(c => c.type === 'diff')].map(x => x.path);
-  return files.length > 0 && files.every(file => {
-    const relative = path.relative(cwd, path.resolve(cwd, String(file)));
-    return relative !== '..' && !relative.startsWith('../');
-  });
+  return files.length > 0 && files.every(file => isInside(cwd, String(file)));
 }
 
 // A session with no prompt reports the account's models.
@@ -90,20 +87,9 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
   let busy = false, stopping = false, closing = false, granted = false;
   let inFlight = 0, replied = false, text = '';
   const tools = new Map<string, AgyCall>(); // Call id -> what is known about it so far.
-  const approvals: AgyApproval[] = []; // Parallel calls can all ask. Show one at a time.
-
-  const showApproval = () => {
-    if (!approvals.length) return;
-    const {id, body, title, action} = approvals[0];
-    emit({kind: 'approval', id, body, ...(title && {title}), grant: 'actions', ...(action && {action})}); // A grant covers every tool.
-  };
-  function answerApproval(item: AgyApproval, allow: boolean) {
-    const index = approvals.indexOf(item);
-    if (index < 0) return;
-    approvals.splice(index, 1);
-    item.resolve(allow);
-    if (index === 0) showApproval();
-  }
+  const approvals = approvalQueue<AgyApproval>(({id, body, title, action}) =>
+    emit({kind: 'approval', id, body, ...(title && {title}), grant: 'actions', ...(action && {action})})); // A grant covers every tool.
+  const answerApproval = (item: AgyApproval, allow: boolean) => approvals.take([item], each => each.resolve(allow));
   const permission = ({toolCall, options: choices = []}: AgyPermissionRequest) => Effect.gen(function*() {
     const call: AgyCall = {...tools.get(toolCall.toolCallId), ...toolCall};
     const pick = (kind: string) => choices.find(c => c.kind === kind);
@@ -116,10 +102,9 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     const allow = yield* Effect.callback<boolean>(resume => {
       const command = input.CommandLine || input.command_line || input.command;
       const diffs = call.kind === 'edit' ? (call.content || []).filter(c => c.type === 'diff') : [];
-      approvals.push({id: session+':'+call.toolCallId, resolve: allowed => resume(Effect.succeed(allowed)), action: !command,
+      approvals.add({id: session+':'+call.toolCallId, resolve: allowed => resume(Effect.succeed(allowed)), action: !command,
         body: command || [call.title || call.kind || AGY_DENIED, JSON.stringify(input).slice(0, 2000)].join(': '),
         ...(diffs.length === 1 && editReview(cwd, diffs[0].path!, [[diffs[0].oldText, diffs[0].newText]]))});
-      if (approvals.length === 1) showApproval();
     });
     return stopping || closing ? {outcome: 'cancelled'} : select(allow ? once : reject);
   });
@@ -171,7 +156,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     busy = stopping = granted = false;
     inFlight = 0;
     tools.clear();
-    for (const item of approvals.splice(0)) item.resolve(false);
+    for (const item of approvals.drain()) item.resolve(false);
     if (usage) yield* save({antigravityContext: usage});
     // A transcript that can't be written must not leave the app waiting.
     try {
@@ -299,7 +284,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
   function abort() {
     if (!busy) return;
     stopping = true;
-    for (const item of [...approvals]) answerApproval(item, false);
+    for (const item of [...approvals.items]) answerApproval(item, false);
     if (!acp || !inFlight) return; // prompt() is still starting it and will settle.
     acp.notify('session/cancel', {sessionId: antigravitySessionId});
     // Don't leave the thread stuck if it can't end the turn.
@@ -327,7 +312,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     emit({kind: 'history', partial: false, tokens: rows.reduce((sum, row) => sum+(row.tokens || 0), 0)});
     for (const row of rows) emit({...row, history: true, tokens: 0});
     emit({kind: 'ready', busy, stopping});
-    showApproval();
+    approvals.show();
   });
 
   const command = (req: SonicRequest) => Effect.gen(function*() {
@@ -356,10 +341,10 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
         return emit({kind: 'changed'});
       }
       case 'decision': {
-        const item = approvals[0];
+        const item = approvals.items[0];
         if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
         granted = req.value === 'Allow for task';
-        if (granted) for (const next of approvals.slice(1)) answerApproval(next, true);
+        if (granted) for (const next of approvals.items.slice(1)) answerApproval(next, true);
         return answerApproval(item, granted || req.value === 'Allow once');
       }
       case 'abort':
@@ -387,7 +372,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     close: async () => {
       closing = true;
       clearStopTimer();
-      for (const item of approvals.splice(0)) item.resolve(false);
+      for (const item of approvals.drain()) item.resolve(false);
       stop();
       endpoint?.close();
       lock.close();

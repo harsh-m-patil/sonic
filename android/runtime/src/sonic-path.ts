@@ -64,6 +64,109 @@ const lockSession = (file: string) => attemptSync(() => {
   return lock;
 });
 
+/** Whether `file`, taken from `cwd`, stays inside it. */
+function isInside(cwd: string, file: string): boolean {
+  const relative = path.relative(cwd, path.resolve(cwd, file));
+  return relative !== '..' && !relative.startsWith('../');
+}
+
+/** Parallel calls can all ask for approval, and one card is shown at a time. */
+function approvalQueue<T>(show: (item: T) => void) {
+  const items: T[] = [];
+  const showFirst = () => { if (items.length) show(items[0]); };
+  return {
+    items: items as readonly T[],
+    show: showFirst,
+    add(item: T) {
+      items.push(item);
+      if (items.length === 1) showFirst();
+    },
+    /** Takes those still waiting, runs `settle` on each, then shows the next card if the first one left. */
+    take(wanted: readonly T[], settle: (item: T) => void) {
+      const first = items[0];
+      const taken = [...wanted].filter(item => {
+        const index = items.indexOf(item);
+        if (index >= 0) items.splice(index, 1);
+        return index >= 0;
+      });
+      taken.forEach(settle);
+      if (items[0] !== first) showFirst();
+    },
+    drain: () => items.splice(0),
+  };
+}
+
+interface RpcMessage { id?: number; method?: string; params?: unknown; result?: unknown; error?: {code?: number; message: string; data?: {details?: string}} }
+const decodeRpcLine = decodeJson(anyObject());
+
+// JSON-RPC over a child process's stdio, one message per line, where both sides ask.
+function rpcProcess<E>(child: import('node:child_process').ChildProcessWithoutNullStreams, protocol: {
+  envelope?: {jsonrpc: string};
+  /** An error saying why the process is gone, or that it took too long. */
+  stopped(why: string): E;
+  tooSlow(): E;
+  refused(error: NonNullable<RpcMessage['error']>): E;
+  /** The process's own requests and notices. A request without an answer here is unsupported. */
+  incoming(method: string, params: unknown, asked: boolean): Effect.Effect<{result: unknown} | undefined, Error>;
+  closed(why: string): void;
+}) {
+  const waiting = new Map<number, Deferred.Deferred<unknown, E>>();
+  let next = 0, rest = '', errors = '', dead = false;
+  const write = (message: object) => { if (!dead) child.stdin.write(JSON.stringify({...protocol.envelope, ...message})+'\n'); };
+
+  function finish() {
+    if (dead) return;
+    dead = true;
+    const why = errors.trim().split('\n').pop()!.slice(0, 300);
+    for (const reply of waiting.values()) Deferred.doneUnsafe(reply, Effect.fail(protocol.stopped(why)));
+    waiting.clear();
+    protocol.closed(why);
+  }
+
+  const receive = (line: string) => Effect.gen(function*() {
+    const decoded = yield* Effect.option(decodeRpcLine(line));
+    if (Option.isNone(decoded)) return; // It may also print plain notices.
+    const {id, method, params, result, error} = decoded.value as unknown as RpcMessage;
+    if (method) {
+      const answer = yield* protocol.incoming(method, params, id !== undefined);
+      if (id !== undefined) write(answer ? {id, result: answer.result} : {id, error: {code: -32601, message: 'Unsupported'}});
+      return;
+    }
+    const reply = waiting.get(id!);
+    if (reply) Deferred.doneUnsafe(reply, error ? Effect.fail(protocol.refused(error)) : Effect.succeed(result || {}));
+  });
+
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => {
+    const parts = (rest+chunk).split('\n');
+    rest = parts.pop()!;
+    for (const line of parts) Effect.runFork(receive(line).pipe(Effect.catchCause(cause => Effect.sync(() => console.error((Cause.squash(cause) as Error).message)))));
+  });
+  child.stderr.on('data', (chunk: Buffer) => { errors = (errors+chunk).slice(-4000); });
+  child.stdin.on('error', () => {});
+  child.once('error', finish);
+  child.once('close', finish);
+
+  /** Without a `timeout` it waits as long as the work takes. */
+  const request = <T = unknown>(method: string, params?: unknown, timeout?: number) => Effect.suspend(() => {
+    if (dead) return Effect.fail(protocol.stopped(''));
+    const id = ++next, reply = Deferred.makeUnsafe<unknown, E>();
+    waiting.set(id, reply);
+    write({id, method, params});
+    const answer = Deferred.await(reply).pipe(Effect.ensuring(Effect.sync(() => waiting.delete(id))));
+    return timeout ? answer.pipe(Effect.timeoutOrElse({duration: timeout, orElse: () => Effect.fail(protocol.tooSlow())})) : answer;
+  }) as Effect.Effect<T, E>;
+
+  return {
+    request,
+    notify: (method: string, params?: unknown) => write({method, params}),
+    close() {
+      child.kill('SIGTERM');
+      finish();
+    },
+  };
+}
+
 function sonicHome(): string {
   return path.join(process.env.HOME!, '.sonic');
 }

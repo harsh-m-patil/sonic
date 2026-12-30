@@ -127,7 +127,6 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
   let stopTimer: Fiber.Fiber<void> | undefined;
   const clearStopTimer = () => stopTimer?.interruptUnsafe();
   const granted = new Set<string>(); // Tools, or all 'edits', allowed until the turn ends.
-  const approvals: ClaudeApproval[] = []; // Claude may ask for parallel calls. Show one at a time.
 
   const save = (change: Partial<ClaudeSaved>) => Effect.gen(function*() {
     saved = {...saved, ...change};
@@ -135,18 +134,10 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
   }).pipe(trapped);
   const modelOption = () => saved.model && saved.model.id !== 'default' ? saved.model.id : undefined;
 
-  const showApproval = () => {
-    if (!approvals.length) return;
-    const {id, body, title, action, grant} = approvals[0];
-    emit({kind: 'approval', id, body, ...(title && {title}), ...(action && {action, grant})});
-  };
-  function answerApproval(item: ClaudeApproval, allow: boolean) {
-    const index = approvals.indexOf(item);
-    if (index < 0) return;
-    approvals.splice(index, 1);
-    item.resolve(allow ? {behavior: 'allow', updatedInput: item.input} : {behavior: 'deny', message: deniedNote(item.kind)});
-    if (index === 0) showApproval();
-  }
+  const approvals = approvalQueue<ClaudeApproval>(({id, body, title, action, grant}) =>
+    emit({kind: 'approval', id, body, ...(title && {title}), ...(action && {action, grant})}));
+  const answerApproval = (item: ClaudeApproval, allow: boolean) => approvals.take([item], each =>
+    each.resolve(allow ? {behavior: 'allow', updatedInput: each.input} : {behavior: 'deny', message: deniedNote(each.kind)}));
   const askTool = (tool: string, input: ClaudeToolInput, {signal, title, description, toolUseID}: {signal: AbortSignal; title?: string; description?: string; toolUseID: string}) => Effect.suspend((): Effect.Effect<ClaudePermission> => {
     const kind = claudeKind(tool), key = kind === 'edits' ? kind : tool;
     if (stopping || closing) return Effect.succeed({behavior: 'deny', message: deniedNote(kind)});
@@ -164,8 +155,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
           .map(e => [e.old_string, e.new_string ?? e.content ?? e.new_source]))),
       };
       signal?.addEventListener('abort', () => answerApproval(item, false), {once: true});
-      approvals.push(item);
-      if (approvals.length === 1) showApproval();
+      approvals.add(item);
     });
   });
   const canUseTool = (...args: Parameters<typeof askTool>): Promise<ClaudePermission> => Effect.runPromise(askTool(...args));
@@ -269,7 +259,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     busy = stopping = false;
     problem = '';
     granted.clear();
-    for (const item of approvals.splice(0)) item.resolve({behavior: 'deny', message: deniedNote(item.kind)});
+    for (const item of approvals.drain()) item.resolve({behavior: 'deny', message: deniedNote(item.kind)});
     if (error && !aborted) emit({kind: 'answer', body: '', error});
     emit({kind: 'idle', aborted, failed: !!error && !aborted});
   }
@@ -356,7 +346,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
   const abort = Effect.gen(function*() {
     if (!busy) return;
     stopping = true;
-    for (const item of [...approvals]) answerApproval(item, false);
+    for (const item of [...approvals.items]) answerApproval(item, false);
     const own = query;
     if (!own) return; // prompt() is still starting it and will settle.
     // Claude normally ends the turn itself. Don't leave the thread stuck if it can't.
@@ -386,7 +376,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     for (const row of rows) emit(row);
     emit({kind: 'ready', busy, stopping});
     if (!busy && suggestion && thread.suggests?.() !== false) emit({kind: 'suggestion', body: suggestion});
-    showApproval();
+    approvals.show();
   });
 
   const command = (req: SonicRequest) => Effect.gen(function*() {
@@ -416,11 +406,11 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
         yield* save({effort: req.level});
         return emit({kind: 'changed'});
       case 'decision': {
-        const item = approvals[0];
+        const item = approvals.items[0];
         if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
         const all = req.value === 'Allow for task';
         if (all) granted.add(item.key);
-        for (const next of all ? approvals.filter(a => a !== item && a.key === item.key) : []) answerApproval(next, true);
+        for (const next of all ? approvals.items.filter(a => a !== item && a.key === item.key) : []) answerApproval(next, true);
         return answerApproval(item, all || req.value === 'Allow once');
       }
       case 'abort':
@@ -440,7 +430,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
   const close = Effect.gen(function*() {
     closing = true;
     clearStopTimer();
-    for (const item of approvals.splice(0)) item.resolve({behavior: 'deny', message: deniedNote(item.kind)});
+    for (const item of approvals.drain()) item.resolve({behavior: 'deny', message: deniedNote(item.kind)});
     stop();
     if (pumping) yield* Fiber.join(pumping);
   }).pipe(Effect.ensuring(Effect.sync(() => lock.close())));

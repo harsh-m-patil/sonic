@@ -124,70 +124,28 @@ function ensureAntigravityInstalled(): Promise<void> {
 class AgyError extends Data.TaggedError('AgyError')<{message: string; code?: number}> {}
 const agyFail = (message: string) => Effect.fail(new AgyError({message}));
 
-const decodeAgyLine = decodeJson(anyObject());
-
-// JSON-RPC over the process's stdio, one message per line.
+// Antigravity's agent speaks the same over stdio.
 function agyAcp(cwd: string, {update = () => {}, permission, closed = () => {}}: AgyHandlers = {}) {
   const [command, args] = agyLaunch(agyArgs());
   const child = spawn(command, args, {cwd, env: agyEnv(), stdio: ['pipe', 'pipe', 'pipe']});
-  const waiting = new Map<number, Deferred.Deferred<unknown, AgyError>>();
-  let next = 0, rest = '', errors = '', dead = false;
-  const write = (message: {id?: number; method?: string; params?: unknown; result?: unknown; error?: {code: number; message: string}}) => {
-    if (!dead) child.stdin.write(JSON.stringify({jsonrpc: '2.0', ...message})+'\n');
-  };
-  function finish() {
-    if (dead) return;
-    dead = true;
-    const why = errors.trim().split('\n').pop()!.slice(0, 300);
-    for (const reply of waiting.values()) Deferred.doneUnsafe(reply, agyFail('Antigravity stopped. '+why));
-    waiting.clear();
-    closed(why);
-  }
-  const receive = (line: string) => Effect.gen(function*() {
-    const decoded = yield* Effect.option(decodeAgyLine(line));
-    if (Option.isNone(decoded)) return; // It also prints plain notices.
-    const message = decoded.value as unknown as AgyIncoming;
-    const {id, method, params} = message;
-    if (method === 'session/update') return update(params as AgyUpdateParams);
-    if (method && id !== undefined) {
-      if (method !== 'session/request_permission' || !permission) return write({id, error: {code: -32601, message: 'Unsupported'}});
-      return write({id, result: {outcome: yield* attempt(async () => permission(params as AgyPermissionRequest))}});
-    }
-    const reply = waiting.get(id!);
-    if (!reply) return;
-    waiting.delete(id!);
-    if (!message.error) return Deferred.doneUnsafe(reply, Effect.succeed(message.result || {}));
-    const {code, message: text, data} = message.error;
-    Deferred.doneUnsafe(reply, Effect.fail(new AgyError({code, message: code === -32000 || /No browser is available/.test(text) ? AGY_SIGNED_OUT :
-      String(data?.details || text)})));
+  const rpc = rpcProcess(child, {
+    envelope: {jsonrpc: '2.0'},
+    stopped: why => new AgyError({message: why ? 'Antigravity stopped. '+why : 'Antigravity stopped.'}),
+    tooSlow: () => new AgyError({message: 'Antigravity took too long to answer.'}),
+    refused: ({code, message, data}) => new AgyError({code, message: code === -32000 || /No browser is available/.test(message) ? AGY_SIGNED_OUT :
+      String(data?.details || message)}),
+    incoming: (method, params, asked) => Effect.gen(function*() {
+      if (method === 'session/update') update(params as AgyUpdateParams);
+      else if (asked && method === 'session/request_permission' && permission) {
+        return {result: {outcome: yield* attempt(async () => permission(params as AgyPermissionRequest))}};
+      }
+      return undefined;
+    }),
+    closed,
   });
-
-  child.stdout.setEncoding('utf8');
-  child.stdout.on('data', (chunk: string) => {
-    const parts = (rest+chunk).split('\n');
-    rest = parts.pop()!;
-    for (const line of parts) Effect.runFork(receive(line).pipe(Effect.catchCause(cause => Effect.sync(() => console.error((Cause.squash(cause) as Error).message)))));
-  });
-  child.stderr.on('data', (chunk: Buffer) => { errors = (errors+chunk).slice(-4000); });
-  child.stdin.on('error', () => {});
-  child.once('error', finish);
-  child.once('close', finish);
-  const request = <T = unknown>(method: string, params?: unknown, timeout?: number) => Effect.suspend(() => {
-    if (dead) return agyFail('Antigravity stopped.');
-    const id = ++next, reply = Deferred.makeUnsafe<unknown, AgyError>();
-    waiting.set(id, reply);
-    write({id, method, params});
-    const answer = Deferred.await(reply).pipe(Effect.ensuring(Effect.sync(() => waiting.delete(id))));
-    // A turn has no limit of its own.
-    return timeout ? answer.pipe(Effect.timeoutOrElse({duration: timeout, orElse: () => agyFail('Antigravity took too long to answer.')})) : answer;
-  }) as Effect.Effect<T, AgyError>;
   return {
-    request: <T = unknown>(method: string, params?: unknown, timeout?: number): Promise<T> => Effect.runPromise(request<T>(method, params, timeout)),
-    notify: (method: string, params?: unknown) => write({method, params}),
-    close() {
-      child.kill('SIGTERM');
-      finish();
-    },
+    ...rpc,
+    request: <T = unknown>(method: string, params?: unknown, timeout?: number): Promise<T> => Effect.runPromise(rpc.request<T>(method, params, timeout)),
   };
 }
 
