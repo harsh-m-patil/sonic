@@ -352,11 +352,11 @@ interface ProviderEngine {
 
 interface LimitEntry { name: string; used: number; resets: number | null; note?: string }
 
-interface LimitReport { plan?: string; limits: LimitEntry[] }
+interface LimitReport { plan?: string | null; limits: LimitEntry[] }
 
 /** One message to Settings: the agents to ask, or one agent's answer. */
 interface LimitEvent {
-  agents?: string[]; silent?: string[]; harness?: string; plan?: string; limits?: LimitEntry[]; error?: string;
+  agents?: string[]; silent?: string[]; harness?: string; plan?: string | null; limits?: LimitEntry[]; error?: string;
 }
 
 /** The OpenCode usage API. The client's type does not declare it yet. */

@@ -6,7 +6,7 @@ const CODEX_SIGNED_OUT = 'Codex is not signed in. Sign in from Settings → Agen
 
 /** Its message is shown to the user. */
 class CodexError extends Data.TaggedError('CodexError')<{message: string}> {}
-const fail = (message: string) => Effect.fail(new CodexError({message}));
+const codexFail = (message: string) => Effect.fail(new CodexError({message}));
 
 function codexCommand(): string | undefined {
   const dirs = (process.env.PATH || '').split(path.delimiter);
@@ -30,10 +30,10 @@ function install() {
 }
 
 const ensureInstalled = Effect.gen(function*() {
-  if (sonicEmbedded()) return yield* fail('Codex needs the Termux runtime. Switch in Settings → Runtime.');
+  if (sonicEmbedded()) return yield* codexFail('Codex needs the Termux runtime. Switch in Settings → Runtime.');
   if (codexCommand()) return;
   yield* Effect.tryPromise({try: () => installing ??= install(), catch: error => error as Error});
-  if (!codexCommand()) return yield* fail('Codex did not install. Run `pkg install codex` in Termux.');
+  if (!codexCommand()) return yield* codexFail('Codex did not install. Run `pkg install codex` in Termux.');
 });
 
 const ensureCodexInstalled = () => Effect.runPromise(ensureInstalled);
@@ -52,29 +52,30 @@ function spawnServer(cwd: string, {notify = () => {}, request: answer, closed = 
     if (dead) return;
     dead = true;
     const why = errors.trim().split('\n').pop()!.slice(0, 300);
-    for (const reply of waiting.values()) Deferred.doneUnsafe(reply, fail('Codex stopped. '+why));
+    for (const reply of waiting.values()) Deferred.doneUnsafe(reply, codexFail('Codex stopped. '+why));
     waiting.clear();
     closed(why);
   }
 
-  async function receive(line: string) {
-    let message: CodexEnvelope;
-    try {message = JSON.parse(line) as CodexEnvelope;} catch {return;}
+  const receive = (line: string) => Effect.gen(function*() {
+    const decoded = yield* Effect.option(decodeJson(anyObject())(line));
+    if (Option.isNone(decoded)) return;
+    const message = decoded.value as unknown as CodexEnvelope;
     const {id, method, params, error} = message;
     if (method && id === undefined) return notify(method, params);
     if (method) {
-      const result = await answer?.(method, params);
+      const result = yield* attempt(async () => answer?.(method, params));
       return write(result === undefined ? {id, error: {code: -32601, message: 'Unsupported'}} : {id, result});
     }
     const reply = waiting.get(id!);
-    if (reply) Deferred.doneUnsafe(reply, error ? fail(error.message) : Effect.succeed(message.result || {}));
-  }
+    if (reply) Deferred.doneUnsafe(reply, error ? codexFail(error.message) : Effect.succeed(message.result || {}));
+  });
 
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk: string) => {
     const parts = (rest+chunk).split('\n');
     rest = parts.pop()!;
-    for (const line of parts) receive(line).catch((err: Error) => console.error(err.message));
+    for (const line of parts) Effect.runFork(receive(line).pipe(Effect.catchCause(cause => Effect.sync(() => console.error((Cause.squash(cause) as Error).message)))));
   });
   child.stderr.on('data', (chunk: Buffer) => { errors = (errors+chunk).slice(-4000); });
   child.stdin.on('error', () => {});
@@ -82,12 +83,12 @@ function spawnServer(cwd: string, {notify = () => {}, request: answer, closed = 
   child.once('close', finish);
 
   const request = <T = unknown>(method: string, params?: unknown, timeout = 60_000) => Effect.suspend(() => {
-    if (dead) return fail('Codex stopped.');
+    if (dead) return codexFail('Codex stopped.');
     const id = ++next, reply = Deferred.makeUnsafe<unknown, CodexError>();
     waiting.set(id, reply);
     write({id, method, params});
     return Deferred.await(reply).pipe(
-      Effect.timeoutOrElse({duration: timeout, orElse: () => fail('Codex took too long to answer.')}),
+      Effect.timeoutOrElse({duration: timeout, orElse: () => codexFail('Codex took too long to answer.')}),
       Effect.ensuring(Effect.sync(() => waiting.delete(id))),
     );
   }) as Effect.Effect<T, CodexError>;
@@ -136,37 +137,34 @@ const codexStart = (cwd: string, handlers: Handlers = {}): Promise<Client> => Ef
 }));
 
 // A custom model provider needs no OpenAI account.
-async function codexAccount(server: Client) {
-  const {account, requiresOpenaiAuth} = await server.request<CodexAccountRead>('account/read', {});
-  if (!account && requiresOpenaiAuth) throw new CodexError({message: CODEX_SIGNED_OUT});
+const codexAccount = (server: Client) => Effect.gen(function*() {
+  const {account, requiresOpenaiAuth} = yield* attempt(() => server.request<CodexAccountRead>('account/read', {}));
+  if (!account && requiresOpenaiAuth) return yield* codexFail(CODEX_SIGNED_OUT);
   return account;
-}
+});
 
 const codexModel = (m: CodexModelInfo): CodexModel => ({id: m.model, name: m.displayName || m.model, provider: 'codex',
   vision: m.inputModalities?.includes('image') !== false, levels: (m.supportedReasoningEfforts || []).map(e => e.reasoningEffort),
   level: m.defaultReasoningEffort, isDefault: m.isDefault});
 
-async function codexModels(server: Client) {
+const codexModels = (server: Client) => Effect.gen(function*() {
   const models: CodexModel[] = [];
   let cursor: string | null = null;
   do {
-    const page = await server.request<CodexModelList>('model/list', {cursor});
+    const after: string | null = cursor;
+    const page = yield* attempt(() => server.request<CodexModelList>('model/list', {cursor: after}));
     models.push(...page.data.filter(m => !m.hidden).map(codexModel));
     cursor = page.nextCursor as string | null;
   } while (cursor);
   return models;
-}
+});
 
-const listCodexModels = () => Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+const listCodexModelsEffect = Effect.gen(function*() {
   const server = promised(yield* session(process.env.HOME!));
-  return yield* Effect.tryPromise({
-    try: async () => {
-      await codexAccount(server);
-      return codexModels(server);
-    },
-    catch: error => error as Error,
-  });
-})));
+  yield* codexAccount(server);
+  return yield* codexModels(server);
+}).pipe(Effect.scoped);
+const listCodexModels = () => Effect.runPromise(listCodexModelsEffect);
 
 interface SignIn { signedIn: boolean; error?: string }
 
@@ -200,31 +198,29 @@ const signIn = (url: Deferred.Deferred<{url: string}, unknown>): Effect.Effect<S
 );
 
 function createCodexAuth(send: (outcome: SignIn) => void) {
-  let attempt: Fiber.Fiber<unknown, unknown> | undefined;
+  let signing: Fiber.Fiber<unknown, unknown> | undefined;
   function cancel() {
-    attempt?.interruptUnsafe();
-    attempt = undefined;
+    signing?.interruptUnsafe();
+    signing = undefined;
   }
-  function start() {
+  const start = Effect.suspend(() => {
     cancel();
     const url = Deferred.makeUnsafe<{url: string}, unknown>();
-    attempt = Effect.runFork(signIn(url).pipe(Effect.tap(outcome => Effect.sync(() => send(outcome as SignIn)))));
-    return Effect.runPromise(Deferred.await(url));
-  }
-  async function logout() {
+    signing = Effect.runFork(signIn(url).pipe(Effect.tap(outcome => Effect.sync(() => send(outcome as SignIn)))));
+    return Deferred.await(url);
+  });
+  const logout = Effect.gen(function*() {
     cancel();
-    await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
-      const server = yield* session(process.env.HOME!);
-      yield* server.request('account/logout');
-    })));
+    const server = yield* session(process.env.HOME!);
+    yield* server.request('account/logout');
     return {signedIn: false};
-  }
-  const run = async ({action}: {action?: string}) => {
-    if (action === 'start') return start();
-    if (action === 'logout') return logout();
+  }).pipe(Effect.scoped);
+  const run = ({action}: {action?: string}): Promise<object> => Effect.runPromise(Effect.suspend((): Effect.Effect<object, unknown> => {
+    if (action === 'start') return start;
+    if (action === 'logout') return logout;
     cancel();
-    return {};
-  };
+    return Effect.succeed({});
+  }));
   run.close = cancel;
   return run;
 }

@@ -4,13 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const prelude = require('../android/runtime/source.cjs').read('runtime-prelude.ts')
-  .replace(/^'use strict';\n/, '');
+const {read} = require('../android/runtime/source.cjs');
+const effect = read('effect.js')+'\n'+read('sonic-path.ts').replace(/^'use strict';\n/, '')+'\n';
+const prelude = read('runtime-prelude.ts')
+  .replace(/^'use strict';\n/, '')+'\n'+effect;
 const source = require('../android/runtime/source.cjs').read('cursor.ts')
   .replace(/^'use strict';\n/, '')
   .replace(/async function loadSqliteStore[\s\S]*?^}\n/m, '');
 
-const sandbox = {exports: {}, console, require, path, fs, pathToFileURL: require('node:url').pathToFileURL};
+const sandbox = {exports: {}, process, setTimeout, clearTimeout, setImmediate, AbortController, console, require, path, fs, pathToFileURL: require('node:url').pathToFileURL};
 vm.runInNewContext(`${prelude}\n${source}\nexports.parseActiveRunId=parseActiveRunId;exports.isActiveRunConflict=isActiveRunConflict;`, sandbox);
 const {parseActiveRunId, isActiveRunConflict} = sandbox.exports;
 

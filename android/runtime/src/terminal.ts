@@ -8,10 +8,10 @@ function openTerminals(send: Emit) {
   const bin = path.join(process.env.PREFIX!, 'bin');
   let view: TerminalView | null = null; // The one shell on screen: {id, shell, unread, pending, timer}.
 
-  function checkSize(cols: number, rows: number) {
-    for (const n of [cols, rows]) if (!Number.isInteger(n) || n < 1 || n > 1000) throw Error('Invalid terminal size.');
+  const checkSize = (cols: number, rows: number) => Effect.gen(function*() {
+    for (const n of [cols, rows]) if (!Number.isInteger(n) || n < 1 || n > 1000) return yield* fail('Invalid terminal size.');
     return {cols, rows};
-  }
+  }).pipe(trapped);
   function flush() {
     const {id, pending} = view!;
     view!.timer = null;view!.pending = '';
@@ -54,43 +54,51 @@ function openTerminals(send: Emit) {
     return shell;
   }
   // Setting the size on the terminal itself also signals the program in it.
-  async function resize(shell: TerminalShell) {
-    if (shell.resizing || !shell.tty.endsWith('\n')) return;
+  const stty = (shell: TerminalShell, {cols, rows}: {cols: number; rows: number}) => Effect.callback<void>(resume => {
+    execFile(path.join(bin, 'stty'), ['-F', shell.tty.trim(), 'cols', String(cols), 'rows', String(rows)], () => resume(Effect.void));
+  });
+  // One at a time per shell, ending on the latest size asked for.
+  const applySize = (shell: TerminalShell) => Effect.gen(function*() {
     shell.resizing = true;
     while (shell.applied !== shell.size && shells.get(shell.cwd) === shell) {
       const size = shell.size;
-      await new Promise(done => execFile(path.join(bin, 'stty'), ['-F', shell.tty.trim(), 'cols', size.cols, 'rows', size.rows].map(String), done));
+      yield* stty(shell, size);
       shell.applied = size;
     }
-    shell.resizing = false;
+  }).pipe(Effect.ensuring(Effect.sync(() => {shell.resizing = false;})));
+  function resize(shell: TerminalShell) {
+    if (!shell.resizing && shell.tty.endsWith('\n')) Effect.runFork(applySize(shell));
   }
   function detach() {
     if (!view) return;
     clearTimeout(view.timer as NodeJS.Timeout);
     view.shell.child.stdout!.resume();view = null;
   }
-  const actions: Record<string, (req: BridgeRequest) => void> = {
-    terminal_open({id, cwd, cols, rows}) {
-      const size = checkSize(cols!, rows!);
-      cwd = folder(cwd!);detach();
-      const shell = shells.get(cwd) || start(cwd, size);
+  const actions: Record<string, (req: BridgeRequest) => Effect.Effect<void, Error>> = {
+    terminal_open: ({id, cwd, cols, rows}) => Effect.gen(function*() {
+      const size = yield* checkSize(cols!, rows!), opened = yield* folder(cwd!);
+      detach();
+      const shell = shells.get(opened) || start(opened, size);
       view = {id, shell, unread: 0, pending: '', timer: null};
       send({kind: 'terminal', id, replay: true, data: shell.history});
       shell.size = size;resize(shell);
-    },
-    terminal_input({data}) {if (typeof data === 'string') view!.shell.child.stdin!.write(data);},
-    terminal_resize({cols, rows}) {view!.shell.size = checkSize(cols!, rows!);resize(view!.shell);},
-    terminal_ack({size}) {
+    }),
+    terminal_input: ({data}) => attemptSync(() => {if (typeof data === 'string') view!.shell.child.stdin!.write(data);}),
+    terminal_resize: ({cols, rows}) => Effect.gen(function*() {
+      view!.shell.size = yield* checkSize(cols!, rows!);
+      resize(view!.shell);
+    }),
+    terminal_ack: ({size}) => attemptSync(() => {
       view!.unread -= size!;
       if (view!.unread < TERMINAL_UNREAD/2) view!.shell.child.stdout!.resume();
-    },
-    terminal_detach: detach
+    }),
+    terminal_detach: () => Effect.sync(detach),
   };
   return {
     handles: (type: string) => Object.hasOwn(actions, type),
     request(req: BridgeRequest) {
       // Late requests for a shell that just exited or left the screen are harmless.
-      if (req.type === 'terminal_open' || view?.id === req.id) actions[req.type](req);
+      if (req.type === 'terminal_open' || view?.id === req.id) Effect.runSync(actions[req.type](req));
     },
     // Closing the terminal hangs up whatever runs in it.
     close() {detach();for (const {child} of shells.values()) child.kill('SIGKILL');}

@@ -3,8 +3,12 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const source=require('../android/runtime/source.cjs').read('durable.ts');
-const transcriptEntries=vm.runInNewContext(source+'\ntranscriptEntries;');
+const {read}=require('../android/runtime/source.cjs');
+const effect=[read('effect.js'),read('sonic-path.ts').replace(/^'use strict';\n/,'')].join('\n')+'\n';
+const source=read('durable.ts');
+const globals={process,setTimeout,clearTimeout,setImmediate,AbortController};
+const transcript=vm.runInNewContext(effect+source+'\n({Effect,transcriptEntries});',{...globals});
+const transcriptEntries=(...args)=>transcript.Effect.runPromise(transcript.transcriptEntries(...args));
 const entry=id=>({id,kind:'sonic.legacy',model:[{role:'user',content:String(id)}]});
 const snapshot=(entries,before)=>({entries,before,docs:{}});
 function store(entries) {
@@ -57,14 +61,15 @@ test('empty windows backfill to their boundary and empty histories stay empty',a
 });
 
 // Exercise the actual update/render path, not only its paging helper.
-const updateSource=source.slice(source.indexOf('    async function update('),source.indexOf('    // After a restart'));
+const updateSource=source.slice(source.indexOf('    const update='),source.indexOf('    // After a restart'));
 function renderer(root,initial) {
   const events=[];
-  const apply=vm.runInNewContext(`(function(){
+  const apply=vm.runInNewContext(`${effect}${source}
+  (function(){
     let view=initial,partial='',busy=false,activity='',failed=false,shown=null,pending=null,stopping=false,compacting=false;
     ${updateSource}
-    return update;
-  })()`,{root,initial,transcriptEntries,ctx:{},emit:e=>events.push(e),
+    return (...args)=>Effect.runPromise(update(...args));
+  })()`,{...globals,root,initial,ctx:{},emit:e=>events.push(e),
     state:()=>{},tokens:()=>1,text:()=>'',publishApproval:()=>{},maxImageChars:100000,
     message:(m,history)=>[{kind:'user',body:m.content,history}]});
   return {events,apply};

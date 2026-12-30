@@ -35,47 +35,47 @@ function providerAccounts(encoded: string, control: AsyncIterable<string>) {
     } else if(!data || Array.isArray(data) || Object.keys(data).length) throw Error();
   } catch {throw Error('Invalid saved provider credentials.');}
 
-  let pending: ProviderPending | null | undefined, flow: ProviderFlow | null | undefined, closed=false, queue: Promise<unknown>=Promise.resolve();
+  let pending: ProviderPending | null | undefined, flow: ProviderFlow | null | undefined, closed=false;
   const send=(data: object)=>process.stdout.write(JSON.stringify(data)+'\n');
-  function persist(next: Map<string, ProviderCredential>, provider: string) {
-    if(closed) throw Error('Provider storage unavailable.');
-    return new Promise<void>((resolve,reject)=>{
+  // Hands the whole snapshot to the app, which answers once it is saved.
+  const persist=(next: Map<string, ProviderCredential>, provider: string)=>Effect.suspend(()=>{
+    if(closed) return fail('Provider storage unavailable.');
+    const unsaved=()=>fail('Could not save provider credentials.');
+    return Effect.callback<void, SonicError>(resume=>{
       const id=randomUUID();
-      const timer=setTimeout(()=>pending?.finish(false),15000);
       pending={id,finish(ok: boolean){
-        clearTimeout(timer);pending=null;
-        if(!ok) return reject(Error('Could not save provider credentials.'));
-        entries=next;active=provider;resolve();
+        pending=null;
+        if(!ok) return resume(unsaved());
+        entries=next;active=provider;resume(Effect.void);
       }};
       const data=provider?{provider,credentials:Object.fromEntries(next)}:{};
       send({action:'store',id,payload:Buffer.from(JSON.stringify(data)).toString('base64')});
-    });
-  }
+    }).pipe(Effect.timeoutOrElse({duration:'15 seconds',orElse:()=>{pending=null;return unsaved();}}));
+  });
   // A single encrypted snapshot backs all threads, including delegated agents.
   // Serialize the whole read-modify-write, not just writes: refresh tokens rotate.
-  function serial<T>(fn: () => T | Promise<T>, options?: {signal?: AbortSignal}): Promise<T> {
-    const job=queue.then(()=>{options?.signal?.throwIfAborted();return fn();});
-    queue=job.catch(()=>{});return job;
-  }
+  const writing=Semaphore.makeUnsafe(1);
+  const serial=<T>(work: Effect.Effect<T, Error>, options?: {signal?: AbortSignal})=>
+    attemptSync(()=>options?.signal?.throwIfAborted()).pipe(Effect.andThen(work),writing.withPermits(1));
   const store={
     async read(id: string,options?: {signal?: AbortSignal}) {options?.signal?.throwIfAborted();return entries.get(id);},
     async list() {return [...entries].map(([providerId,c])=>({providerId,type:c.type}));},
     modify(id: string, fn: (credential: ProviderCredential | undefined) => ProviderCredential | undefined | Promise<ProviderCredential | undefined>, options?: {signal?: AbortSignal}) {
-      return serial(async()=>{
-        const credential=await fn(entries.get(id));
+      return Effect.runPromise(serial(Effect.gen(function*() {
+        const credential=yield* attempt(async()=>fn(entries.get(id)));
         if(credential!==undefined) {
-          if(!valid(id) || !usable(credential)) throw Error('Invalid provider credential');
+          if(!valid(id) || !usable(credential)) return yield* fail('Invalid provider credential');
           const next=new Map(entries).set(id,credential);
-          await persist(next,(flow?.login===id || !active)?id:active);
+          yield* persist(next,(flow?.login===id || !active)?id:active);
         }
         return entries.get(id);
-      },options);
+      }),options));
     },
     delete(id: string, options?: {signal?: AbortSignal}) {
-      return serial(async()=>{
+      return Effect.runPromise(serial(Effect.suspend(()=>{
         const next=new Map(entries);next.delete(id);
-        await persist(next,id===active?(next.keys().next().value || ''):active);
-      },options);
+        return persist(next,id===active?(next.keys().next().value || ''):active);
+      }),options));
     }
   };
   function redact(text: string | undefined) {
@@ -85,14 +85,28 @@ function providerAccounts(encoded: string, control: AsyncIterable<string>) {
     }
     return text;
   }
-  async function handle(req: ProviderRequest, current: ProviderFlow) {
+  // A question from Pi's sign-in, answered by the app.
+  const ask=(current: ProviderFlow, question: Record<string, unknown>, signals: (AbortSignal | undefined)[], emit: (event: {action: string; [field: string]: unknown})=>void)=>
+    Effect.callback<string, SonicError>(resume=>{
+      const id=randomUUID(),cancel=()=>finish();
+      function finish(value?: string) {
+        for(const signal of signals) signal?.removeEventListener('abort',cancel);
+        current.question=null;
+        resume(value===undefined ? fail('Prompt cancelled') : Effect.succeed(value));
+      }
+      if(signals.some(signal=>signal?.aborted)) return cancel();
+      current.question={id,finish};
+      for(const signal of signals) signal?.addEventListener('abort',cancel,{once:true});
+      emit({action:'prompt',id,prompt:question});
+    });
+  const handle=(req: ProviderRequest, current: ProviderFlow)=>Effect.suspend(()=>{
     const {provider,method,action}=req as ProviderRequest & {provider: string; method: string},{signal}=current.abort;
     const emit=(event: {action: string; [field: string]: unknown})=>{if(current===flow && !signal.aborted) send({...event,flow:req.flow});};
     let models: ProviderModelRuntime | undefined, runtime: ProviderEngine | undefined, stage='startup';
-    try {
-      ({runtime}=await loadEngine());
-      models=await runtime!.ModelRuntime.create({credentials:store,modelsPath:null,signal});
-      signal.throwIfAborted();
+    return Effect.gen(function*() {
+      ({runtime}=yield* attempt(()=>loadEngine()));
+      models=yield* attempt(()=>runtime!.ModelRuntime.create({credentials:store,modelsPath:null,signal}));
+      yield* attemptSync(()=>signal.throwIfAborted());
       // Pi's Google AI Ultra client is licensed for Pi only. Do not use it here.
       const providers=models.getProviders().filter(p=>valid(p.id) && models!.getModels(p.id).length);
       if(action==='catalog') {
@@ -102,12 +116,12 @@ function providerAccounts(encoded: string, control: AsyncIterable<string>) {
         return;
       }
       const p=providers.find(p=>p.id===provider);
-      if(!p) throw Error();
-      if(action==='use' && entries.has(provider)) await serial(()=>persist(entries,provider),{signal});
-      else if(action==='logout' && entries.has(provider)) await models.logout(provider,{signal});
+      if(!p) return yield* fail('Unknown provider');
+      if(action==='use' && entries.has(provider)) yield* serial(Effect.suspend(()=>persist(entries,provider)),{signal});
+      else if(action==='logout' && entries.has(provider)) yield* attempt(()=>models!.logout(provider,{signal}));
       else if(action==='login' && (method==='oauth' || method==='api_key')) {
         current.login=provider;stage='login';
-        await models.login(provider,method,{
+        yield* attempt(()=>models!.login(provider,method,{
           signal,
           notify(event) {
             if(event.type==='auth_url') stage='callback';
@@ -120,49 +134,41 @@ function providerAccounts(encoded: string, control: AsyncIterable<string>) {
               const preferred=provider==='amazon-bedrock'?'bearer-token':provider==='google-vertex'?'api-key':null;
               if(preferred && prompt.options!.some(o=>o.id===preferred)) return Promise.resolve(preferred);
             }
-            return new Promise<string>((resolve,reject)=>{
-              const id=randomUUID(),cancel=()=>finish();
-              function finish(value?: string) {
-                signal.removeEventListener('abort',cancel);step?.removeEventListener('abort',cancel);
-                current.question=null;
-                if(value===undefined) reject(Error('Prompt cancelled'));else resolve(value);
-              }
-              if(signal.aborted || step?.aborted) return cancel();
-              current.question={id,finish};
-              signal.addEventListener('abort',cancel,{once:true});step?.addEventListener('abort',cancel,{once:true});
-              emit({action:'prompt',id,prompt});
-            });
+            return Effect.runPromise(ask(current,prompt,[signal,step],emit));
           }
-        },{agentName:'Sonic',getDeviceId:()=>req.deviceId});
-      } else throw Error();
+        },{agentName:'Sonic',getDeviceId:()=>req.deviceId}));
+      } else return yield* fail('Unknown request');
       emit({action:'done'});
-    } catch(error) {
-      // Pi may fail to rebuild the throwaway model catalog *after* committing.
-      // The next bridge builds it afresh. Never prompt for a second grant here.
-      if(runtime?.CredentialSynchronizationError && error instanceof runtime.CredentialSynchronizationError &&
-          error.providerId===provider && error.operation===action) emit({action:'done'});
-      else emit({action:'error',...loginFailure(error as ProviderErrorLike,stage)});
-    } finally {
-      if(flow===current) flow=null;
-      await models?.dispose();
-    }
-  }
+    }).pipe(
+      Effect.catchCause(cause=>Effect.sync(()=>{
+        const error=Cause.squash(cause) as ProviderErrorLike & {providerId?: string; operation?: string};
+        // Pi may fail to rebuild the throwaway model catalog *after* committing.
+        // The next bridge builds it afresh. Never prompt for a second grant here.
+        if(runtime?.CredentialSynchronizationError && error instanceof runtime.CredentialSynchronizationError &&
+            error.providerId===provider && error.operation===action) emit({action:'done'});
+        else emit({action:'error',...loginFailure(error,stage)});
+      })),
+      Effect.ensuring(attempt(async()=>{
+        if(flow===current) flow=null;
+        await models?.dispose();
+      }).pipe(Effect.ignore)),
+    );
+  });
   function cancel() {flow?.abort.abort();flow=null;}
-  async function listen() {
-    for await(const line of control) {
-      const req: ProviderControl = JSON.parse(line);
-      if(req.action==='saved') {
-        if(pending && pending.id===req.id) pending.finish(req.ok===true);
-      } else if(req.action==='answer') {
-        if(flow && flow.id===req.flow && flow.question?.id===req.id && typeof req.value==='string') flow.question!.finish(req.value);
-      } else if(req.action==='cancel') {
-        if(flow?.id===req.flow) cancel();
-      } else if(['catalog','login','logout','use'].includes(req.action)) {
-        cancel();flow={id:req.flow,abort:new AbortController()};
-        handle(req,flow).catch(()=>{});
-      }
+  const receive=(line: string)=>decodeJson(objectWith({action:Schema.String}))(line).pipe(Effect.flatMap(decoded=>Effect.gen(function*() {
+    const req=decoded as unknown as ProviderControl;
+    if(req.action==='saved') {
+      if(pending && pending.id===req.id) pending.finish(req.ok===true);
+    } else if(req.action==='answer') {
+      if(flow && flow.id===req.flow && flow.question?.id===req.id && typeof req.value==='string') flow.question!.finish(req.value);
+    } else if(req.action==='cancel') {
+      if(flow?.id===req.flow) cancel();
+    } else if(['catalog','login','logout','use'].includes(req.action)) {
+      cancel();flow={id:req.flow,abort:new AbortController()};
+      yield* Effect.forkDetach(handle(req,flow),{startImmediately:true});
     }
-  }
-  listen().catch(cancel);
+  })));
+  const listen=Effect.suspend(()=>streamOf(control).pipe(Stream.runForEach(receive)));
+  Effect.runFork(listen.pipe(Effect.catch(()=>Effect.sync(cancel))));
   return {store,redact,get provider(){return active;},close(){closed=true;cancel();pending?.finish(false);process.stdin.destroy();}};
 }

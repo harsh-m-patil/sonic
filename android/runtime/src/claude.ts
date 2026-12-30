@@ -89,50 +89,50 @@ function claudeHistory(messages: ClaudeMessage[], format: FmtHelpers) {
 }
 
 // Start Claude without a prompt, so asking it something makes no model request.
-async function claudeProbe<T>(cwd: string | undefined, ask: (probe: ClaudeQuery) => Promise<T>): Promise<T> {
-  const sdk = await loadClaudeSdk();
+const claudeProbeEffect = <T>(cwd: string | undefined, ask: (probe: ClaudeQuery) => Promise<T>) => Effect.gen(function*() {
+  const sdk = yield* loadClaudeSdkEffect;
   let finish!: (value?: unknown) => void;
   const idle = new Promise(resolve => { finish = resolve; });
-  const probe = sdk.query({
-    prompt: (async function* () { await idle; })(),
-    options: {...claudeLaunch(claudeCommand()!), cwd, env: claudeEnv(), settingSources: ['user'], persistSession: false},
-  });
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([ask(probe),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('Claude took too long to start.')), 60_000); })]);
-  } finally {
-    clearTimeout(timer);
-    finish();
-    probe.close();
-  }
+  return yield* Effect.acquireUseRelease(
+    attemptSync(() => sdk.query({
+      prompt: (async function* () { await idle; })(),
+      options: {...claudeLaunch(claudeCommand()!), cwd, env: claudeEnv(), settingSources: ['user'], persistSession: false},
+    })),
+    probe => attempt(() => ask(probe)).pipe(
+      Effect.timeoutOrElse({duration: '1 minute', orElse: () => fail('Claude took too long to start.')})),
+    probe => Effect.sync(() => {finish();probe.close();}),
+  );
+});
+function claudeProbe<T>(cwd: string | undefined, ask: (probe: ClaudeQuery) => Promise<T>): Promise<T> {
+  return Effect.runPromise(claudeProbeEffect(cwd, ask));
 }
 let claudeModels: ClaudeModel[] | undefined;
-async function listClaudeModels(cwd: string) {
-  const init = await claudeProbe(cwd, probe => probe.initializationResult());
-  claudeModels = init.models.map(m => ({
+const listClaudeModelsEffect = (cwd: string) => claudeProbeEffect(cwd, probe => probe.initializationResult()).pipe(
+  Effect.map(init => claudeModels = init.models.map(m => ({
     id: m.value, name: m.displayName || m.value, provider: 'claude', vision: true, auto: !!m.supportsAutoMode,
     levels: m.supportsEffort ? m.supportedEffortLevels || [] : [],
-  }));
-  return claudeModels;
+  }))));
+function listClaudeModels(cwd: string) {
+  return Effect.runPromise(listClaudeModelsEffect(cwd));
 }
 
-async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: HarnessDeps) {
+const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: HarnessDeps) => Effect.gen(function*() {
   const {cwd, session} = thread;
   const {format} = deps;
-  const sdk = await loadClaudeSdk();
+  const sdk = yield* loadClaudeSdkEffect;
   // {sessionId, model, effort}. Without a model, Claude uses the user's own default.
-  let saved = (readMeta(dir, session).claude || {}) as ClaudeSaved;
-  let query: ClaudeQuery | null | undefined, send: (message: ClaudeUserMessage) => void, pumping: Promise<void>, starting: Promise<boolean> | null | undefined;
+  let saved = ((yield* readMeta(dir, session)).claude || {}) as ClaudeSaved;
+  let query: ClaudeQuery | null | undefined, send: (message: ClaudeUserMessage) => void, pumping: Fiber.Fiber<void> | undefined;
   let busy = false, stopping = false, closing = false, problem = '', suggestion = '';
-  let stopTimer: NodeJS.Timeout | undefined;
+  let stopTimer: Fiber.Fiber<void> | undefined;
+  const clearStopTimer = () => stopTimer?.interruptUnsafe();
   const granted = new Set<string>(); // Tools, or all 'edits', allowed until the turn ends.
   const approvals: ClaudeApproval[] = []; // Claude may ask for parallel calls. Show one at a time.
 
-  function save(change: Partial<ClaudeSaved>) {
+  const save = (change: Partial<ClaudeSaved>) => Effect.gen(function*() {
     saved = {...saved, ...change};
-    writeMeta(dir, session, {...readMeta(dir, session), harness: 'claude', claude: saved});
-  }
+    yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), harness: 'claude', claude: saved});
+  }).pipe(trapped);
   const modelOption = () => saved.model && saved.model.id !== 'default' ? saved.model.id : undefined;
 
   const showApproval = () => {
@@ -147,15 +147,15 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
     item.resolve(allow ? {behavior: 'allow', updatedInput: item.input} : {behavior: 'deny', message: deniedNote(item.kind)});
     if (index === 0) showApproval();
   }
-  function canUseTool(tool: string, input: ClaudeToolInput, {signal, title, description, toolUseID}: {signal: AbortSignal; title?: string; description?: string; toolUseID: string}): Promise<ClaudePermission> {
+  const askTool = (tool: string, input: ClaudeToolInput, {signal, title, description, toolUseID}: {signal: AbortSignal; title?: string; description?: string; toolUseID: string}) => Effect.suspend((): Effect.Effect<ClaudePermission> => {
     const kind = claudeKind(tool), key = kind === 'edits' ? kind : tool;
-    if (stopping || closing) return Promise.resolve({behavior: 'deny', message: deniedNote(kind)});
-    if (granted.has(key)) return Promise.resolve({behavior: 'allow', updatedInput: input});
-    return new Promise<ClaudePermission>(resolve => {
+    if (stopping || closing) return Effect.succeed({behavior: 'deny', message: deniedNote(kind)});
+    if (granted.has(key)) return Effect.succeed({behavior: 'allow', updatedInput: input});
+    return Effect.callback<ClaudePermission>(resume => {
       const target = input.command || input.file_path || input.url;
       const shell = kind === 'commands';
       const item: ClaudeApproval = {
-        key, kind, input, resolve, id: session+':'+toolUseID,
+        key, kind, input, resolve: answer => resume(Effect.succeed(answer)), id: session+':'+toolUseID,
         title: shell && claudeTool(format, {name: tool, input}).title,
         action: !shell, grant: tool+' calls', // A grant covers one tool.
         body: shell && target ? target :
@@ -167,25 +167,39 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
       approvals.push(item);
       if (approvals.length === 1) showApproval();
     });
-  }
+  });
+  const canUseTool = (...args: Parameters<typeof askTool>): Promise<ClaudePermission> => Effect.runPromise(askTool(...args));
   // A project's own settings could pre-approve commands or switch the mode.
   // Ask regardless, unless the thread's mode leaves the choice to Claude.
-  const review = async ({tool_name: tool}: ClaudeHookInput) => {
+  const review = ({tool_name: tool}: ClaudeHookInput) => Effect.runPromise(Effect.sync(() => {
     const kind = claudeKind(tool);
     if (thread.mode === 'auto' || !mustAsk(thread.mode, kind)) return {};
     return {hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: granted.has(kind === 'edits' ? kind : tool) ? 'allow' : 'ask',
     }};
-  };
-  async function applyMode(mode: ApprovalMode) {
-    if (mode === 'auto' && saved.model?.auto === false) throw Error(saved.model.name+' does not support auto mode.');
-    await query?.setPermissionMode(CLAUDE_MODES[mode]);
-  }
+  }));
+  const applyMode = (mode: ApprovalMode) => Effect.gen(function*() {
+    if (mode === 'auto' && saved.model?.auto === false) return yield* fail(saved.model.name+' does not support auto mode.');
+    yield* attempt(async () => query?.setPermissionMode(CLAUDE_MODES[mode]));
+  });
 
-  async function start() {
-    if (saved.sessionId) {
-      const past = await sdk.getSessionMessages(saved.sessionId, {dir: cwd, limit: 1}).catch(() => []);
-      if (!past.length) save({sessionId: undefined}); // Stopped before Claude saved anything.
+  // Passes on what Claude says until the query ends.
+  const pump = (own: ClaudeQuery, end: () => void) => streamOf(own as AsyncIterable<ClaudeMessage>).pipe(
+    Stream.runForEach(message => query === own ? receive(message) : Effect.void),
+    Effect.as(''),
+    Effect.catchCause(cause => Effect.succeed((Cause.squash(cause) as Error).message)),
+    Effect.flatMap(failure => Effect.sync(() => {
+      end();
+      if (query !== own) return;
+      query = null;
+      if (busy) settle(failure || 'Claude stopped. Send your message again to resume.');
+    })),
+  );
+  const start = Effect.gen(function*() {
+    const resumed = saved.sessionId;
+    if (resumed) {
+      const past = yield* attempt(() => sdk.getSessionMessages(resumed, {dir: cwd, limit: 1})).pipe(Effect.orElseSucceed(() => []));
+      if (!past.length) yield* save({sessionId: undefined}); // Stopped before Claude saved anything.
     }
     if (stopping || closing) return false;
     const queue: ClaudeUserMessage[] = [];
@@ -220,36 +234,29 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
     }});
     query = own;
     send = message => { queue.push(message); wake(); };
-    pumping = (async () => {
-      let failure = '';
-      try {
-        for await (const message of own) if (query === own) receive(message);
-      } catch (err) {
-        failure = (err as Error).message;
-      }
-      ended = true;
-      wake();
-      if (query !== own) return;
-      query = null;
-      if (busy) settle(failure || 'Claude stopped. Send your message again to resume.');
-    })();
+    pumping = yield* Effect.forkDetach(pump(own, () => {ended = true;wake();}), {startImmediately: true});
     return true;
-  }
+  });
   // A prompt and the context view can both start Claude. Start it once.
-  const ready = async () => !!query || (starting ??= start().finally(() => { starting = null; }));
+  const startOnce = singleFlight(start);
+  const ready = Effect.suspend(() => query ? Effect.succeed(true) : startOnce);
+  const started = Effect.gen(function*() {
+    if (!(yield* ready) || !query) return yield* fail('Claude is stopping. Try again.');
+    return query;
+  });
   // Makes no model request. A passive request does not start Claude either.
-  async function context(passive?: boolean) {
+  const context = (passive?: boolean) => Effect.gen(function*() {
     if (passive && !query) return {used: 0, rows: []};
-    if (!await ready() || !query) throw Error('Claude is stopping. Try again.');
-    const {totalTokens: used, maxTokens: max, categories} = await query.getContextUsage({detail: 'summary'});
+    const own = yield* started;
+    const {totalTokens: used, maxTokens: max, categories} = yield* attempt(() => own.getContextUsage({detail: 'summary'}));
     return {used, max, rows: categories.filter(c => c.kind === 'used'), reserve: categories.find(c => c.kind === 'buffer')?.tokens};
-  }
+  });
   // Makes no model request either.
-  async function offers() {
-    if (!await ready() || !query) throw Error('Claude is stopping. Try again.');
-    const list = (await query.supportedCommands()).filter(c => !CLAUDE_HIDDEN.includes(c.name) && !c.name.startsWith('__'));
+  const offers = Effect.gen(function*() {
+    const own = yield* started;
+    const list = (yield* attempt(() => own.supportedCommands())).filter(c => !CLAUDE_HIDDEN.includes(c.name) && !c.name.startsWith('__'));
     return {skills: list.filter(c => !c.builtin), commands: list.filter(c => c.builtin)};
-  }
+  });
   function stop() {
     const own = query;
     query = null;
@@ -257,7 +264,7 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
   }
 
   function settle(error?: string) {
-    clearTimeout(stopTimer);
+    clearStopTimer();
     const aborted = stopping;
     busy = stopping = false;
     problem = '';
@@ -267,15 +274,15 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
     emit({kind: 'idle', aborted, failed: !!error && !aborted});
   }
 
-  function receive(message: ClaudeMessage) {
+  const receive = (message: ClaudeMessage) => Effect.gen(function*() {
     if (message.session_id && message.type === 'system' && message.subtype === 'init' && message.session_id !== saved.sessionId) {
-      save({sessionId: message.session_id});
+      yield* save({sessionId: message.session_id});
     }
     // Claude's settings or plan can rule out a mode. It then asks first, so say so.
     if (message.subtype === 'init' && message.permissionMode && ['auto', 'full'].includes(thread.mode) &&
         message.permissionMode !== CLAUDE_MODES[thread.mode as ApprovalMode]) {
       emit({kind: 'notice', body: (thread.mode === 'auto' ? 'Auto mode' : 'Full access')+' isn’t available in Claude here. Claude will ask first.'});
-      saveMode(dir, thread, 'ask');
+      yield* saveMode(dir, thread, 'ask');
       state();
     }
     // Claude can start a turn itself, such as when a background command finishes.
@@ -333,122 +340,124 @@ async function openClaude(dir: string, thread: BridgeThread, emit: Emit, deps: H
         break;
       }
     }
-  }
+  });
 
-  async function prompt({message, images}: SonicRequest) {
+  const prompt = ({message, images}: SonicRequest) => Effect.gen(function*() {
     busy = true;
     suggestion = '';
     emit({kind: 'user', body: message ?? '', images});
     if (!query) emit({kind: 'activity', body: 'Starting Claude…', thinking: false});
-    try {
-      if (!await ready()) return settle();
-      send({type: 'user', message: {role: 'user', content: claudeContent(message, images)}, parent_tool_use_id: null});
-    } catch (err) {
-      settle((err as Error).message);
-    }
-  }
+    yield* Effect.gen(function*() {
+      if (!(yield* ready)) return settle();
+      yield* attemptSync(() => send({type: 'user', message: {role: 'user', content: claudeContent(message, images)}, parent_tool_use_id: null}));
+    }).pipe(Effect.catchCause(cause => Effect.sync(() => settle((Cause.squash(cause) as Error).message))));
+  });
 
-  async function abort() {
+  const abort = Effect.gen(function*() {
     if (!busy) return;
     stopping = true;
     for (const item of [...approvals]) answerApproval(item, false);
     const own = query;
     if (!own) return; // prompt() is still starting it and will settle.
     // Claude normally ends the turn itself. Don't leave the thread stuck if it can't.
-    clearTimeout(stopTimer);
-    stopTimer = setTimeout(() => { if (query === own && stopping) { stop(); settle(); } }, 10_000);
-    const receipt = await own.interrupt().catch(() => null);
+    clearStopTimer();
+    stopTimer = Effect.runFork(Effect.sync(() => { if (query === own && stopping) { stop(); settle(); } }).pipe(Effect.delay('10 seconds')));
+    const receipt = yield* attempt(() => own.interrupt()).pipe(Effect.orElseSucceed(() => null));
     // Queued messages would still run after the interrupt. Restarting drops them.
     if (receipt?.still_queued?.length && query === own) {
       stop();
       if (stopping) settle();
     }
-  }
+  });
 
   // Claude stores the conversation, not Sonic. Never let two bridges resume it at once.
-  const lock: import('node:sqlite').DatabaseSync = new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(path.join(dir, `${session}.lock`));
-  try {
-    lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
-  } catch (err) {
-    lock.close();
-    throw err;
-  }
+  const lock = yield* lockSession(path.join(dir, `${session}.lock`));
 
   const state = () => emit({kind: 'state', model: saved.model, level: saved.effort || null, harness: 'claude'});
   // Threads opened before the picker ran still need the catalog.
-  const catalog = async () => claudeModels || listClaudeModels(cwd);
+  const catalog = Effect.suspend(() => claudeModels ? Effect.succeed(claudeModels) : listClaudeModelsEffect(cwd));
 
-  async function replay() {
+  const replay = Effect.gen(function*() {
     state();
-    const past = saved.sessionId ? await sdk.getSessionMessages(saved.sessionId, {dir: cwd}).catch(() => []) : [];
+    const sessionId = saved.sessionId;
+    const past = sessionId ? yield* attempt(() => sdk.getSessionMessages(sessionId, {dir: cwd})).pipe(Effect.orElseSucceed(() => [])) : [];
     const {rows, tokens} = claudeHistory(past, format);
     emit({kind: 'history', partial: false, tokens});
     for (const row of rows) emit(row);
     emit({kind: 'ready', busy, stopping});
     if (!busy && suggestion && thread.suggests?.() !== false) emit({kind: 'suggestion', body: suggestion});
     showApproval();
-  }
+  });
 
-  async function command(req: SonicRequest) {
+  const command = (req: SonicRequest) => Effect.gen(function*() {
     switch (req.type) {
       case 'get_state':
         return state();
       case 'get_available_models':
-        return emit({kind: 'models', models: await catalog()});
+        return emit({kind: 'models', models: yield* catalog});
       case 'get_available_thinking_levels':
         return emit({kind: 'levels', levels: saved.model?.levels || []});
       case 'set_model': {
-        const model = (await catalog()).find(m => m.id === req.modelId);
-        if (!model) throw Error('Unknown model');
+        const model = (yield* catalog).find(m => m.id === req.modelId);
+        if (!model) return yield* fail('Unknown model');
         const effort = model.levels.includes(saved.effort as string) ? saved.effort : undefined;
-        await query?.setModel(model.id === 'default' ? undefined : model.id);
-        if (query && effort !== saved.effort) await query.applyFlagSettings({effortLevel: null});
-        save({model, effort});
+        yield* attempt(async () => query?.setModel(model.id === 'default' ? undefined : model.id));
+        if (query && effort !== saved.effort) yield* attempt(async () => query?.applyFlagSettings({effortLevel: null}));
+        yield* save({model, effort});
         if (thread.mode === 'auto' && !model.auto) {
-          await applyMode('edits');
-          saveMode(dir, thread, 'edits');
+          yield* applyMode('edits');
+          yield* saveMode(dir, thread, 'edits');
         }
         return emit({kind: 'changed'});
       }
       case 'set_thinking_level':
-        if (!saved.model?.levels.includes(req.level as string)) throw Error('Unsupported reasoning level');
-        await query?.applyFlagSettings({effortLevel: req.level});
-        save({effort: req.level});
+        if (!saved.model?.levels.includes(req.level as string)) return yield* fail('Unsupported reasoning level');
+        yield* attempt(async () => query?.applyFlagSettings({effortLevel: req.level}));
+        yield* save({effort: req.level});
         return emit({kind: 'changed'});
       case 'decision': {
         const item = approvals[0];
-        if (!item || item.id !== req.request) throw Error('This approval is no longer pending.');
+        if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
         const all = req.value === 'Allow for task';
         if (all) granted.add(item.key);
         for (const next of all ? approvals.filter(a => a !== item && a.key === item.key) : []) answerApproval(next, true);
         return answerApproval(item, all || req.value === 'Allow once');
       }
       case 'abort':
-        return abort();
+        return yield* abort;
       case 'prompt':
-        if (busy) throw Error('Wait for the current turn to finish or steer.');
-        void prompt(req);
+        if (busy) return yield* fail('Wait for the current turn to finish or steer.');
+        yield* Effect.forkDetach(prompt(req), {startImmediately: true});
         return;
       case 'steer':
-        if (!busy || stopping || !query) throw Error('Claude is not ready for directions. Send it as a message instead.');
-        send({type: 'user', message: {role: 'user', content: claudeContent(req.message, req.images)}, parent_tool_use_id: null, priority: 'next'});
+        if (!busy || stopping || !query) return yield* fail('Claude is not ready for directions. Send it as a message instead.');
+        yield* attemptSync(() => send({type: 'user', message: {role: 'user', content: claudeContent(req.message, req.images)}, parent_tool_use_id: null, priority: 'next'}));
         emit({kind: 'user', body: req.message ?? '', images: req.images});
         return emit({kind: 'steered', id: req.id, queued: true});
     }
-  }
+  });
+
+  const close = Effect.gen(function*() {
+    closing = true;
+    clearStopTimer();
+    for (const item of approvals.splice(0)) item.resolve({behavior: 'deny', message: deniedNote(item.kind)});
+    stop();
+    if (pumping) yield* Fiber.join(pumping);
+  }).pipe(Effect.ensuring(Effect.sync(() => lock.close())));
 
   return {
-    command, replay, context, offers, applyMode,
+    command: (req: SonicRequest) => Effect.runPromise(command(req)),
+    replay: () => Effect.runPromise(replay),
+    context: (passive?: boolean) => Effect.runPromise(context(passive)),
+    offers: () => Effect.runPromise(offers),
+    applyMode: (mode: ApprovalMode) => Effect.runPromise(applyMode(mode)),
     selection: () => ({model: saved.model, level: saved.effort}),
     isBusy: () => busy,
-    close: async () => {
-      closing = true;
-      clearTimeout(stopTimer);
-      for (const item of approvals.splice(0)) item.resolve({behavior: 'deny', message: deniedNote(item.kind)});
-      stop();
-      try { await pumping; } finally { lock.close(); }
-    },
+    close: () => Effect.runPromise(close),
   };
+});
+function openClaude(...args: Parameters<typeof openClaudeEffect>) {
+  return Effect.runPromise(openClaudeEffect(...args));
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

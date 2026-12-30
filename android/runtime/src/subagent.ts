@@ -45,32 +45,34 @@ function harnessReady(id: string, login: BridgeLogin | undefined): boolean | und
 type AgentState = 'ready' | 'signed_out' | 'missing';
 // What the app may offer. Looking must not install anything, so an agent that
 // isn't there is `missing` and is never started.
-async function harnessStatus(id: string, {login, cursorAuth, models}: {login?: BridgeLogin; cursorAuth: ReturnType<typeof createCursorAuth>; models(harness: string): Promise<ModelInfo[]>}): Promise<AgentState> {
+const harnessStatusEffect = (id: string, {login, cursorAuth, models}: {login?: BridgeLogin; cursorAuth: ReturnType<typeof createCursorAuth>; models(harness: string): Promise<ModelInfo[]>}) => Effect.gen(function*() {
   if (id === 'cursor') {
-    const {signedIn, sdkReady} = await cursorAuth.view();
+    const {signedIn, sdkReady} = yield* attempt(() => cursorAuth.view());
     return signedIn ? 'ready' : sdkReady ? 'signed_out' : 'missing';
   }
   if (id === 'claude') {
-    const {installed, signedIn} = await claudeStatus();
+    const {installed, signedIn} = yield* attempt(() => claudeStatus());
     return !installed ? 'missing' : signedIn === false ? 'signed_out' : 'ready';
   }
   if (!harnessReady(id, login)) return 'missing';
   if (id === 'opencode') return 'ready'; // Its server is slow to start, and it has free models.
   if (id === 'antigravity' && !fs.existsSync(agyProfile())) return 'signed_out';
-  try {
-    return (await models(id)).length ? 'ready' : 'signed_out';
-  } catch (err) {
+  return yield* attempt(() => models(id)).pipe(
+    Effect.map(found => found.length ? 'ready' : 'signed_out'),
     // Anything but a sign-out is for the picker to show, not a reason to hide the agent.
-    return /not signed in/i.test((err as Error).message) ? 'signed_out' : 'ready';
-  }
+    Effect.catch(err => Effect.succeed(/not signed in/i.test(err.message) ? 'signed_out' : 'ready')),
+  );
+}) as Effect.Effect<AgentState, Error>;
+function harnessStatus(id: string, deps: Parameters<typeof harnessStatusEffect>[1]): Promise<AgentState> {
+  return Effect.runPromise(harnessStatusEffect(id, deps));
 }
 
 // An agent must not start a large download. Setting the harness up once does that.
-function requireHarness(id: string, deps: SubagentDeps): void {
-  if (!availableHarnesses().includes(id)) throw Error(`Unknown harness. Use one of: ${availableHarnesses().join(', ')}.`);
-  requireAvailable(id);
-  if (!harnessReady(id, deps.login)) throw Error(`${id} is not set up in Sonic. The user can set it up in Settings → Agents.`);
-}
+const requireHarness = (id: string, deps: SubagentDeps) => Effect.gen(function*() {
+  if (!availableHarnesses().includes(id)) return yield* fail(`Unknown harness. Use one of: ${availableHarnesses().join(', ')}.`);
+  yield* requireAvailable(id);
+  if (!harnessReady(id, deps.login)) return yield* fail(`${id} is not set up in Sonic. The user can set it up in Settings → Agents.`);
+}).pipe(trapped);
 
 const modelRef = (m: ModelInfo): string => m.provider+':'+m.id;
 function findModel(models: ModelInfo[], wanted: string): ModelInfo | undefined {
@@ -84,22 +86,25 @@ function findModel(models: ModelInfo[], wanted: string): ModelInfo | undefined {
 const subagentTitle = (task: unknown): string => String(task ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
 
 // Settle everything a child needs up front, so a restarted delegation repeats it exactly.
-async function planSubagents(tasks: SubagentTask[], {session, cwd, lineage, harness, selection, mode}: {session: string; cwd: string; lineage?: BridgeLineage; harness: string; selection: ReturnType<HarnessRuntime['selection']>; mode: string}, deps: SubagentDeps): Promise<SubagentChild[]> {
+const planSubagentsEffect = (tasks: SubagentTask[], {session, cwd, lineage, harness, selection, mode}: {session: string; cwd: string; lineage?: BridgeLineage; harness: string; selection: ReturnType<HarnessRuntime['selection']>; mode: string}, deps: SubagentDeps) => Effect.gen(function*() {
   const depth = (lineage?.self?.depth || 0)+1;
-  if (depth > 2) throw Error('Subagents can nest two levels deep.');
-  if (!Array.isArray(tasks) || !tasks.length || tasks.length > 3) throw Error('Provide one to three tasks.');
-  const children = await Promise.all(tasks.map(async ({task, harness: id = harness, model: wanted}) => {
-    if (typeof task !== 'string' || !task.trim() || task.length > 16000) throw Error('Provide a task up to 16,000 characters for each subagent.');
+  if (depth > 2) return yield* fail('Subagents can nest two levels deep.');
+  if (!Array.isArray(tasks) || !tasks.length || tasks.length > 3) return yield* fail('Provide one to three tasks.');
+  const children = yield* Effect.forEach(tasks, ({task, harness: id = harness, model: wanted}) => Effect.gen(function*() {
+    if (typeof task !== 'string' || !task.trim() || task.length > 16000) return yield* fail('Provide a task up to 16,000 characters for each subagent.');
     let {model, level}: {model?: ModelInfo; level?: string | null} = id === harness ? selection as {model?: ModelInfo; level?: string | null} : {};
-    if (id !== harness) requireHarness(id, deps);
+    if (id !== harness) yield* requireHarness(id, deps);
     if (wanted) {
-      model = findModel(await deps.models(id), String(wanted));
-      if (!model) throw Error(`${id} has no model “${wanted}”. Use subagent_models to find one.`);
+      model = findModel(yield* attempt(() => deps.models(id)), String(wanted));
+      if (!model) return yield* fail(`${id} has no model “${wanted}”. Use subagent_models to find one.`);
     }
     return {session: randomUUID(), parent: session, cwd, depth, time: Date.now(), title: subagentTitle(task), harness: id, model, level,
       approvals: approvalMode(mode, id)}; // Delegating must not get around the parent's approvals.
-  }));
+  }), {concurrency: 'unbounded'});
   return JSON.parse(JSON.stringify(children)) as SubagentChild[]; // Stored as JSON: drop undefined fields.
+});
+function planSubagents(...args: Parameters<typeof planSubagentsEffect>): Promise<SubagentChild[]> {
+  return Effect.runPromise(planSubagentsEffect(...args));
 }
 
 function subagentReports(children: SubagentChild[], results: PromiseSettledResult<string | undefined>[]): SubagentOutcome {
@@ -110,63 +115,64 @@ function subagentReports(children: SubagentChild[], results: PromiseSettledResul
   };
 }
 
-async function describeModels({harness, search = ''}: {harness?: string; search?: string}, deps: SubagentDeps): Promise<SubagentOutcome> {
+const describeModelsEffect = ({harness, search = ''}: {harness?: string; search?: string}, deps: SubagentDeps) => Effect.gen(function*() {
   if (!harness) {
     return {text: enabledHarnesses().map(id => id+(harnessReady(id, deps.login) ? '' : ' (not set up)')).join('\n')};
   }
-  requireHarness(harness, deps);
-  const rows = (await deps.models(harness)).map(m => (harness === 'pi' ? modelRef(m) : m.id)+' — '+m.name)
+  yield* requireHarness(harness, deps);
+  const rows = (yield* attempt(() => deps.models(harness))).map(m => (harness === 'pi' ? modelRef(m) : m.id)+' — '+m.name)
     .filter(row => row.toLowerCase().includes(search.toLowerCase()));
   const more = rows.length-60;
   return {text: rows.slice(0, 60).join('\n')+(more > 0 ? `\n${more} more. Narrow them with search.` : '') || 'No matching models.'};
+});
+function describeModels(...args: Parameters<typeof describeModelsEffect>): Promise<SubagentOutcome> {
+  return Effect.runPromise(describeModelsEffect(...args));
 }
 
 const clipReport = (body: string): string => body.length > 16000 ? body.slice(0, 16000)+'\n… Report truncated' : body || 'Completed without a text reply.';
 
 // Stop waiting when the parent stops. The child itself keeps running.
 function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const stop = () => reject(Error('The parent stopped waiting.'));
-    work.then(resolve, reject).finally(() => signal?.removeEventListener('abort', stop));
-    if (signal?.aborted) stop();
-    else signal?.addEventListener('abort', stop, {once: true});
-  });
+  return Effect.runPromise(Effect.raceFirst(attempt(() => work), parentStopped(signal)));
 }
 
 // Everything subagents add to a Claude, Cursor or OpenCode thread. Pi keeps the same
 // records in its own durable session.
 function subagentHost(dir: string, thread: BridgeThread, emit: Emit, launch: BridgeLaunch, seed: HarnessSeed | undefined, deps: SubagentDeps): {receive(event: SonicEvent): void; attach(opened: HarnessRuntime): BridgeThread} {
   const {session, cwd, harness} = thread;
-  const update = (change: Partial<BridgeMeta>) => writeMeta(dir, session, {...readMeta(dir, session), ...change});
-  if (seed && !readMeta(dir, session).lineage?.self) {
+  const update = (change: Partial<BridgeMeta>) => Effect.gen(function*() {
+    return yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), ...change});
+  }).pipe(trapped);
+  if (seed && !Effect.runSync(readMeta(dir, session)).lineage?.self) {
     const {model, level} = seed.info;
-    update({harness, lineage: {self: seed.info, children: []}, ...(!model ? {} : harness === 'claude' ?
-      {claude: {model, effort: model.levels?.includes(level as string) ? level as string : undefined}} : {modelId: model.id, level})});
+    Effect.runSync(update({harness, lineage: {self: seed.info, children: []}, ...(!model ? {} : harness === 'claude' ?
+      {claude: {model, effort: model.levels?.includes(level as string) ? level as string : undefined}} : {modelId: model.id, level})}));
   }
-  let {lineage = {children: []} as BridgeLineage} = readMeta(dir, session);
+  let {lineage = {children: []} as BridgeLineage} = Effect.runSync(readMeta(dir, session));
   let runtime: HarnessRuntime, turn: BridgeTurn | null | undefined;
 
-  async function delegate(tasks: SubagentTask[], wait?: {signal?: AbortSignal}): Promise<SubagentOutcome> {
-    const children = await planSubagents(tasks, {session, cwd, lineage, harness, selection: runtime.selection(), mode: thread.mode}, deps);
+  const delegate = (tasks: SubagentTask[], signal?: AbortSignal, wait?: {signal?: AbortSignal}) => Effect.gen(function*() {
+    const children = yield* planSubagentsEffect(tasks, {session, cwd, lineage, harness, selection: runtime.selection(), mode: thread.mode}, deps);
     lineage = {...lineage, children: [...lineage.children, ...children]};
-    update({lineage});
-    return subagentReports(children, await Promise.allSettled(children.map((child, i) => launch(child, tasks[i].task as string, wait))));
-  }
-  const run: Record<string, (args: Record<string, unknown>, signal?: AbortSignal) => Promise<SubagentOutcome>> = {
-    subagent: ({tasks}, signal) => delegate(tasks as SubagentTask[], {signal}),
-    subagent_models: args => describeModels(args as {harness?: string; search?: string}, deps),
+    yield* update({lineage});
+    return subagentReports(children, yield* attempt(() => Promise.allSettled(children.map((child, i) => launch(child, tasks[i].task as string, wait)))));
+  });
+  const run: Record<string, (args: Record<string, unknown>, signal?: AbortSignal) => Effect.Effect<SubagentOutcome, Error>> = {
+    subagent: ({tasks}, signal) => delegate(tasks as SubagentTask[], signal, {signal}),
+    subagent_models: args => describeModelsEffect(args as {harness?: string; search?: string}, deps),
   };
   const nested = (lineage.self?.depth as number) >= 2;
-  thread.tools = [...nested ? [] : subagentTools().map(tool => ({...tool, async call(args: Record<string, unknown>, signal?: AbortSignal) {
-    let out: SubagentOutcome;
-    try {out = await run[tool.name](args || {}, signal);} catch (err) {out = {isError: true, text: (err as Error).message};}
-    return {isError: !!out.isError, content: [{type: 'text', text: out.text}]};
-  }})), ...renderTools(cwd)];
+  thread.tools = [...nested ? [] : subagentTools().map(tool => ({...tool,
+    call: (args: Record<string, unknown>, signal?: AbortSignal) => Effect.runPromise(run[tool.name](args || {}, signal).pipe(
+      Effect.catch(err => Effect.succeed<SubagentOutcome>({isError: true, text: err.message})),
+      Effect.map(out => ({isError: !!out.isError, content: [{type: 'text', text: out.text}]})),
+    )),
+  })), ...renderTools(cwd)];
   thread.note = (lineage.self ? SUBAGENT_ROLE : '')+(nested ? '' : SUBAGENT_NOTE)+RENDER_NOTE;
 
   function receive(event: SonicEvent): void {
     const done = turn && event.kind === 'idle' && !event.aborted && !event.failed;
-    if (done) update({report: clipReport(turn!.body || '')}); // Before anyone hears it finished.
+    if (done) Effect.runSync(update({report: clipReport(turn!.body || '')})); // Before anyone hears it finished.
     emit(event.kind === 'state' ? {...event, lineage} : event);
     if (!turn || event.history) return;
     if (event.kind === 'answer') {
@@ -180,44 +186,41 @@ function subagentHost(dir: string, thread: BridgeThread, emit: Emit, launch: Bri
     }
   }
   // A parent repeats an unfinished delegation after a restart. Never redo finished work.
-  async function startTask(task: string): Promise<BridgeSubmission> {
-    const {report, started} = readMeta(dir, session);
+  const startTask = (task: string) => Effect.gen(function*() {
+    const {report, started} = yield* readMeta(dir, session);
     if (report) return {done: Promise.resolve(report)};
-    update({started: true});
+    yield* update({started: true});
     const own = turn = Promise.withResolvers<string>();
     own.promise.catch(() => {});
-    try {
-      await runtime.command({type: 'prompt', message: started ?
-        'Sonic restarted while you were working, so some of this may already be done. Continue the task and report:\n\n'+task : task});
-    } catch (err) {
-      turn = null;
-      throw err;
-    }
+    yield* attempt(() => runtime.command({type: 'prompt', message: started ?
+      'Sonic restarted while you were working, so some of this may already be done. Continue the task and report:\n\n'+task : task})).pipe(
+      Effect.onError(() => Effect.sync(() => {turn = null;})));
     return {done: own.promise};
-  }
+  });
   return {
     receive,
     attach(opened: HarnessRuntime) {
       runtime = opened;
-      return {...opened, startTask, report: ({done}: BridgeSubmission) => done, async command(req: BridgeRequest) {
-        return req.type === 'subagent' ? manualSubagent(delegate([subagentRequest(req)])) : opened.command(req);
-      }} as BridgeThread;
+      return {...opened, startTask: (task: string) => Effect.runPromise(startTask(task)), report: ({done}: BridgeSubmission) => done,
+        async command(req: BridgeRequest) {
+          return req.type === 'subagent' ? manualSubagent(Effect.runPromise(delegate([subagentRequest(req)]))) : opened.command(req);
+        }} as BridgeThread;
     },
   };
 }
 
-async function manualSubagent(started: Promise<SubagentOutcome>): Promise<void> {
-  const {isError, text} = await started;
-  if (isError) throw Error(text.replace(/^.*?Failed: /, ''));
+function manualSubagent(started: Promise<SubagentOutcome>): Promise<void> {
+  return Effect.runPromise(attempt(() => started).pipe(
+    Effect.flatMap(({isError, text}) => isError ? fail(text.replace(/^.*?Failed: /, '')) : Effect.void)));
 }
 const subagentRequest = ({message, harness, model}: BridgeRequest) => ({task: message, harness, model: model && modelRef(model)});
 
 // Just enough MCP to list and call the tools, over any transport.
 function subagentRpc(tools: SonicTool[]) {
   const calls = new Map<unknown, AbortController>();
-  return async ({id, method, params}: BridgeRpc): Promise<BridgeRpcReply | undefined> => {
+  const answer = ({id, method, params}: BridgeRpc) => Effect.gen(function*() {
     if (method === 'notifications/cancelled') calls.get(params?.requestId)?.abort();
-    if (id === undefined) return;
+    if (id === undefined) return undefined;
     let result: Record<string, unknown> = {};
     if (method === 'initialize') {
       result = {protocolVersion: params!.protocolVersion, capabilities: {tools: {}}, serverInfo: {name: 'sonic', version: '1'}};
@@ -227,48 +230,59 @@ function subagentRpc(tools: SonicTool[]) {
       const tool = tools.find(t => t.name === params!.name), stop = new AbortController();
       if (!tool) return {jsonrpc: '2.0', id, error: {code: -32602, message: 'Unknown tool'}};
       calls.set(id, stop);
-      try {result = await tool.call(params!.arguments as Record<string, unknown>, stop.signal);} finally {calls.delete(id);}
+      result = yield* attempt(() => tool.call(params!.arguments as Record<string, unknown>, stop.signal)).pipe(
+        Effect.ensuring(Effect.sync(() => calls.delete(id))));
     } else if (method !== 'ping') return {jsonrpc: '2.0', id, error: {code: -32601, message: 'Unknown method'}};
     return {jsonrpc: '2.0', id, result};
-  };
+  });
+  return (message: BridgeRpc): Promise<BridgeRpcReply | undefined> => Effect.runPromise(answer(message));
 }
 
 // OpenCode runs in another process. Give each thread its own secret on one loopback server.
-let subagentPort: Promise<number> | undefined;
 const subagentRoutes = new Map<string | undefined, ReturnType<typeof subagentRpc>>();
-async function subagentEndpoint(tools: SonicTool[]) {
-  subagentPort ??= new Promise<number>((resolve, reject) => {
-    const server = (require('node:http') as typeof import('node:http')).createServer((req, res) => answerMcp(req, res).catch(() => res.destroy()));
-    server.on('connection', socket => socket.unref()); // Never keep a finished bridge alive.
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve((server.address() as import('node:net').AddressInfo).port));
-    server.unref();
+const listenForSubagents = Effect.callback<number, Error>(resume => {
+  const server = (require('node:http') as typeof import('node:http')).createServer((req, res) => {
+    Effect.runPromise(answerMcp(req, res)).catch(() => res.destroy());
   });
-  const url = `http://127.0.0.1:${await subagentPort}/`, key = 'Bearer '+randomUUID()+randomUUID();
-  subagentRoutes.set(key, subagentRpc(tools));
-  return {url, headers: {Authorization: key}, close: () => subagentRoutes.delete(key)};
+  server.on('connection', socket => socket.unref()); // Never keep a finished bridge alive.
+  server.once('error', error => resume(Effect.fail(error)));
+  server.listen(0, '127.0.0.1', () => resume(Effect.succeed((server.address() as import('node:net').AddressInfo).port)));
+  server.unref();
+});
+const subagentPort = Effect.runSync(Effect.cached(listenForSubagents));
+function subagentEndpoint(tools: SonicTool[]) {
+  return Effect.runPromise(subagentPort.pipe(Effect.map(port => {
+    const url = `http://127.0.0.1:${port}/`, key = 'Bearer '+randomUUID()+randomUUID();
+    subagentRoutes.set(key, subagentRpc(tools));
+    return {url, headers: {Authorization: key}, close: () => subagentRoutes.delete(key)};
+  })));
 }
 
-async function answerMcp(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) {
+const answerMcp = (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Effect.gen(function*() {
   const rpc = subagentRoutes.get(req.headers.authorization);
-  if (!rpc || req.method !== 'POST') return res.writeHead(rpc ? 405 : 401).end();
-  let body = '';
-  req.setEncoding('utf8');
-  for await (const chunk of req as AsyncIterable<string>) if ((body += chunk).length > 1e6) return res.writeHead(413).end();
-  const message = JSON.parse(body) as BridgeRpc;
+  if (!rpc || req.method !== 'POST') {res.writeHead(rpc ? 405 : 401).end();return;}
+  const body = yield* attempt(async () => {
+    let text = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req as AsyncIterable<string>) if ((text += chunk).length > 1e6) return null;
+    return text;
+  });
+  if (body === null) {res.writeHead(413).end();return;}
+  const message = yield* attemptSync(() => JSON.parse(body) as BridgeRpc);
   if (message.id === undefined) {
-    await rpc(message);
-    return res.writeHead(202).end();
+    yield* attempt(() => rpc(message));
+    res.writeHead(202).end();
+    return;
   }
   // Reports take minutes. Comments stop the client from timing out the response.
   res.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache'});
   res.write(': ok\n\n');
-  const ping = setInterval(() => res.write(': ok\n\n'), 15000);
   res.once('close', () => {
-    clearInterval(ping);
     if (!res.writableEnded) void rpc({method: 'notifications/cancelled', params: {requestId: message.id}});
   });
-  res.end('event: message\ndata: '+JSON.stringify(await rpc(message))+'\n\n');
-}
+  const ping = Effect.sync(() => res.write(': ok\n\n')).pipe(Effect.delay('15 seconds'), Effect.forever);
+  const reply = yield* Effect.raceFirst(attempt(() => rpc(message)), ping);
+  res.end('event: message\ndata: '+JSON.stringify(reply)+'\n\n');
+});
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

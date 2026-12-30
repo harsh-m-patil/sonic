@@ -1,10 +1,9 @@
 'use strict';
 // Local Cursor agent via @cursor/sdk (t3code CursorAgentSdk pattern: create/resume, onDelta, onToolApproval).
-function loadSqliteStore(home?: string): Promise<CursorSqliteModule>;
-async function loadSqliteStore(): Promise<CursorSqliteModule> {
-  await ensureCursorSdkInstalled();
-  return import(pathToFileURL(cursorSdkEntry('sqlite.js')).href);
-}
+const loadSqliteStore = Effect.gen(function*() {
+  yield* installCursorSdk;
+  return yield* importModule<CursorSqliteModule>(cursorSdkEntry('sqlite.js'));
+});
 
 function toolResultBody(toolCall: {result?: CursorToolResult} | undefined): string {
   const result = toolCall?.result;
@@ -63,38 +62,28 @@ function isAbortError(err: unknown): boolean {
   return false;
 }
 
-async function cancelRunHandle(run: CursorRunHandle): Promise<void> {
-  try {
-    await run.cancel();
-  } catch (err) {
-    if (!isAbortError(err)) throw err;
-  }
-}
+const cancelRunHandle = (run: CursorRunHandle) => attempt(() => run.cancel()).pipe(
+  Effect.catchIf(isAbortError, () => Effect.void));
 
 function isRunningRunStatus(status: string | undefined): boolean {
   return status === 'running' || status === 'RUNNING';
 }
 
 // Local stores list runs oldest-first; walk every page (t3 CursorAgentSdk pattern).
-async function cancelRunningRuns(Agent: CursorAgentApi, agentId: string, apiKey: string) {
+// Best effort: whatever can't be listed or cancelled is left.
+const cancelRunningRuns = (Agent: CursorAgentApi, agentId: string, apiKey: string) => Effect.gen(function*() {
   let cursor: string | undefined;
-  try {
-    do {
-      const page = await Agent.listRuns(agentId, {
-        apiKey,
-        ...(cursor === undefined ? {} : {cursor}),
-      });
-      for (const run of page?.items ?? []) {
-        const id = run.id ?? run.runId;
-        if (!id || !isRunningRunStatus(run.status)) continue;
-        try {
-          await Agent.cancelRun(id, {apiKey});
-        } catch {}
-      }
-      cursor = page?.nextCursor ?? page?.next;
-    } while (cursor !== undefined);
-  } catch {}
-}
+  do {
+    const after = cursor === undefined ? {} : {cursor};
+    const page = yield* attempt(() => Agent.listRuns(agentId, {apiKey, ...after}));
+    for (const run of page?.items ?? []) {
+      const id = run.id ?? run.runId;
+      if (!id || !isRunningRunStatus(run.status)) continue;
+      yield* Effect.ignore(attempt(() => Agent.cancelRun(id, {apiKey})));
+    }
+    cursor = page?.nextCursor ?? page?.next;
+  } while (cursor !== undefined);
+}).pipe(Effect.ignore);
 
 function mergeInterruptedPrompt(interrupted: CursorPrompt | null, message: string | undefined, images: ImageBlock[] | undefined): CursorPrompt {
   if (!interrupted) return {message: message ?? '', images};
@@ -178,26 +167,23 @@ function cursorContext(bytes: Uint8Array | undefined, lastCall: number): {used: 
   return {used: used[0] as number, max: max?.[0] as number | undefined, rows};
 }
 
-async function listCursorModels(Cursor: CursorClient, apiKey: string): Promise<CursorModel[]> {
-  const list = await Cursor.models.list({apiKey});
-  return list.map(m => ({
+const listCursorModels = (Cursor: CursorClient, apiKey: string) => attempt(() => Cursor.models.list({apiKey})).pipe(
+  Effect.map((list): CursorModel[] => list.map(m => ({
     id: m.id,
     name: m.name || m.id,
     provider: 'cursor',
     vision: m.capabilities?.includes('image') || m.supportsImages === true,
-  }));
-}
+  }))));
 
-async function openCursor(dir: string, thread: SonicThread, emit: Emit, deps: CursorOpenDeps): Promise<HarnessRuntime> {
+const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: CursorOpenDeps) => Effect.gen(function*() {
   const {cwd, session} = thread;
   const {format, cursorAuth, home} = deps;
-  const apiKey = await cursorAuth.requireApiKey();
-  const sdk = await loadCursorSdk();
-  const {Agent, Cursor} = sdk;
-  const {SqliteLocalAgentStore} = await loadSqliteStore(home);
-  const meta = readMeta(dir, session) as CursorMeta;
+  const apiKey = yield* attempt(() => cursorAuth.requireApiKey());
+  const {Agent, Cursor} = yield* loadCursorSdkEffect;
+  const {SqliteLocalAgentStore} = yield* loadSqliteStore;
+  const meta = (yield* readMeta(dir, session)) as CursorMeta;
   const stateRoot = path.join(dir, 'cursor-state');
-  const store = await SqliteLocalAgentStore.open({workspaceRef: cwd, stateRoot});
+  const store = yield* attempt(() => SqliteLocalAgentStore.open({workspaceRef: cwd, stateRoot}));
 
   let modelId = meta.modelId || 'auto';
   let modelRecord: CursorModel | undefined;
@@ -211,7 +197,7 @@ async function openCursor(dir: string, thread: SonicThread, emit: Emit, deps: Cu
   let threadTokens = 0, turnTokens = 0;
   let lastCall = 0;
   let closing = false;
-  let interruptedPrompt: CursorPrompt | null = (readMeta(dir, session) as CursorMeta).interruptedPrompt ?? null;
+  let interruptedPrompt: CursorPrompt | null = ((yield* readMeta(dir, session)) as CursorMeta).interruptedPrompt ?? null;
   let lastOutboundPrompt: CursorPrompt | null = null;
 
   const instructions =
@@ -236,66 +222,68 @@ async function openCursor(dir: string, thread: SonicThread, emit: Emit, deps: Cu
     if (kind === 'delete') return {...editReview(cwd, request.path, []), title: 'Delete '+path.basename(request.path!)};
     return {action: true, grant: 'other actions', body: kind+': '+(request.path || JSON.stringify(request).slice(0, 2000))};
   }
-  const toolApproval = () => async (request: CursorApprovalRequest, {signal}: {signal?: AbortSignal} = {}): Promise<CursorApprovalDecision> => {
+  const askApproval = (request: CursorApprovalRequest, signal?: AbortSignal) => Effect.suspend((): Effect.Effect<CursorApprovalDecision> => {
     const kind = ({shell: 'commands', write: 'edits', delete: 'edits'} as Partial<Record<string, string>>)[request.kind] || 'actions';
-    if (granted.has(kind) || !mustAsk(thread.mode, kind)) return {kind: 'approved'};
-    if (stopping || closing) return {kind: 'rejected', reason: deniedNote(kind)};
-    return new Promise<CursorApprovalDecision>(resolve => {
-      const item: CursorApprovalItem = {id: session+':'+(request.toolCallId || randomUUID()), kind, card: approvalCard(request), resolve};
+    if (granted.has(kind) || !mustAsk(thread.mode, kind)) return Effect.succeed({kind: 'approved'});
+    if (stopping || closing) return Effect.succeed({kind: 'rejected', reason: deniedNote(kind)});
+    return Effect.callback<CursorApprovalDecision>(resume => {
+      const item: CursorApprovalItem = {id: session+':'+(request.toolCallId || randomUUID()), kind, card: approvalCard(request),
+        resolve: decision => resume(Effect.succeed(decision))};
       signal?.addEventListener('abort', () => answerApproval(item, false), {once: true});
       approvals.push(item);
       if (approvals.length === 1) showApproval();
     });
-  };
+  });
+  const toolApproval = () => (request: CursorApprovalRequest, {signal}: {signal?: AbortSignal} = {}): Promise<CursorApprovalDecision> =>
+    Effect.runPromise(askApproval(request, signal));
 
-  const listModels = () => listCursorModels(Cursor, apiKey);
+  const listModels = listCursorModels(Cursor, apiKey);
 
-  function pickLocalModelId(models: CursorModel[], preferred: string | undefined): string {
+  const pickLocalModelId = (models: CursorModel[], preferred: string | undefined) => Effect.gen(function*() {
     if (!models.length) {
-      throw Error('No Cursor models are available. Check sign-in and network access from Termux.');
+      return yield* fail('No Cursor models are available. Check sign-in and network access from Termux.');
     }
     if (preferred && preferred !== 'auto' && models.some(m => m.id === preferred)) return preferred;
     const named = models.find(m => m.id === 'composer-2') || models.find(m => /composer/i.test(m.id));
     return named?.id || models[0].id;
-  }
+  }).pipe(trapped);
 
-  function modelOptions(): CursorAgentOptions {
+  const modelOptions = () => Effect.gen(function*() {
     if (!modelId || modelId === 'auto') {
-      throw Error('Cursor model not selected. Open Model settings or reopen the thread.');
+      return yield* fail('Cursor model not selected. Open Model settings or reopen the thread.');
     }
     const local = {cwd, store, settingSources: ['project'], onToolApproval: toolApproval(), customTools};
     return {apiKey, local, instructions, model: {id: modelId}};
-  }
+  }).pipe(trapped);
 
   function sendOptions(overrides: Partial<CursorSendOptions> = {}): CursorSendOptions {
     const {local, model, ...rest} = overrides;
     return {
-      onDelta: async ({update}: {update: CursorUpdate}) => applyUpdate(update),
+      onDelta: ({update}: {update: CursorUpdate}) => Effect.runPromise(applyUpdate(update)),
       model: model ?? {id: modelId},
       ...rest,
       local: {onToolApproval: toolApproval(), ...local},
     };
   }
 
-  async function openAgent(): Promise<CursorAgent> {
-    const options = modelOptions();
+  const openAgent = Effect.gen(function*() {
+    const options = yield* modelOptions();
     let instance: CursorAgent | undefined;
-    if (meta.agentId) {
-      try {
-        instance = await Agent.resume(meta.agentId, options);
-      } catch (err) {
-        if ((err as SonicErrorLike | undefined)?.name !== 'AgentNotFoundError') throw err;
-      }
+    const previous = meta.agentId;
+    if (previous) {
+      instance = yield* attempt(() => Agent.resume(previous, options)).pipe(
+        Effect.catchIf(err => err.name === 'AgentNotFoundError', () => Effect.succeed(undefined)));
     }
     if (!instance) {
-      instance = await Agent.create(options);
-      writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', agentId: instance.agentId, modelId});
+      instance = yield* attempt(() => Agent.create(options));
+      const {agentId} = instance;
+      yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), harness: 'cursor', agentId, modelId});
     }
-    await cancelRunningRuns(Agent, instance.agentId, apiKey);
+    yield* cancelRunningRuns(Agent, instance.agentId, apiKey);
     return instance;
-  }
+  });
 
-  function applyUpdate(update: CursorUpdate): void {
+  const applyUpdate = (update: CursorUpdate) => Effect.gen(function*() {
     switch (update.type) {
       case 'text-delta': {
         const {partial: next, delta} = cursorTextDelta(partial, update.text);
@@ -323,28 +311,28 @@ async function openCursor(dir: string, thread: SonicThread, emit: Emit, deps: Cu
           const used = cursorUsage(u), count = used.input+used.output+used.cacheRead+used.cacheWrite;
           threadTokens += count;
           turnTokens += count;
-          if (count) recordUsage({harness: 'cursor', session, model: modelId, ...used});
+          if (count) yield* recordUsage({harness: 'cursor', session, model: modelId, ...used});
         }
         break;
       }
       default:
         break;
     }
-  }
+  });
 
-  function clearInterruptedPrompt(): void {
+  const clearInterruptedPrompt = () => Effect.gen(function*() {
     if (!interruptedPrompt) return;
     interruptedPrompt = null;
-    const meta = readMeta(dir, session) as CursorMeta;
+    const meta = (yield* readMeta(dir, session)) as CursorMeta;
     if (!meta.interruptedPrompt) return;
     const {interruptedPrompt: dropped, ...rest} = meta;
-    writeMeta(dir, session, rest);
-  }
+    yield* writeMeta(dir, session, rest);
+  }).pipe(trapped);
 
-  function persistInterruptedPrompt(record: CursorPrompt): void {
+  const persistInterruptedPrompt = (record: CursorPrompt) => Effect.gen(function*() {
     interruptedPrompt = record;
-    writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', interruptedPrompt: record});
-  }
+    yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), harness: 'cursor', interruptedPrompt: record});
+  }).pipe(trapped);
 
   function rejectApprovals(): void {
     for (const item of approvals.splice(0)) item.resolve({kind: 'rejected', reason: deniedNote(item.kind)});
@@ -357,75 +345,64 @@ async function openCursor(dir: string, thread: SonicThread, emit: Emit, deps: Cu
     return tokens;
   }
 
-  async function runToIdle(run: CursorRunHandle): Promise<void> {
+  const runToIdle = (run: CursorRunHandle) => Effect.suspend(() => {
     activeRun = run;
     busy = true;
     let turnFailed = false;
     let aborted = stopping;
-    try {
-      const result = await run.wait();
-      aborted = stopping || result?.status === 'cancelled';
-      if (result?.status === 'error' && result.error && !aborted) {
-        turnFailed = true;
-        emit({kind: 'answer', body: '', error: result.error.message || String(result.error), tokens: unsentTokens()});
-      } else if (!aborted) {
-        const text = cursorFinalAnswerText(partial, result);
-        if (text || turnTokens) emit({kind: 'answer', body: text || '', tokens: unsentTokens()});
-      }
-    } finally {
-      activeRun = undefined;
-      busy = false;
-      granted.clear();
-      rejectApprovals();
-      if (aborted && lastOutboundPrompt) persistInterruptedPrompt(lastOutboundPrompt);
-      else if (!turnFailed && !aborted) {
-        lastOutboundPrompt = null;
-        clearInterruptedPrompt();
-      }
-      emit({kind: 'idle', aborted, failed: turnFailed && !aborted});
-      stopping = false;
-    }
-  }
+    return attempt(() => run.wait()).pipe(
+      Effect.flatMap(result => attemptSync(() => {
+        aborted = stopping || result?.status === 'cancelled';
+        if (result?.status === 'error' && result.error && !aborted) {
+          turnFailed = true;
+          emit({kind: 'answer', body: '', error: result.error.message || String(result.error), tokens: unsentTokens()});
+        } else if (!aborted) {
+          const text = cursorFinalAnswerText(partial, result);
+          if (text || turnTokens) emit({kind: 'answer', body: text || '', tokens: unsentTokens()});
+        }
+      })),
+      Effect.ensuring(Effect.gen(function*() {
+        activeRun = undefined;
+        busy = false;
+        granted.clear();
+        rejectApprovals();
+        if (aborted && lastOutboundPrompt) yield* persistInterruptedPrompt(lastOutboundPrompt);
+        else if (!turnFailed && !aborted) {
+          lastOutboundPrompt = null;
+          yield* clearInterruptedPrompt();
+        }
+        emit({kind: 'idle', aborted, failed: turnFailed && !aborted});
+        stopping = false;
+      }).pipe(trapped, Effect.orDie)),
+    );
+  });
 
-  async function startSend(payload: CursorUserContent, opts: CursorSendOptions): Promise<CursorRunHandle> {
-    try {
-      return await agent.send(payload, opts);
-    } catch (err) {
-      if (!isActiveRunConflict(err)) throw err;
-      const stale = parseActiveRunId((err as SonicErrorLike | undefined)?.message);
-      if (stale) {
-        try {
-          await Agent.cancelRun(stale, {apiKey});
-        } catch {}
-      } else {
-        await cancelRunningRuns(Agent, agent.agentId, apiKey);
-      }
-      return await agent.send(payload, {
-        ...opts,
-        local: {...opts.local, force: true},
-      });
-    }
-  }
+  const startSend = (payload: CursorUserContent, opts: CursorSendOptions) => attempt(() => agent.send(payload, opts)).pipe(
+    Effect.catchIf(isActiveRunConflict, err => Effect.gen(function*() {
+      const stale = parseActiveRunId(err.message);
+      if (stale) yield* Effect.ignore(attempt(() => Agent.cancelRun(stale, {apiKey})));
+      else yield* cancelRunningRuns(Agent, agent.agentId, apiKey);
+      return yield* attempt(() => agent.send(payload, {...opts, local: {...opts.local, force: true}}));
+    })),
+  );
 
-  async function sendTurn(message: string | undefined, images: ImageBlock[] | undefined, steer: boolean): Promise<void> {
-    if (steer && images?.length) {
-      throw Error('Steer cannot attach images. Wait for the turn to finish, then send them.');
-    }
+  const sendTurn = (message: string | undefined, images: ImageBlock[] | undefined, steer: boolean) => Effect.gen(function*() {
+    if (steer && images?.length) return yield* fail('Steer cannot attach images. Wait for the turn to finish, then send them.');
     const payload = sdkUserContent(message, images);
-    if (steer && activeRun) {
+    const running = activeRun;
+    if (steer && running) {
       const text = typeof payload === 'string' ? payload : payload.text;
-      if (!text.trim()) throw Error('Steer requires non-empty text.');
-      const outcome = await activeRun.steer(text);
+      if (!text.trim()) return yield* fail('Steer requires non-empty text.');
+      const outcome = yield* attempt(() => running.steer(text));
       if (outcome === 'complete_delivered') return;
-      if (outcome && typeof outcome === 'object' && outcome.run) return runToIdle(outcome.run);
+      if (outcome && typeof outcome === 'object' && outcome.run) yield* runToIdle(outcome.run);
       return;
     }
-    if (busy) throw Error('Wait for the current turn to finish or steer.');
+    if (busy) return yield* fail('Wait for the current turn to finish or steer.');
     partial = '';
     busy = true;
-    const run = await startSend(payload, sendOptions());
-    await runToIdle(run);
-  }
+    yield* runToIdle(yield* startSend(payload, sendOptions()));
+  });
 
   function emitUserTurn(message: string | undefined, images: ImageBlock[] | undefined): void {
     const row: SonicEvent = {kind: 'user', body: message ?? ''};
@@ -449,28 +426,22 @@ async function openCursor(dir: string, thread: SonicThread, emit: Emit, deps: Cu
       body: steering ? 'Steering…' : 'Waiting for the model…',
       thinking: false,
     });
-    void sendTurn(outbound.message, outbound.images, steering).then(
-      () => {
-        if (steering) emit({kind: 'steered', id, queued: true});
-      },
-      (err: Error) => {
-        if (!stopping) failTurn(err);
-      },
-    );
+    Effect.runFork(sendTurn(outbound.message, outbound.images, steering).pipe(
+      Effect.tap(() => Effect.sync(() => { if (steering) emit({kind: 'steered', id, queued: true}); })),
+      Effect.catchCause(cause => Effect.sync(() => { if (!stopping) failTurn(Cause.squash(cause) as Error); })),
+    ));
   }
 
-  const lockFile = path.join(dir, `${session}.lock`);
-  const lock: SqliteDatabaseLike = new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(lockFile);
-  try {
-    lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
-    const models = await listModels();
-    const picked = pickLocalModelId(models, modelId);
+  const lock = yield* lockSession(path.join(dir, `${session}.lock`));
+  return yield* Effect.gen(function*() {
+    const models = yield* listModels;
+    const picked = yield* pickLocalModelId(models, modelId);
     if (picked !== modelId) {
       modelId = picked;
-      writeMeta(dir, session, {...readMeta(dir, session), harness: 'cursor', modelId});
+      yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), harness: 'cursor', modelId});
     }
     modelRecord = models.find(m => m.id === modelId);
-    agent = await openAgent();
+    agent = yield* openAgent;
 
     const state = () => emit({
       kind: 'state',
@@ -479,57 +450,58 @@ async function openCursor(dir: string, thread: SonicThread, emit: Emit, deps: Cu
       harness: 'cursor',
     });
 
-    async function replay() {
+    const replay = Effect.gen(function*() {
       state();
       unsentTokens(); // The total below includes them.
       emit({kind: 'history', partial: false, tokens: threadTokens});
-      try {
-        const messages = await Agent.messages.list(agent.agentId, {cwd});
-        for (const msg of messages) {
-          for (const row of rowsFromSdkMessage(msg, format, true)) emit(row);
-        }
-      } catch {}
+      yield* attempt(() => Agent.messages.list(agent.agentId, {cwd})).pipe(
+        Effect.flatMap(messages => attemptSync(() => {
+          for (const msg of messages) {
+            for (const row of rowsFromSdkMessage(msg, format, true)) emit(row);
+          }
+        })),
+        Effect.ignore);
       if (!busy && typeof agent.resumeTurn === 'function') {
-        try {
-          const run = await agent.resumeTurn(sendOptions());
+        const run = yield* attempt(() => agent.resumeTurn!(sendOptions())).pipe(
+          Effect.catch(() => cancelRunningRuns(Agent, agent.agentId, apiKey).pipe(Effect.as(undefined))));
+        if (run) {
           emit({kind: 'ready', busy: true, stopping});
-          void runToIdle(run);
+          yield* Effect.forkDetach(Effect.ignoreCause(runToIdle(run)), {startImmediately: true});
           return;
-        } catch {
-          await cancelRunningRuns(Agent, agent.agentId, apiKey);
         }
       }
       emit({kind: 'ready', busy, stopping});
       showApproval();
-    }
+    });
 
-    async function context() {
+    const context = Effect.gen(function*() {
       const {agentId} = agent;
-      const blobId = (await store.agents.get({agentId}))?.latestCheckpoint?.rootBlobId;
-      return cursorContext(blobId && await store.checkpoints.get({agentId, blobId}) || undefined, lastCall);
-    }
+      const blobId = (yield* attempt(() => store.agents.get({agentId})))?.latestCheckpoint?.rootBlobId;
+      const checkpoint = blobId ? yield* attempt(() => store.checkpoints.get({agentId, blobId})) : undefined;
+      return cursorContext(checkpoint || undefined, lastCall);
+    });
 
-    async function command(req: SonicRequest) {
+    const command = (req: SonicRequest) => Effect.gen(function*() {
       switch (req.type) {
         case 'get_state':
           return state();
         case 'get_available_models':
-          return emit({kind: 'models', models: await listModels()});
+          return emit({kind: 'models', models: yield* listModels});
         case 'get_available_thinking_levels':
           return emit({kind: 'levels', levels: []});
         case 'set_model': {
-          const m = (await listModels()).find(x => x.id === req.modelId);
-          if (!m) throw Error('Unknown model');
+          const m = (yield* listModels).find(x => x.id === req.modelId);
+          if (!m) return yield* fail('Unknown model');
           modelId = m.id;
           modelRecord = m;
-          writeMeta(dir, session, {...readMeta(dir, session), modelId});
+          yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), modelId});
           return emit({kind: 'changed'});
         }
         case 'set_thinking_level':
           return;
         case 'decision': {
           const item = approvals[0];
-          if (!item || item.id !== req.request) throw Error('This approval is no longer pending.');
+          if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
           const all = req.value === 'Allow for task';
           if (all) granted.add(item.kind);
           for (const next of all ? approvals.filter(a => a !== item && a.kind === item.kind) : []) answerApproval(next, true);
@@ -539,42 +511,41 @@ async function openCursor(dir: string, thread: SonicThread, emit: Emit, deps: Cu
           stopping = true;
           granted.clear();
           rejectApprovals();
-          if (activeRun) await cancelRunHandle(activeRun);
-          else await cancelRunningRuns(Agent, agent.agentId, apiKey);
+          if (activeRun) yield* cancelRunHandle(activeRun);
+          else yield* cancelRunningRuns(Agent, agent.agentId, apiKey);
           return;
         case 'prompt':
         case 'steer': {
           const steering = req.type === 'steer';
-          if (!modelRecord) throw Error('No Cursor model available. Sign in and reopen the thread.');
-          if (!steering && busy) throw Error('Wait for the current turn to finish or steer.');
+          if (!modelRecord) return yield* fail('No Cursor model available. Sign in and reopen the thread.');
+          if (!steering && busy) return yield* fail('Wait for the current turn to finish or steer.');
           queueTurn(req.message, req.images, steering, req.id);
           return;
         }
       }
-    }
+    });
+
+    const close = Effect.gen(function*() {
+      closing = true;
+      rejectApprovals();
+      if (activeRun) yield* Effect.ignore(cancelRunHandle(activeRun));
+      if (agent) yield* cancelRunningRuns(Agent, agent.agentId, apiKey);
+      agent?.close();
+      yield* attempt(() => store.dispose());
+    }).pipe(Effect.ensuring(Effect.sync(() => lock.close())));
 
     return {
-      close: async () => {
-        closing = true;
-        rejectApprovals();
-        try {
-          if (activeRun) await cancelRunHandle(activeRun).catch(() => {});
-          if (agent) await cancelRunningRuns(Agent, agent.agentId, apiKey);
-          agent?.close();
-          await store.dispose();
-        } finally {
-          lock.close();
-        }
-      },
-      command, context,
+      close: () => Effect.runPromise(close),
+      command: (req: SonicRequest) => Effect.runPromise(command(req)),
+      context: () => Effect.runPromise(context),
       selection: () => ({model: modelRecord}),
       isBusy: () => busy,
-      replay,
+      replay: () => Effect.runPromise(replay),
     };
-  } catch (err) {
-    lock.close();
-    throw err;
-  }
+  }).pipe(Effect.onError(() => Effect.sync(() => lock.close())));
+});
+function openCursor(...args: Parameters<typeof openCursorEffect>): Promise<HarnessRuntime> {
+  return Effect.runPromise(openCursorEffect(...args));
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

@@ -16,9 +16,10 @@ function runtime(t) {
   const bridge = read('bridge.ts'), part = (from, to) => bridge.slice(bridge.indexOf(from), bridge.indexOf(to));
   const subagent = read('subagent.ts');
   const code = `const fs=require('node:fs'),path=require('node:path'),{createHash,randomUUID}=require('node:crypto');`+
+    read('effect.js')+read('sonic-path.ts').replace("'use strict';", '')+'\n'+
     part('const formats', '// Every file in the project')+part('function text(', 'const maxImageChars')+
     `const subagentTitle=String;`+subagent.slice(subagent.indexOf('function untilAborted'), subagent.indexOf('// Everything subagents add'))+
-    read('renders.ts').replace("'use strict';", '')+';({renderTools,loadRender,previews,previewDone,tool,result})';
+    read('renders.ts').replace("'use strict';", '')+';({renderTools,loadRender:id=>Effect.runSync(loadRender(id)),previews,previewDone,tool,result})';
   const api = vm.runInNewContext(code, {require, process: {env: {HOME: home}}, Buffer, setTimeout, clearTimeout, console, Promise, AbortSignal});
   const call = (name, args, signal) => api.renderTools(home).find(x => x.name === name).call(args, signal);
   return {...api, home, call};

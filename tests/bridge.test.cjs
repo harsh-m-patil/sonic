@@ -958,7 +958,7 @@ test('agent checks wait for the first thread to open, and code is cached without
 test('an agent that is off is refused everywhere, also after a restart, and finishes a running task first',async t=>{
   const home=fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
   const prelude=`harnessStatus=async()=>'ready';openHarness=async(dir,thread,emit)=>{
-    thread.harness=resolveHarness(dir,thread.session,thread.harness);let busy=false;
+    thread.harness=Effect.runSync(resolveHarness(dir,thread.session,thread.harness));let busy=false;
     return {replay:async()=>emit({kind:'ready'}),close:async()=>emit({kind:'notice'}),isBusy:()=>busy,command:async req=>{
       if(req.type==='prompt') {busy=true;emit({kind:'user',body:req.message});}
       if(req.type==='abort') {busy=false;emit({kind:'idle'});}
