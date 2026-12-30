@@ -53,6 +53,10 @@ Termux gives Sonic your home folder, tools and logins, and unlocks the other har
 
 Add a token in **Settings → GitHub**, or use `GH_TOKEN` or `gh auth login`. Git signs in separately (`gh auth setup-git`), and pushing needs Termux.
 
+<p align="center">
+  <img src=".github/screenshots-github.svg" alt="GitHub in Sonic: open pull requests and issues" width="60%">
+</p>
+
 ## Security
 
 - **By default, edits run without approval** and shell commands ask first. **Full access** never asks. Commands are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.
