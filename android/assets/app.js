@@ -4,8 +4,8 @@ const embedded=globalThis.Device?.embedded?.()===true;
 const runtimeMode=()=>embedded?(Device.runtime?.()||'bundled'):'termux';
 const standalone=()=>embedded && runtimeMode()!=='termux';
 const termuxRuntime=()=>!standalone();
-const accessNote='Shell commands and file edits have the same access as Sonic. Only work with code you trust.';
-const storageNote='Projects are private to Sonic and removed when you uninstall the app.';
+const accessNote='Commands and edits have Sonic’s access. Only use code you trust.';
+const storageNote='Projects are private to Sonic. Uninstalling removes them.';
 let provider='';
 // Only Pi uses Sonic's provider sign-in. The other harnesses bring their own.
 const needsProvider=()=>standalone() && !provider && ownHarness()==='pi';

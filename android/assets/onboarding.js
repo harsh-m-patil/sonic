@@ -175,18 +175,18 @@ function claudeProgress() {
 function claudeAbout() {
   const more=el('details','claude-about');
   more.append(el('summary','','What does Sonic do?'),
-    el('p','','Anthropic’s Claude is built for Linux, not Android. Sonic installs Termux’s Linux libraries, downloads Claude from Anthropic, checks it against their checksum and changes one setting so it starts here.'),
-    el('p','','It stays in Termux. A Claude you installed yourself is never changed.'));
+    el('p','','Sonic downloads Claude from Anthropic and adapts it for Android.'),
+    el('p','','Your own Claude install isn’t changed.'));
   return more;
 }
 // What Claude still needs before it can work, or null.
 function claudeSteps() {
   if(claudeWork?.stage) {
-    return [el('p','','Sonic is fitting Claude to Android. You can do something else meanwhile.'),progressBar('claude-install',claudeProgress()),claudeAbout()];
+    return [el('p','','Setting up Claude. This runs in the background.'),progressBar('claude-install',claudeProgress()),claudeAbout()];
   }
   if(claudeWork?.error) return [el('p','error',claudeWork.error),button('Try again',setUpClaude,'primary')];
   if(claudeState?.installed===false || /Claude is not installed/.test(catalog.claude?.error || ''))
-    return [el('p','','Claude needs a one-time setup. Sonic does it for you. It’s about 350 MB, so Wi-Fi helps.'),button('Set up Claude',setUpClaude,'primary'),claudeAbout()];
+    return [el('p','','One-time setup, about 350 MB. Wi-Fi helps.'),button('Set up Claude',setUpClaude,'primary'),claudeAbout()];
   if(claudeState?.signedIn===false) return [el('p','','Sign in once in Termux, then come back.'),
     button('Sign in to Claude',()=>signInTermux('claude'),'primary'),button('I’ve signed in',()=>rpc('claude_setup',{action:'status'}))];
   return null;
@@ -195,8 +195,8 @@ function claudeSteps() {
 function rollExplain(title,...nodes) {modal('explain',title);panel.append(...nodes,button('Got it',close,'primary'));}
 const aboutTermux=()=>rollExplain('What’s Termux?',el('p','','A free, open source app that gives your phone a real command line. Agents need one to run tools like Git and Node.js.'),
   el('p','','Get it from F-Droid. The one on Google Play is a different build.'));
-const aboutCommand=()=>rollExplain('What the line does',el('p','','Termux ignores other apps until you turn this on inside Termux, even after Android’s permission. The line turns it on and brings you back here.'),
-  el('p','','Sonic then updates Termux’s packages if Node.js isn’t working yet, and installs Node.js, Git and Pi.'),block('Termux',allowLine));
+const aboutCommand=()=>rollExplain('What the line does',el('p','','Lets Sonic use Termux, then returns you here.'),
+  el('p','','Then installs Node.js, Git and Pi.'),block('Termux',allowLine));
 
 function retrySetup() {roll({waiting:true,stuck:false,snag:'',tries:ROLL_WAITS.length});rollTry();}
 function snagLog() {
@@ -227,7 +227,7 @@ const ROLL_VIEWS={
     rolling.waiting?['Waiting for Termux','Paste the line there and tap Enter. We’ll roll on by ourselves.',rollButton('Open Termux',()=>Device.termux()),rollLinkButton('Copy the line again',()=>{Device.copy(allowLine);toast('Copied.');})]:
     rolling.stuck?['No answer yet','Termux isn’t taking commands from Sonic. Paste the line again and tap Enter. That’s safe.',
       rollButton('Copy and open Termux',pasteSetup),rollLinkButton('Check again',()=>retrySetup)]:
-    ['Flip Termux’s switch','Termux has a lock of its own that only you can open. Hold the screen there, tap Paste, then Enter. Sonic does the rest.',
+    ['Flip Termux’s switch','In Termux, hold the screen, tap Paste, then Enter.',
       rollButton('Copy and open Termux',pasteSetup),rollLinkButton('What does it do?',aboutCommand)],
   pick() {
     const id=rolling.pick,row=el('div','roll-picks');

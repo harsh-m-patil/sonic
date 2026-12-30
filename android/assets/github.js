@@ -484,9 +484,8 @@ function githubPage() {
   field.onkeydown=e=>{if(e.key==='Enter') {e.preventDefault();save();}};
   nodes.push(settingsCaption(source==='sonic'?'Replace token':account?'Use a token instead':'Connect with a token'),field,button('Save token',save,'primary'),
     button('Create a token on GitHub',()=>Device.openUrl('https://github.com/settings/personal-access-tokens/new')),
-    settingsNote('Allow Contents, Pull requests and Issues to be read and written, and Checks, Commit statuses and Metadata to be read. Publishing also needs Administration.'));
-  if(termux && !account) nodes.push(settingsNote('Or run `gh auth login` in Termux, then come back here.'));
-  nodes.push(settingsNote('Only Sonic’s GitHub pages use a saved token. Git and agents keep their own sign-ins.'),
-    settingsNote('The token is stored unencrypted in a private file on this phone. Sonic doesn’t give it to agents, but their commands could read that file.'));
+    settingsNote('Read/write: Contents, Pull requests, Issues. Read: Checks, Commit statuses, Metadata. Publishing: Administration.'));
+  if(termux && !account) nodes.push(settingsNote('Or run gh auth login in Termux.'));
+  nodes.push(settingsNote('Token is stored unencrypted. Agents’ commands could read it.'));
   return nodes;
 }

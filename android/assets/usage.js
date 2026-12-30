@@ -98,7 +98,7 @@ function usageNotes(rows) {
   if(usageData.priced && rows.length) notes.push('Cost is what these tokens would be at API prices from models.dev. It isn’t your bill.'+
     (unpriced?` ${usageTokens(unpriced)} tokens have no known price and are left out.`:''));
   if(usageData.skipped) notes.push('Some history could not be read, so the real numbers are higher.');
-  if(termuxRuntime()) notes.push('Includes Claude, Pi and OpenCode sessions you ran in Termux, for as long as they keep their history. Claude deletes its own after 30 days unless you change that. Cursor and Antigravity count from Sonic only, starting with this version.');
+  if(termuxRuntime()) notes.push('Includes Termux sessions for Claude, Pi and OpenCode. Claude keeps 30 days by default. Cursor and Antigravity: Sonic only.');
   return notes.map(settingsNote);
 }
 // How much of each plan is used. Agents answer one at a time, because each has to start first.

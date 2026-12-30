@@ -106,9 +106,9 @@ function agentSetup(id) {
   }
   if(!entry.models.length) {
     box.append(el('p','',id==='pi'?(standalone()?'No models available. Try reconnecting your provider.':
-      'No models from Pi yet. In Termux run `pi`, use /login, then reconnect Sonic.'):
+      'No models from Pi yet. In Termux run pi, use /login, then reconnect Sonic.'):
       id==='cursor'?'Cursor returned no models for this account.':
-      id==='claude'?'Claude returned no models. Run `claude` in Termux and check your sign-in.':
+      id==='claude'?'Claude returned no models. Run claude in Termux and check your sign-in.':
       id==='codex'?'Codex returned no models for this account.':
       id==='antigravity'?'Antigravity returned no models for this account.':'No models yet. Set up a model provider with the OpenCode CLI.'));
     box.append(id==='pi' && standalone()?button('Manage providers',manageProvider):button('Try again',()=>installAgent(id)));
@@ -124,7 +124,7 @@ function agentPage(id) {
   if(!state) return [el('p','',`Checking ${name}…`),again];
   if(id==='cursor' && cursorAuthSnapshot?.sdkReady) return [cursorAuthNote(),...cursorAuthActions()];
   if(id==='codex') return codexLogin || state!=='ready'?codexSignIn():
-    [el('p','','Codex is ready. It shares its sign-in with `codex` in Termux.'),signOut(()=>codexAuth('logout'))];
+    [el('p','','Codex is ready. It shares its sign-in with codex in Termux.'),signOut(()=>codexAuth('logout'))];
   if(id==='antigravity') return agyLogin || state!=='ready'?agySignIn():
     [el('p','','You’re signed in to Antigravity.'),signOut(()=>agyAuth('logout'))];
   if(id==='pi') return state==='ready'?[el('p','','Pi is ready. It uses your Pi login in Termux.')]:
@@ -168,7 +168,7 @@ const SETTINGS_PAGES={
       nodes.push(settingsGroup(
         row('layers','Bundled tools','Works out of the box, with a private Projects folder and in-app sign-in. Runs Pi only.',()=>chooseRuntime('bundled'),mode==='bundled'),
         row('terminal','Termux','Uses your own tools, folders and logins. Runs every agent.',()=>chooseRuntime('termux'),mode==='termux')),
-      settingsNote('Switching clears your thread and project lists. Your files stay on this phone.'));
+      settingsNote('Switching clears thread and project lists. Files stay.'));
     }
     if(termuxRuntime()) {
       const leave=row('cross','Disconnect','Stops agents in all threads.',confirmDisconnect);
@@ -184,7 +184,7 @@ const SETTINGS_PAGES={
       if(!termux) return plainRow(mark,name,'Needs the Termux runtime');
       return agentRow(id,settingsPageLink(id,mark,'',agentStatus(id)));
     });
-    return [settingsGroup(...rows),settingsNote(termux?'Agents that are on appear when you start a thread. Turning one off doesn’t sign it out.':'To use more agents, switch to Termux in Runtime.')];
+    return [settingsGroup(...rows),settingsNote(termux?'Turning an agent off doesn’t sign it out.':'To use more agents, switch to Termux in Runtime.')];
   }},
   claude:{title:()=>'Claude',parent:'agents',render() {
     const steps=claudeSteps();
@@ -192,7 +192,7 @@ const SETTINGS_PAGES={
     if(!claudeState) return [el('p','','Checking Claude…')];
     const nodes=[settingsGroup(plainRow(harnessMark('claude'),'Claude','Signed in through Termux',claudeState.version || ''))];
     // One you installed yourself updates its own way.
-    if(claudeState.managed) nodes.push(button('Check for updates',setUpClaude),settingsNote('Claude can’t update itself in Termux, so Sonic does it.'));
+    if(claudeState.managed) nodes.push(button('Check for updates',setUpClaude));
     return nodes;
   }},
   ...Object.fromEntries(['pi','cursor','opencode','codex','antigravity'].map(id=>
@@ -201,15 +201,14 @@ const SETTINGS_PAGES={
     el('p','','What agents can do in new threads without asking.'),
     settingsGroup(...approvalRows(Object.keys(APPROVALS).filter(id=>id!=='auto' || termuxRuntime()),defaultApprovals(),
       mode=>{store('approvals',mode);refreshSettings('approvals');}).children),
-    settingsNote((termuxRuntime()?'Only Claude has Auto. Other agents use Accept edits instead. ':'')+
-      'Change an open thread with the button beside its context ring. Threads you’ve already started keep their own setting.')]},
+    ...(termuxRuntime()?[settingsNote('Only Claude has Auto. Others use Accept edits.')]:[])]},
   github:{title:()=>'GitHub',render:()=>githubPage()},
   usage:{title:()=>'Usage',render:()=>usagePage()},
   appearance:{title:()=>'Appearance',render:()=>appearancePage()},
   privacy:{title:()=>'Privacy and access',render:()=>[
     settingsGroup(settingsLink('shield','App permissions','Opens Android settings','',()=>Device.settings(),'external')),
     settingsCaption('Project access'),settingsNote(accessNote),...(standalone()?[settingsNote(storageNote)]:[]),
-    settingsCaption('What leaves your phone'),settingsNote('Your prompts, relevant code and attachments go to the AI provider you choose.')]}
+    settingsCaption('What leaves your phone'),settingsNote('Prompts, relevant code and attachments go to your AI provider.')]}
 };
 // Its page, then the switch. Turning on one that isn't ready opens the page to finish.
 function agentRow(id,link) {
