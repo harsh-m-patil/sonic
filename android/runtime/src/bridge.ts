@@ -521,7 +521,7 @@ async function main() {
         else if(type==='usage') usageReport(req).then(respond,fail);
         else if(type==='limits') {
           const off=[...agentsOff,...req.off || []];
-          (off.includes('cursor')?Promise.resolve({}):cursorAuth.view().catch(()=>({}))).then(cursor=>reportLimits({login,cursor,off},respond)).catch(fail);
+          (off.includes('cursor')?Promise.resolve({}):cursorAuth.view().catch(()=>({}))).then(cursor=>reportLimits({login,cursor,off,fresh:req.fresh},respond)).catch(fail);
         }
         else if(type==='github_account') githubAccount(req).then(data=>respond({action:req.action,...data}),
           (err: unknown)=>send({kind:'error',command:type,id,action:req.action,source:(err as {source?: string}).source,error:(err as Error).message}));

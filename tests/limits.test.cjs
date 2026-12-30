@@ -31,12 +31,15 @@ function agy(version, quota) {
   }});
   return {asked, closed: () => closed, api: setup({agyStart})};
 }
-test('Claude limits that time out are asked for again, then reported as an error', async () => {
+test('Claude limits that time out are retried with backoff, then reported as an error', async () => {
   const late = {subscription_type: 'pro', rate_limits_available: true, rate_limits: null};
   const answers = [late, {...late, rate_limits: {five_hour: {utilization: 2, resets_at: ''}}}];
-  const source = {claudeProbe: async (cwd, ask) => ask({usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => answers.shift() || late})};
+  const waits = [];
+  const source = {setTimeout: (done, wait) => {waits.push(wait);done();}, claudeProbe: async (cwd, ask) => ask({usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => answers.shift() || late})};
   assert.equal((await setup(source).claudeLimits()).limits[0].used, 2);
+  waits.length = 0;
   await assert.rejects(setup(source).claudeLimits(), /couldn’t load your limits/);
+  assert.deepEqual(waits, [1000, 2000, 4000]);
 });
 test('Antigravity limits turn what is left into what is used', async () => {
   const one = agy('1.6.4', 'ta\n- **Gemini Models**\n  - Weekly Limit Remaining: 0% (resets 2026-12-31 12:26 IST)\n  - Five Hour Limit Remaining: disabled');

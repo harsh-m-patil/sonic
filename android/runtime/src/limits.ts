@@ -4,14 +4,20 @@
 // Each limit is {name, used, resets, note}: percent used, and milliseconds or null.
 const LIMIT_SOURCES: Record<string, () => Promise<LimitReport>> = {claude: claudeLimits, codex: codexLimits, antigravity: agyLimits, opencode: opencodeLimits};
 const AGY_USAGE = [1, 5, 31]; // Older releases send `/usage` to the model.
+const CLAUDE_BACKOFF = [1000, 2000, 4000]; // Milliseconds to wait before each retry.
 
 async function claudeLimits(): Promise<LimitReport> {
   // The SDK version is pinned, so this name only changes when Sonic updates it.
   const {subscription_type: plan, rate_limits_available: subscribed, rate_limits: windows} = await claudeProbe(projects, async query => {
     const ask = () => query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({skipBehaviors: true});
-    const report = await ask();
+    let report = await ask();
     // Claude gives its request 5 seconds and answers without limits when that runs out.
-    return report.rate_limits_available && !report.rate_limits ? ask() : report;
+    for (const wait of CLAUDE_BACKOFF) {
+      if (!report.rate_limits_available || report.rate_limits) break;
+      await new Promise(resolve => setTimeout(resolve, wait));
+      report = await ask();
+    }
+    return report;
   });
   if (subscribed && !windows) throw Error('Claude couldn’t load your limits. Check your connection and try again.');
   const limit = (name: string, window: ClaudeRateWindow | undefined) => Number.isFinite(window?.utilization) &&
@@ -110,7 +116,7 @@ function readLimits(harness: string, fresh?: boolean): Promise<LimitReport> {
   return answer;
 }
 // Answers once with the agents, then once more for each as it reports.
-async function reportLimits({login, cursor, off = [], fresh}: {login?: {provider?: string}; cursor: {signedIn?: boolean}; off?: string[]; fresh?: boolean}, respond: (event: LimitEvent) => void) {
+async function reportLimits({login, cursor, off = [], fresh}: {login?: {provider?: string}; cursor: {signedIn?: boolean}; off?: string[]; fresh: boolean | undefined}, respond: (event: LimitEvent) => void) {
   const found = await limitAgents(login, cursor, off);
   respond(found);
   await Promise.all(found.agents.map(harness => readLimits(harness, fresh).then(
