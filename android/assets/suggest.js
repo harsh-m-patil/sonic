@@ -18,13 +18,19 @@ let suggestion=null; // {sigil, query, start, end, index, items}
 let dismissed=-1, fileSearch={};
 
 const appCommands=()=>APP_COMMANDS.filter(c=>(c.name!=='compact' || COMPACTING.includes(ownHarness())));
+// Skills belong to a harness and a folder. The last list stands in until this thread's loads.
+const offersKey=()=>`offers:${ownHarness()}:${current.cwd}`;
+function keptOffers() {
+  const last=kept(offersKey());
+  return last?{...last,kept:true}:{skills:[],commands:[]};
+}
 function loadPicks() {
-  offers={skills:[],commands:[]};fileSearch={};dismissed=-1;
+  offers=keptOffers();fileSearch={};dismissed=-1;
   try {picks=new Map(JSON.parse(localStorage.getItem('picks:'+current.session) || '[]'));} catch {picks=new Map();}
 }
 function loadOffers() {
   if(phase!=='ready' || offers.epoch===epoch) return;
-  offers={skills:[],commands:[],epoch,state:'loading',id:rpc('commands')};
+  offers={...keptOffers(),epoch,state:'loading',id:rpc('commands')};
 }
 function tokenKind(raw) {
   const name=raw.slice(1),has=list=>list.some(item=>item.name===name);
@@ -107,6 +113,7 @@ function suggestNote(sigil,query) {
   if(phase==='choose') return files?'Choose a harness first to search files.':sigil==='$'?'Choose a harness first to see its skills.':'';
   const {state,error}=files?fileSearch:offers;
   if(state==='error') return error;
+  if(state==='loading' && !files && offers.kept) return '';
   if(state==='loading') return files?(fileSearch.files?'':'Searching files…'):
     ownHarness()==='claude'?'Loading skills… Claude may need a moment to start.':'Loading skills…';
   return sigil==='$' && !query && !offers.skills.length?`No skills found for ${HARNESSES[ownHarness()] || 'this harness'}.`:'';
@@ -180,9 +187,16 @@ function suggestKey(e) {
 }
 function offersResult(e) {
   if(e.id!==offers.id) return;
-  offers={...offers,state:e.error?'error':'ready',error:e.error,skills:e.skills || [],commands:e.commands || []};
+  const lists=JSON.stringify([offers.skills,offers.commands]),known=offers.kept;
+  offers={...offers,state:e.error?'error':'ready',error:e.error};
+  if(!e.error) {
+    offers.skills=e.skills || [];offers.commands=e.commands || [];
+    keep(offersKey(),{skills:offers.skills,commands:offers.commands});
+  }
+  // Nothing new to draw, so leave the open list where it is.
+  if(known && !e.error && lists===JSON.stringify([offers.skills,offers.commands])) return;
   paintPills();
-  if(suggestion && suggestion.sigil!=='@') renderSuggest();
+  if(suggestion && suggestion.sigil!=='@') {const top=$('suggest').scrollTop;renderSuggest();$('suggest').scrollTop=top;}
 }
 function filesResult(e) {
   if(e.id!==fileSearch.id) return;

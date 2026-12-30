@@ -3,18 +3,31 @@
 // Slots are fixed per agent, so a color never changes meaning between ranges.
 const USAGE_SLOTS={pi:1,claude:2,opencode:3,cursor:4,antigravity:5,codex:6};
 const USAGE_DAYS=90,USAGE_PARTS=[['input','Input'],['output','Output'],['cacheRead','Cache reads'],['cacheWrite','Cache writes']];
-let usageData=null,usageError='',usageRequest='',usageStarts=[],usageRange=30,usageMetric='tokens',usageDay=null,usageFill=null;
+let usageData=null,usageError='',usageRequest='',usageStarts=[],usageRange=30,usageMetric='tokens',usageDay=null,usageFill=null,usageWaiting=false;
 
 function requestUsage() {
   // Midnights come from the phone's calendar, so days with a clock change still line up.
   const now=new Date();
   const starts=Array.from({length:USAGE_DAYS},(_,i)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()-USAGE_DAYS+1+i).getTime());
-  if(starts[0]!==usageStarts[0]) {usageData=null;usageDay=null;}
-  usageStarts=starts;usageError='';usageRequest=rpc('usage',{starts});
+  if(!usageData || starts[0]!==usageStarts[0]) {usageData=keptUsage(starts);usageDay=null;}
+  usageStarts=starts;usageError='';usageWaiting=true;usageRequest=rpc('usage',{starts});
+}
+// The last report counts days from its own first one, so move them to today's calendar.
+function keptUsage(starts) {
+  const last=kept('usage'),by=last?last.starts.indexOf(starts[0]):-1;
+  if(by<0) return null;
+  const sessions=Object.fromEntries(Object.entries(last.sessions).map(([id,days])=>
+    [id,Object.fromEntries(Object.entries(days).filter(([day])=>day>=by).map(([day,n])=>[day-by,n]))]));
+  return {...last,sessions,rows:last.rows.filter(row=>row.day>=by).map(row=>({...row,day:row.day-by}))};
 }
 function usageResult(e) {
   if(e.id!==usageRequest) return;
-  if(e.error) usageError=e.error;else {usageData=e;usageError='';}
+  usageWaiting=false;
+  if(e.error) usageError=e.error;
+  else {
+    usageData=e;usageError='';
+    keep('usage',{starts:usageStarts,rows:e.rows,sessions:e.sessions,priced:e.priced,skipped:e.skipped});
+  }
   if(settingsOpen() && settingsView==='usage') usageFill();
 }
 function usageTokens(count) {
@@ -66,7 +79,7 @@ function usageContent() {
   const cost=usageMetric==='cost',from=USAGE_DAYS-usageRange,rows=usageData.rows.filter(row=>row.day>=from);
   if(!rows.length) return [settingsNote(`No usage in the last ${usageRange} days.`),...usageNotes(rows)];
   if(cost && !usageData.priced) return [settingsNote('Could not download prices from models.dev. Check your connection, then try again.'),
-    button('Try again',()=>{usageData=null;requestUsage();usageFill();},'secondary')];
+    button('Try again',()=>{usageData=null;forgetKept('usage');requestUsage();usageFill();},'secondary')];
   const value=group=>cost?group.cost:group.tokens;
   const show=group=>cost?group.unpriced && !group.cost?'No price':usageMoney(group.cost):usageTokens(group.tokens);
   const other=group=>cost?usageTokens(group.tokens)+' tokens':!usageData.priced?'':group.unpriced && !group.cost?'No price':usageMoney(group.cost);
@@ -94,7 +107,7 @@ function usageContent() {
     settingsCaption('Models'),settingsGroup(...modelRows),settingsCaption('Token types'),parts,...usageNotes(rows)];
 }
 function usageNotes(rows) {
-  const notes=[],unpriced=rows.reduce((sum,row)=>sum+row.unpriced,0);
+  const notes=usageError?[`Couldn’t refresh. These are the last numbers Sonic saved. ${usageError}`]:[],unpriced=rows.reduce((sum,row)=>sum+row.unpriced,0);
   if(usageData.priced && rows.length) notes.push('Cost is what these tokens would be at API prices from models.dev. It isn’t your bill.'+
     (unpriced?` ${usageTokens(unpriced)} tokens have no known price and are left out.`:''));
   if(usageData.skipped) notes.push('Some history could not be read, so the real numbers are higher.');
@@ -102,28 +115,50 @@ function usageNotes(rows) {
   return notes.map(settingsNote);
 }
 // How much of each plan is used. Agents answer one at a time, because each has to start first.
-let limits={},limitsRequest='',limitsFill=null;
+let limits={answers:{}},limitsRequest='',limitsFill=null;
 function requestLimits() {
   // Earlier numbers stay until new ones arrive. Failures go back to waiting.
-  limits={...limits,error:'',answers:Object.fromEntries(Object.entries(limits.answers || {}).filter(([,answer])=>!answer.error))};
+  const last=limits.agents?limits:kept('limits') || {};
+  limits={...last,error:'',answers:Object.fromEntries(Object.entries(last.answers || {}).filter(([,answer])=>!answer.error)
+    .map(([id,answer])=>[id,{...answer,old:true,failed:''}]))};
   limitsRequest=rpc('limits',{off:agentsOff});
 }
 function limitsResult(e) {
   if(e.id!==limitsRequest) return;
-  if(e.harness) limits.answers={...limits.answers,[e.harness]:e};
-  else if(e.error) limits.error=e.error;
-  else {limits.agents=e.agents;limits.silent=e.silent;}
+  if(e.harness) {
+    const last=limits.answers[e.harness];
+    limits.answers={...limits.answers,[e.harness]:e.error && last?.limits?.length?{...last,old:true,failed:e.error}:e};
+  } else if(e.error) limits.error=e.error;
+  else {
+    limits.agents=e.agents;limits.silent=e.silent;
+    limits.answers=Object.fromEntries(Object.entries(limits.answers).filter(([id])=>e.agents.includes(id)));
+  }
+  keepLimits();
   if(settingsOpen() && settingsView==='usage') limitsFill();
+}
+function keepLimits() {
+  if(!limits.agents) return;
+  keep('limits',{agents:limits.agents,silent:limits.silent,answers:Object.fromEntries(Object.entries(limits.answers)
+    .filter(([,answer])=>!answer.error).map(([id,{plan,limits:list}])=>[id,{plan,limits:list}]))});
+}
+// Another account has its own limits, and its own numbers.
+function forgetLimits(id) {
+  const last=limits.agents?limits:kept('limits');
+  if(!last?.answers?.[id]) return;
+  const {[id]:gone,...answers}=last.answers;
+  limits={...last,answers};keepLimits();
 }
 const andList=words=>words.length>1?words.slice(0,-1).join(', ')+' and '+words.at(-1):words[0];
 function limitResets(at) {
   const date=new Date(at),time={hour:'numeric',minute:'2-digit'};
-  return 'Resets '+(date.toDateString()===new Date().toDateString()?date.toLocaleTimeString('en-US',time):
+  return (at<=Date.now()?'Reset ':'Resets ')+(date.toDateString()===new Date().toDateString()?date.toLocaleTimeString('en-US',time):
     date.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',...time}));
 }
 function limitMeter(harness,{name,used,resets,note}) {
-  const item=el('div','limit'),bar=el('div','limit-bar'),fill=el('i'),line=el('p'),full=used>=100;
-  const amount=full?'Limit reached':`${used>0 && used<1?'<1':Math.min(99,Math.round(used))}% used`;
+  const item=el('div','limit'),bar=el('div','limit-bar'),fill=el('i'),line=el('p');
+  // Once a window has reset, a saved percentage says nothing about the new one.
+  const over=!!resets && resets<=Date.now();if(over) used=0;
+  const full=used>=100,amount=over?'Has reset':full?'Limit reached':`${used>0 && used<1?'<1':Math.min(99,Math.round(used))}% used`;
   fill.dataset.slot=USAGE_SLOTS[harness];fill.style.width=`${Math.min(100,Math.max(0,used))}%`;
   item.classList.toggle('full',full);bar.append(fill);
   bar.setAttribute('role','meter');bar.setAttribute('aria-label',`${HARNESSES[harness]}, ${name}`);
@@ -142,7 +177,7 @@ function limitsContent() {
   const on=ids=>ids?.filter(id=>!agentsOff.includes(id));
   const agents=on(limits.agents),silent=on(limits.silent) || [];
   const retry=()=>button('Try again',()=>{requestLimits();limitsFill();},'secondary');
-  if(error) return [el('p','error',error),retry()];
+  if(error && !agents) return [el('p','error',error),retry()];
   if(!agents) return [settingsNote('Checking limits…')];
   const cards=agents.map(id=>{
     const answer=answers[id],card=el('div','limit-agent');
@@ -151,11 +186,14 @@ function limitsContent() {
     else if(answer.error) card.append(el('p','limit-note',answer.error));
     else if(!answer.limits.length) card.append(el('p','limit-note',NO_LIMITS[id]));
     else card.append(...answer.limits.map(limit=>limitMeter(id,limit)));
+    if(answer?.old && !answer.failed && !error) card.setAttribute('aria-busy','true');
+    if(answer?.failed) card.append(el('p','limit-note','Couldn’t refresh. '+answer.failed));
     return card;
   });
   const out=[];
   if(cards.length) out.push(settingsGroup(...cards));
-  if(agents.some(id=>answers[id]?.error)) out.push(retry());
+  if(error) out.push(el('p','error',error));
+  if(error || agents.some(id=>answers[id]?.error || answers[id]?.failed)) out.push(retry());
   if(silent.length) out.push(settingsNote(`${andList(silent.map(id=>HARNESSES[id]))} ${silent.length>1?'don’t':'doesn’t'} share plan limits with Sonic.`));
   else if(!cards.length) out.push(settingsNote('No agents are on yet.'));
   return out;
@@ -209,6 +247,7 @@ function usageChart(rows,from,agents,cost,sessions) {
     else return;
     e.preventDefault();paint();
   };
+  if(usageWaiting) hero.setAttribute('aria-busy','true');
   const top=el('div','usage-top'),axis=el('div','usage-axis');
   top.append(el('span','',format(max)));axis.append(el('span','',usageDate(from)),el('span','','Today'));
   chart.append(top,plot,axis);card.append(hero,note,chart);paint();

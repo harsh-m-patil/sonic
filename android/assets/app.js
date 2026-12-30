@@ -107,8 +107,50 @@ const tools=operationLog(log,add,previewFile), steering=new Map();
 let pendingImages=[], reconnectImages, threadTokens=0, outcome='Ready';
 setupAttachments();setupSuggest();setupTerminal();setupEditor();
 function store(key,value) {
+  try {localStorage.setItem(key,value);return;} catch {}
+  forgetKept(); // Drafts and threads matter more than saved answers.
   try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.');}
 }
+// Answers saved between launches, so a view opens with what it last showed and
+// updates in place. Every view still asks again: these are never the final word.
+const KEPT_SIZE=1.5e6,KEPT_COUNT=200;
+const keptValues=new Map(); // Parsed once. Treat them as read-only.
+let keptIndex=[]; // [name, length], oldest first.
+try {keptIndex=JSON.parse(localStorage.getItem('kept') || '[]');} catch {}
+function kept(name) {
+  if(!keptValues.has(name)) {
+    let value=null;
+    try {value=JSON.parse(localStorage.getItem('kept:'+name) || 'null');} catch {}
+    keptValues.set(name,value);
+  }
+  return keptValues.get(name);
+}
+function keep(name,value) {
+  const text=JSON.stringify(value);
+  if(text===JSON.stringify(kept(name))) return;
+  if(text.length>KEPT_SIZE/2) return forgetKept(name); // Never push out everything else for one.
+  keptValues.set(name,value);
+  keptIndex=[...keptIndex.filter(([other])=>other!==name),[name,text.length]];
+  let size=keptIndex.reduce((sum,[,length])=>sum+length,0);
+  while(size>KEPT_SIZE || keptIndex.length>KEPT_COUNT) {
+    const [old,length]=keptIndex.shift();size-=length;
+    localStorage.removeItem('kept:'+old);keptValues.delete(old);
+  }
+  try {
+    localStorage.setItem('kept:'+name,text);
+    localStorage.setItem('kept',JSON.stringify(keptIndex));
+  } catch {forgetKept();}
+}
+// One answer, or all of them.
+function forgetKept(name) {
+  for(const [other] of keptIndex) if(!name || other===name) localStorage.removeItem('kept:'+other);
+  keptIndex=name?keptIndex.filter(([other])=>other!==name):[];
+  if(name) keptValues.delete(name);else keptValues.clear();
+  try {localStorage.setItem('kept',JSON.stringify(keptIndex));} catch {}
+}
+// What the composer and header last showed for a thread: {model, level, tokens, ring, context}.
+const keptThread=()=>current && kept('thread:'+current.session) || {};
+function keepThread(props) {if(current) keep('thread:'+current.session,{...keptThread(),...props});}
 // Android handles uiMode changes without recreating this WebView or losing drafts.
 const systemTheme=matchMedia('(prefers-color-scheme: dark)');
 let appearance=globalThis.Device?.appearance?.() || localStorage.getItem('appearance') || 'system';
@@ -331,7 +373,7 @@ function chooseRuntime(next) {
     'Switch',()=>switchRuntime(next),'primary');
 }
 function switchRuntime(next,quiet=false) {
-  Device.setRuntime(next);provider='';agentStates={};store('agents','{}');
+  Device.setRuntime(next);provider='';agentStates={};store('agents','{}');forgetKept();limits={answers:{}};usageData=null;
   // Saved threads point into the other runtime's folders, which this one can't open.
   recent=[];store('threads','[]');pinned.clear();store('projects','[]');store('inboxOpen','');current=null;
   disconnect();applyRuntimeUI();
@@ -414,7 +456,7 @@ function deliverCursorEvent(e) {
   const done=e.kind==='cursor_auth_start';
   // The sign-in reply is built while sign-in is still closing. Ask once more.
   if(done) rpc('cursor_auth_status');
-  if(done && e.cursor?.phase==='idle' || e.kind==='cursor_auth_logout') delete catalog.cursor;
+  if(done && e.cursor?.phase==='idle' || e.kind==='cursor_auth_logout') forgetAccount('cursor');
   refreshCursorViews();
 }
 function isCursorDelivery(e) {
@@ -475,7 +517,7 @@ function agyResult(e) {
   else if(e.url) {
     agyLogin={url:e.url};Device.copy(e.url);if(Device.openUrl) Device.openUrl(e.url);
   } else {
-    agyLogin=null;delete catalog.antigravity;
+    agyLogin=null;if(e.action==='cancel') delete catalog.antigravity;else forgetAccount('antigravity');
     if(e.action!=='cancel') setAgent('antigravity',e.signedIn?'ready':'signed_out');
     if(e.action!=='cancel') toast(e.signedIn?'Signed in to Antigravity.':'Signed out of Antigravity.');
     if(pickerShows('antigravity') && harnessWanted('antigravity')) loadHarness('antigravity');
@@ -497,7 +539,7 @@ function codexResult(e) {
   else if(e.url) {
     codexLogin={url:e.url};openCodexSignIn();
   } else {
-    codexLogin=null;delete catalog.codex;
+    codexLogin=null;if(e.action==='cancel') delete catalog.codex;else forgetAccount('codex');
     if(e.action!=='cancel') setAgent('codex',e.signedIn?'ready':'signed_out');
     if(e.action!=='cancel') toast(e.signedIn?'Signed in to Codex.':'Signed out of Codex.');
     if((pickerShows('codex') || rollShows('codex')) && harnessWanted('codex')) loadHarness('codex');
@@ -703,12 +745,13 @@ function open(thread,resume=false,model=null) {
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
   persistDraft();dropEditor();current=thread;epoch++;store('active',JSON.stringify(current));
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
-  busy=stopping=false;followUp='';levels=level=null;approvals='';syncThought();updateMenu();
+  busy=stopping=false;followUp='';levels=level=null;switching=false;approvals='';syncThought();updateMenu();
   draft.value=localStorage.getItem('draft:'+current.session) || '';loadPicks();loadNotes();
   pendingText=localStorage.getItem('pending:'+current.session) || '';
   close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
-  activity='';outcome='Ready';setTokens(0);ringRequest='';paintRing();
+  activity='';outcome='Ready';setTokens(keptThread().tokens || 0);ringRequest='';drawRing(keptThread().ring || 0);
+  opening=model?{model,level:model.level}:keptThread();
   importing=false;pendingImages=[];setImages(kept);sync();
   clearTimeout(startupTimer);
   if(choosing) return showPicker();
@@ -767,6 +810,7 @@ const FAVORITES_KEY='favoriteModels';
 // answered by the open thread rather than by the picker's own listing.
 let catalog={}, pickerTab='', pickerProvider='', pickerQuery='';
 let effort=null, wantedLevel=null, quietLevel=''; // The open slider, a favorite's level to restore, and that request.
+let switching=false; // A model change the thread hasn't confirmed.
 const picked=new Map(); // Session -> model to set once its harness opens.
 function favoriteHarness(f) {
   // Favorites saved before harnesses were recorded: infer from the id format.
@@ -806,6 +850,18 @@ function providerIcon(id) {
   if(HARNESSES[id]) return harnessMark(id); // Cursor and OpenCode also provide models.
   return typeof harnessIcon==='function'?harnessIcon(id):icon('layers');
 }
+const modelsKey=id=>'models:'+id+(id==='pi' && provider?':'+provider:'');
+// The current list, or the last one while it loads.
+const shownModels=id=>catalog[id]?.models || (catalog[id]?.error?null:kept(modelsKey(id)));
+function keepModels(id,models) {
+  if(models?.length) keep(modelsKey(id),models);else if(models) forgetKept(modelsKey(id));
+}
+// Signing in or out can change everything an account offers.
+function forgetAccount(id) {
+  delete catalog[id];forgetKept(modelsKey(id));
+  forgetLimits(id);
+}
+const levelsKey=m=>`levels:${ownHarness()}:${m.provider}:${m.id}`;
 function loadHarness(id) {
   if(catalog[id] && !catalog[id].error) return;
   if(id==='pi' && standalone() && !provider || id==='cursor' && cursorAuthSnapshot?.inFlow) return;
@@ -852,7 +908,8 @@ const showAllModels=()=>showPicker(threadIds().length>1?'all':ownHarness());
 $('model').onclick=()=>phase==='ready'?showQuick():showPicker();
 function catalogResult(e) {
   if(!HARNESSES[e.harness]) return;
-  delete harnessWork[e.harness];
+  const before=JSON.stringify(shownModels(e.harness));
+  delete harnessWork[e.harness];keepModels(e.harness,e.models);
   if(!catalog[e.harness]?.live) catalog[e.harness]=e.error?{error:e.error}:{models:e.models};
   // Installing Cursor can change whether sign-in is the missing step.
   if(e.error && e.harness==='cursor') rpc('cursor_auth_status');
@@ -861,12 +918,13 @@ function catalogResult(e) {
   else checkAgents(); // Listing may have just installed it.
   refreshSettings(e.harness);
   routineCatalog(e.harness);
-  if(pickerShows(e.harness)) renderPicker();
+  // An unchanged list stays as it is, under the finger that may be scrolling it.
+  if(pickerShows(e.harness) && (rolling || !e.models?.length || before!==JSON.stringify(e.models))) renderPicker();
 }
 function liveModels(result) {
-  const id=ownHarness();
-  catalog[id]=result;
-  if(pickerShows(id)) renderPicker();
+  const id=ownHarness(),before=JSON.stringify(shownModels(id));
+  catalog[id]=result;keepModels(id,result.models);
+  if(pickerShows(id) && (rolling || !result.models?.length || before!==JSON.stringify(result.models))) renderPicker();
 }
 const activeModel=()=>selectedModel && {harness:ownHarness(),provider:selectedModel.provider,id:selectedModel.id};
 const isActiveModel=m=>!!selectedModel && sameModel(activeModel(),m);
@@ -884,13 +942,13 @@ function applyWantedLevel() {
   if(value!==level) quietLevel=rpc('set_thinking_level',{level:value});
 }
 function pickModel(m) {
-  const own=ownHarness(),model={provider:m.provider,id:m.id},started=threadStarted();
+  const own=ownHarness(),model={provider:m.provider,id:m.id,name:m.name,level:m.level},started=threadStarted();
   if(isActiveModel(m) && phase==='ready') {
     if(m.level && m.level!==level && levels?.includes(m.level)) commitLevel(m.level);
     return close();
   }
   if(own===m.harness && phase==='ready') {
-    levels=null;rpc('set_model',{provider:m.provider,modelId:m.id});
+    levels=null;switching=true;rpc('set_model',{provider:m.provider,modelId:m.id});
     // The list stays open to adjust reasoning for the new model.
     if(sheet==='models') renderPicker();else close();
   } else if(own!==m.harness && started) {
@@ -975,11 +1033,12 @@ function harnessSetup(id) {
   if(entry?.error) {
     box.append(el('p','error',entry.error),button('Try again',()=>showTab(id)));return box;
   }
-  if(!entry?.models) {
+  const models=shownModels(id);
+  if(!models) {
     if(harnessWork[id]) box.append(progressBar(id,harnessWork[id]));else box.append(el('p','','Loading models…'));
     return box;
   }
-  if(!entry.models.length) return fix(`${name} returned no models.`);
+  if(!models.length) return fix(`${name} returned no models.`);
   return null;
 }
 function harnessHeading(id) {
@@ -1008,7 +1067,7 @@ function renderPicker() {
   if(setup && !all) return;
   const order=all?[own,...ids.filter(id=>id!==own)]:[tab];
   const models=favorites?readFavoriteModels().filter(m=>ids.includes(m.harness)):
-    order.flatMap(id=>(catalog[id]?.models || []).map(m=>({...m,harness:id})));
+    order.flatMap(id=>(shownModels(id) || []).map(m=>({...m,harness:id})));
   const providers=all || favorites?[]:[...new Set(models.map(m=>m.provider))].sort((a,b)=>providerLabel(a).localeCompare(providerLabel(b)));
   if(models.length || favorites) {
     const box=el('div');let group='';
@@ -1041,7 +1100,7 @@ function renderPicker() {
     }
   }
   // Listing another harness can start or download it, so wait to be asked.
-  if(all) for(const id of order) if(id!==own && !catalog[id]?.models) {
+  if(all) for(const id of order) if(id!==own && !shownModels(id)) {
     const more=row(harnessMark(id),HARNESSES[id],'Show models',()=>showTab(id));
     more.append(icon('right'));list.append(more);
   }
@@ -1052,6 +1111,7 @@ $('changes').onclick=()=>reviewRequest('changes','Git changes');
 $('github').onclick=showGithub;
 function setTokens(count) {
   threadTokens=count;
+  if(count) keepThread({tokens:count});
   const usage=$('usage');
   usage.hidden=!count;
   const short=count>=1e6?(count/1e6).toFixed(1)+'M':count>=1000?(count/1000).toFixed(1)+'k':String(count);
@@ -1151,10 +1211,12 @@ function approvalCard(dock,request) {
 }
 // Keep the keyboard open until the tap lands, or the buttons move under it.
 $('approval').onmousedown=e=>{if(document.activeElement===draft && e.target.closest('button')) e.preventDefault();};
+let opening={}; // Stands in for the model's name until the thread reports it.
 function sync() {
   const ready=phase==='ready',choosing=phase==='choose',harness=ownHarness();
-  const modelName=choosing?'Choose harness':selectedModel?.name || selectedModel?.id || 'Model';
-  const shownLevel=!choosing && level && level!=='off'?effortLabel(level):'';
+  const model=selectedModel || opening.model,effortNow=selectedModel?level:opening.level;
+  const modelName=choosing?'Choose harness':model?.name || model?.id || 'Model';
+  const shownLevel=!choosing && effortNow && effortNow!=='off'?effortLabel(effortNow):'';
   try {
     $('model').replaceChildren(harness?harnessMark(harness):icon('layers'),el('span','',modelName),...(shownLevel?[el('em','',shownLevel)]:[]),icon('down'));
     $('model').setAttribute('aria-label',choosing?'Choose a harness and model':
@@ -1364,7 +1426,7 @@ function problem(e) {
     if(e.id!==quietLevel) toast(e.error);
     rpc('get_state');return;
   }
-  if(e.command==='set_model') {wantedLevel=null;if(pickerOpen()) rpc('get_available_thinking_levels');}
+  if(e.command==='set_model') {wantedLevel=null;switching=false;if(pickerOpen()) rpc('get_available_thinking_levels');}
   if(e.command==='steer') {
     const payload=steering.get(e.id);steering.delete(e.id);
     if(payload) recover(payload.message,payload.images);
@@ -1499,7 +1561,13 @@ window.receive=e=>{
       if(current.parent && e.model) current.model={id:e.model.id,name:e.model.name};
       {
         const moved=selectedModel?.id!==e.model?.id || selectedModel?.provider!==e.model?.provider;
-        selectedModel=e.model;level=e.level;approvals=APPROVALS[e.approvals]?e.approvals:'';sync();
+        selectedModel=e.model;level=e.level;opening={};
+        if(moved) switching=false;
+        if(e.model) {
+          keepThread({model:{provider:e.model.provider,id:e.model.id,name:e.model.name},level:e.level});
+          if(moved) levels=levels || kept(levelsKey(e.model));
+        }
+        approvals=APPROVALS[e.approvals]?e.approvals:'';sync();
         if(moved) {refreshPicker();if(phase==='ready') requestRing();}else effort?.sync();
         applyWantedLevel();
       }
@@ -1508,7 +1576,10 @@ window.receive=e=>{
     case 'models':liveModels({models:e.models});break;
     case 'levels': {
       const same=levels && levels.join()===e.levels.join();
-      levels=e.levels;if(!same) refreshPicker();break;
+      levels=e.levels;
+      // Mid-switch, these could belong to either model.
+      if(selectedModel && !switching) keep(levelsKey(selectedModel),levels);
+      if(!same) refreshPicker();break;
     }
     case 'history':
       syncThought();activity='';setTokens(e.tokens || 0);

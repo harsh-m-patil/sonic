@@ -23,7 +23,7 @@ function boot(files) {
       embedded: () => true, runtime: () => 'bundled', provider: () => 'openai', manageProvider: () => {},
       connect: () => sent.push({type: 'connect'}),
     },
-    localStorage: {getItem: () => null, setItem: () => {}},
+    localStorage: {getItem: () => null, setItem: () => {}, removeItem: () => {}},
     setTimeout: () => 1, clearTimeout: () => {},
     matchMedia: () => ({matches: false}), requestAnimationFrame: () => {},
     fetch: async () => ({ok: false}),

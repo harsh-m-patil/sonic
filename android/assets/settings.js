@@ -32,11 +32,12 @@ function backSettings() {
   $('preferences').querySelector(`[data-view="${left}"]`)?.focus({preventScroll:true});
 }
 function showSettings(view) {
-  settingsView=view;renderSettings();
+  settingsView=view;
+  if(view==='usage') {requestUsage();requestLimits();} // First, so the page opens with the last numbers.
+  renderSettings();
   if((view==='agents' || view==='claude') && termuxRuntime() && !claudeWork?.stage) rpc('claude_setup',{action:'status'});
   if(view==='agents' || SETTINGS_PAGES[view]?.parent==='agents') checkAgents();
   if(view==='github') githubAccount();
-  if(view==='usage') {requestUsage();requestLimits();}
   $('preferences').scrollTop=0;
   $('preferences').querySelector('button').focus({preventScroll:true});
 }

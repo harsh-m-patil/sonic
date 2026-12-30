@@ -251,7 +251,7 @@ function routineForm(values={}) {
     },
     project:()=>[heading('Project'),...paths.map(cwd=>row('folder',base(cwd),pathLabel(cwd),choose({cwd}),cwd===d.cwd))],
     agent() {
-      const tabs=el('div','harness-tabs'),entry=catalog[d.harness],models=[...(entry?.models || [])];
+      const tabs=el('div','harness-tabs'),entry=catalog[d.harness],listed=shownModels(d.harness),models=[...(listed || [])];
       for(const id of agents) {
         const tab=button('',()=>{if(id!==d.harness) Object.assign(d,{harness:id,model:null,level:''});loadHarness(id);show('agent');},'harness-tab'+(id===d.harness?' selected':''));
         tab.append(harnessMark(id),el('span','',HARNESSES[id]));tab.setAttribute('aria-pressed',String(id===d.harness));tabs.append(tab);
@@ -261,7 +261,7 @@ function routineForm(values={}) {
       // A thinking level belongs to the model it was chosen with.
       const items=models.map(m=>row('layers',m.name || m.id,'',choose({model:m,level:same(m)?d.level:''}),same(m)));
       return [heading('Agent'),tabs,row('layers','Default model','',choose({model:null,level:''}),!d.model),...items,
-        ...(entry?.loading?[el('p','routine-hint','Loading models…')]:entry?.error?[el('p','routine-hint',entry.error)]:[])];
+        ...(entry?.loading && !listed?[el('p','routine-hint','Loading models…')]:entry?.error?[el('p','routine-hint',entry.error)]:[])];
     },
     approvals() {
       const stay=()=>show('approvals'),limit=el('label','routine-limit','Most scheduled runs a day'),count=el('input');

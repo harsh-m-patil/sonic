@@ -25,7 +25,9 @@ function contextRows({used,rows,sizes,rest}) {
 function requestContext() {contextRequest=rpc('context');}
 function showContext() {
   modal('context','Context usage');
-  panel.append(el('p','',ownHarness()==='claude'?'Reading context… Claude may need a moment to start.':'Reading context…'));
+  const last=keptThread().context;
+  if(last) drawContext(last,true);
+  else panel.append(el('p','',ownHarness()==='claude'?'Reading context… Claude may need a moment to start.':'Reading context…'));
   requestContext();
 }
 // The composer ring. Passive requests never start a harness just to measure it.
@@ -33,8 +35,11 @@ function requestRing() {ringAt=Date.now();ringRequest=rpc('context',{passive:tru
 // Measuring can read the whole conversation. During a run, now and then is enough.
 function requestRingMidRun() {if(Date.now()-ringAt>=10000) requestRing();}
 function paintRing(e) {
-  const rows=e?contextRows(e):[],used=e?.used || rows.reduce((sum,r)=>sum+r.tokens,0),max=e?.max || 0;
+  const rows=contextRows(e),used=e.used || rows.reduce((sum,r)=>sum+r.tokens,0),max=e.max || 0;
   const percent=max && used?Math.min(100,Math.max(1,Math.round(used/max*100))):0;
+  keepThread({ring:percent});drawRing(percent);
+}
+function drawRing(percent) {
   const ring=$('ring');
   $('ringFill').setAttribute('stroke-dasharray',percent+' 100');
   ring.dataset.level=percent>=90?'full':percent>=75?'high':'';
@@ -46,6 +51,11 @@ function contextResult(e) {
   if(e.error) {
     panel.replaceChildren(el('p','error',e.error),button('Try again',showContext,'secondary'));return;
   }
+  const {used,max,reserve,rows,sizes,rest}=e;
+  keepThread({context:{used,max,reserve,rows,sizes,rest}});drawContext(e);
+}
+// `waiting` marks the last answer while a new one is on its way.
+function drawContext(e,waiting=false) {
   const rows=contextRows(e),max=e.max || 0,reserve=max && e.reserve || 0;
   const used=e.used || rows.reduce((sum,r)=>sum+r.tokens,0);
   if(!used) {
@@ -56,6 +66,7 @@ function contextResult(e) {
   const total=el('div','context-total');
   total.append(el('b','',max?(percent || '<1')+'% full':about+contextTokens(used)+' tokens'));
   if(max) total.append(el('span','',`${about}${contextTokens(used)} / ${contextTokens(max)} tokens`));
+  if(waiting) total.setAttribute('aria-busy','true');
   const bar=el('div','context-bar'),list=el('ul','context-rows');
   bar.setAttribute('aria-hidden','true'); // The list below has the same values.
   function part(name,tokens,slot) {

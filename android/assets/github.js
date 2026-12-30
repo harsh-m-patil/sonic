@@ -462,17 +462,22 @@ function githubChecks(body,pull) {
 }
 // Settings → GitHub.
 function githubAccount(action='status',value='') {
-  if(action!=='status') githubState=null;
+  if(action!=='status') {githubState=null;forgetKept('github');}
   githubCall('github_account',{action,value},e=>{
-    githubState={account:e.account};refreshSettings('github');
+    // The same answer again must not redraw a page where a token is being typed.
+    const next={account:e.account},same=JSON.stringify(githubKnown())===JSON.stringify(next);
+    githubState=next;keep('github',next);if(!same) refreshSettings('github');
     if(action==='save') toast('Connected to GitHub');
-  },(error,{source})=>{githubState={error,source};refreshSettings('github');});
+  },(error,{source})=>{githubState={error,source};forgetKept('github');refreshSettings('github');});
   if(action!=='status') refreshSettings('github');
 }
-const githubStatus=()=>!githubState?'':githubState.error?'Needs attention':githubState.account?.login || 'Not connected';
+// This launch's answer, or the last one until it arrives.
+const githubKnown=()=>githubState || kept('github');
+const githubStatus=()=>{const known=githubKnown();return !known?'':known.error?'Needs attention':known.account?.login || 'Not connected';};
 function githubPage() {
-  if(!githubState) return [el('p','','Checking GitHub…')];
-  const {account,error}=githubState,source=account?.source || githubState.source,termux=termuxRuntime(),nodes=[];
+  const known=githubKnown();
+  if(!known) return [el('p','','Checking GitHub…')];
+  const {account,error}=known,source=account?.source || known.source,termux=termuxRuntime(),nodes=[];
   if(error) nodes.push(el('p','error',error),button('Check again',()=>{githubState=null;refreshSettings('github');githubAccount();}));
   if(account) nodes.push(settingsGroup(plainRow('provider-github',account.login,
     {sonic:'Token saved in Sonic',env:'Uses GH_TOKEN',gh:'Uses your GitHub CLI sign-in'}[source])));

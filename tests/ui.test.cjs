@@ -42,7 +42,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
   };
   vm.runInNewContext(source, {
     window, document, Device, crypto, WebAssembly, TextEncoder, TextDecoder, atob,
-    localStorage: {getItem: key => local.get(key), setItem: (key,value) => local.set(key,value)},
+    localStorage: {getItem: key => local.get(key), setItem: (key,value) => local.set(key,value), removeItem: key => local.delete(key)},
     setTimeout: () => 1, clearTimeout() {}, matchMedia: () => ({matches:false}),
     requestAnimationFrame: cb => frames.push(cb), ...browser
   }, {filename:'app.js'});
@@ -2046,6 +2046,112 @@ test('usage leaves out the limits of agents switched off',()=>{
   emit('limits',{id:request.id,agents:['claude','codex'],silent:['pi','cursor']});
   const text=$('preferences').querySelector('.limits').textContent;
   assert.match(text,/Codex/);assert.doesNotMatch(text,/Claude|Cursor/);
+});
+
+// A second launch of the app with what the first one stored.
+const relaunch=local=>{const next=app([],false,local);next.start();return next;};
+const showUsage=$=>{$('menu').click();$('workspaceSettings').click();prefs($,'Usage').click();return $('preferences');};
+
+test('usage and limits open with the last numbers, then update in place',()=>{
+  const first=app();first.start();showUsage(first.$);
+  const ask=(sent,type)=>sent.findLast(r=>r.type===type).id,now=Date.now();
+  const row=(day,input)=>({day,harness:'claude',model:'opus',input,output:0,cacheRead:0,cacheWrite:0,cost:1,unpriced:0});
+  first.emit('usage',{id:ask(first.sent,'usage'),priced:true,skipped:0,sessions:{claude:{89:2}},rows:[row(89,2e6)]});
+  const id=ask(first.sent,'limits');
+  first.emit('limits',{id,agents:['claude','codex'],silent:['pi']});
+  first.emit('limits',{id,harness:'claude',plan:'Pro',limits:[{name:'5 hours',used:80,resets:now-1000},{name:'7 days',used:40,resets:now+86400000}]});
+  first.emit('limits',{id,harness:'codex',error:'Offline'});
+
+  const {$,sent,emit}=relaunch(first.local),pref=showUsage($),hero=()=>pref.querySelector('.usage-card>b');
+  assert.equal(hero().textContent,'2M');assert.equal(hero().getAttribute('aria-busy'),'true');
+  const [five,week]=pref.querySelectorAll('.limit');
+  assert.match(five.textContent,/Has resetReset /);assert.match(week.textContent,/40% used/);
+  assert.equal(pref.querySelectorAll('.limit-agent.waiting').length,1); // A failure is never saved.
+  emit('usage',{id:ask(sent,'usage'),priced:true,skipped:0,sessions:{},rows:[row(89,3e6)]});
+  assert.equal(hero().textContent,'3M');assert(!hero().hasAttribute('aria-busy'));
+  emit('limits',{id:ask(sent,'limits'),agents:['claude','codex'],silent:['pi']});
+  emit('limits',{id:ask(sent,'limits'),harness:'claude',error:'No connection'});
+  assert.match(pref.textContent,/40% used/);assert.match(pref.textContent,/Couldn’t refresh. No connection/);
+});
+
+test('saved usage moves to today’s calendar and says when it could not refresh',()=>{
+  const first=app();first.start();showUsage(first.$);
+  const request=first.sent.findLast(r=>r.type==='usage');
+  first.emit('usage',{id:request.id,priced:true,skipped:0,sessions:{pi:{0:1,89:1}},
+    rows:[0,89].map(day=>({day,harness:'pi',model:'gpt',input:day?1000:5000,output:0,cacheRead:0,cacheWrite:0,cost:1,unpriced:0}))});
+  const later=new Date(request.starts[89]);later.setDate(later.getDate()+1);later.setHours(9);
+  class Tomorrow extends Date {constructor(...args) {super(...(args.length?args:[later.getTime()]));} static now() {return later.getTime();}}
+  const {$,sent,emit,start}=app([],false,first.local,{Date:Tomorrow});start();
+  const pref=showUsage($);[...pref.querySelectorAll('.usage-choice button')].find(b=>b.textContent==='90 days').click();
+  assert.equal(pref.querySelector('.usage-card>b').textContent,'1K'); // The oldest day left the range.
+  emit('error',{command:'usage',id:sent.findLast(r=>r.type==='usage').id,error:'Disk problem'});
+  assert.equal(pref.querySelector('.usage-card>b').textContent,'1K');assert.match(pref.textContent,/Couldn’t refresh.*Disk problem/);
+});
+
+test('the picker opens with the last models and leaves an unchanged list alone',()=>{
+  const models=[{id:'local',name:'Example',provider:'example'},{id:'big',name:'Bigger',provider:'example'}];
+  const first=app();first.start();first.$('model').click();
+  [...first.$('content').querySelectorAll('button')].find(b=>b.textContent==='All models').click();
+  first.emit('models',{models});
+
+  const {$,sent,emit}=app([],false,first.local);
+  emit('connected',{home,live:{cwd:home,session:'11111111-1111-4111-8111-111111111111',harness:'pi',epoch:1}});
+  emit('state',{model:{id:'local',name:'Example',provider:'example'},level:'low'});emit('ready');$('model').click();
+  [...$('content').querySelectorAll('button')].find(b=>b.textContent==='All models').click();
+  assert.equal(sent.filter(r=>r.type==='get_available_models').length,1);
+  const rows=()=>$('content').querySelectorAll('.model-row'),shown=rows()[1];
+  assert.equal(rows().length,2);assert.doesNotMatch($('content').textContent,/Loading models/);
+  emit('models',{models});assert.equal(rows()[1],shown);
+  emit('models',{models:models.slice(0,1)});assert.equal(rows().length,1);
+});
+
+test('signing out forgets that account’s models and limits',()=>{
+  const {$,sent,emit,start,local}=app();start();showUsage($);
+  emit('harness_models',{harness:'codex',models:[{id:'gpt',provider:'codex'}]});
+  const {id}=sent.findLast(r=>r.type==='limits');
+  emit('limits',{id,agents:['codex'],silent:[]});
+  emit('limits',{id,harness:'codex',plan:'Plus',limits:[{name:'7 days',used:12,resets:null}]});
+  assert(local.has('kept:models:codex'));assert.match(local.get('kept:limits'),/Plus/);
+  emit('codex_auth',{action:'logout',signedIn:false});
+  assert(!local.has('kept:models:codex'));assert.doesNotMatch(local.get('kept:limits'),/Plus/);
+});
+
+test('skills, reasoning, tokens and context show at once when a thread reopens',()=>{
+  const {$,sent,rings,emit,start,choose,local}=app();start();
+  emit('user',{body:'Hello'});emit('history',{tokens:12000});emit('levels',{levels:['low','high']});
+  emit('context',{id:rings.at(-1).id,used:50000,max:200000,rows:[]});
+  const type=text=>{$('draft').focus();$('draft').onfocus();$('draft').value=text;$('draft').selectionStart=$('draft').selectionEnd=text.length;$('draft').oninput();};
+  type('$');
+  emit('commands',{id:sent.findLast(r=>r.type==='commands').id,skills:[{name:'review',description:'Checks'}],commands:[]});
+  assert.match($('suggest').textContent,/review/);
+  type('');emit('idle');
+  const first=JSON.parse(local.get('active'));
+  $('new').click();choose();assert($('usage').hidden);assert.equal($('ringFill').getAttribute('stroke-dasharray'),'0 100');
+  emit('state',{model:{id:'local',name:'Example'},level:'low'});emit('ready');
+  $('model').click();assert.doesNotMatch($('content').textContent,/Loading/);$('close').click();
+  const asked=sent.filter(r=>r.type==='commands').length;
+  type('$');assert.match($('suggest').textContent,/review/);assert.doesNotMatch($('suggest').textContent,/Loading/);
+  assert.equal(sent.filter(r=>r.type==='commands').length,asked+1); // Still asked again.
+  // Back in the first thread, the header and composer don't wait for its history.
+  type('');const again=app([{...first,title:'Hello'}],false,new Map([...local,['threads',JSON.stringify([{...first,title:'Hello'}])],['active',JSON.stringify(first)],['inboxOpen','']]));
+  again.emit('connected',{home});
+  assert.equal(again.sent.at(-1).type,'open');
+  assert.equal(again.$('usage').textContent,'12.0k tokens');assert.equal(again.$('ringFill').getAttribute('stroke-dasharray'),'25 100');
+  assert.match(again.$('model').textContent,/Example/);assert.equal(again.$('model').disabled,true);
+});
+
+test('saved answers stay within their budget and give way to drafts',()=>{
+  const {window,local}=app();
+  assert.equal(typeof window.receive,'function');
+  const box=vm.createContext({localStorage:{getItem:k=>local.get(k) ?? null,setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)},toast(){}});
+  const from=asset('app.js'),code=from.slice(from.indexOf('function store('),from.indexOf('// What the composer and header last showed'));
+  vm.runInContext(code,box);
+  vm.runInContext("for(let i=0;i<5;i++) keep('big'+i,'x'.repeat(4e5));keep('huge','x'.repeat(9e5));",box);
+  assert(!local.has('kept:big0'));assert(local.has('kept:big4'));assert(!local.has('kept:huge'));
+  let full=true;
+  box.localStorage.setItem=(k,v)=>{if(full && k==='draft') {full=[...local.keys()].some(name=>name.startsWith('kept:big'));if(full) throw Error('Quota');}local.set(k,v);};
+  vm.runInContext("store('draft','typed')",box);
+  assert.equal(local.get('draft'),'typed');assert(!local.has('kept:big4'));
 });
 
 test('usage explains a failure and offers another try',()=>{

@@ -612,6 +612,8 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 .sheet-close {margin-left:-4px;color:var(--dim)}
 #workspaceSettings {justify-self:end;margin-right:-4px;color:var(--dim)}
 /* Context usage */
+/* Last answers, while new ones are on their way. Color only, so nothing moves. */
+:is(.usage-card>b,.context-total)[aria-busy=true],.context-total[aria-busy=true] b,.limit-agent[aria-busy=true] .limit b {color:var(--dim)}
 .context-total {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin:4px 0 12px;font-variant-numeric:tabular-nums}
 .context-total b {font-size:1.0625rem}
 .context-total span,.context-count {color:var(--dim);font-size:.875rem}
