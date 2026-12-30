@@ -86,12 +86,9 @@
 /* The palette's background and text, on code surfaces only. */
 :root[data-code-theme] :is(.block,.call) {background:var(--code-bg)}
 :root[data-code-theme] :is(.block,.call) pre {color:var(--code-ink)}
-:root[data-code-theme] #editor :is(.cm-editor,.cm-gutters) {background:var(--code-bg);color:var(--code-ink)}
-:root[data-code-theme] #editor .cm-gutters {color:var(--hl-dim)}
 /* Sonic's swatch keeps its own colors while another palette is active. */
 :root[data-theme=dark] .theme-orb[data-code-theme=sonic] {--code-bg:#1c1c1c;--hl-keyword:#c6a8ff;--hl-string:#9ad4c4;--hl-title:#80b4fa}
 :root[data-theme=light] .theme-orb[data-code-theme=sonic] {--code-bg:#e8eaee;--hl-keyword:#6b3fc7;--hl-string:#1f6f55;--hl-title:#2f5fad}
 /* Code size and wrap, from Settings → Appearance. */
 .block pre {font-size:var(--code-size,.8125rem)}
-#editor .cm-scroller {font-size:var(--code-size,.8125rem)}
 :root[data-code-wrap] .block pre {white-space:pre-wrap;overflow-wrap:anywhere}

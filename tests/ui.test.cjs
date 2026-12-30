@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','github.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/words.js','syntax.js','markdown.js','operations.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -20,6 +20,14 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     ['pi','cursor','opencode','claude','codex','antigravity'].map(id=>[id,'ready']))));
   const $ = id => document.getElementById(id);
   $('problem').scrollIntoView = () => {};
+  // Stands in for vendor/trees.js, which needs a real browser.
+  window.SonicTrees={show(options) {
+    for(const path of options.paths) {
+      const row=document.createElement('button');row.className='row';row.textContent=path;row.onclick=()=>options.onOpen(path);
+      options.parent.append(row);
+    }
+    window.tree=options;return {destroy() {}};
+  }};
   const Device = {
     // The ring's background requests are kept apart from what the user asked for.
     send: line => {const request=JSON.parse(line);(request.type==='harness_status'?checks:request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
@@ -33,7 +41,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     ...device
   };
   vm.runInNewContext(source, {
-    window, document, Device, crypto,
+    window, document, Device, crypto, WebAssembly, TextEncoder, TextDecoder, atob,
     localStorage: {getItem: key => local.get(key), setItem: (key,value) => local.set(key,value)},
     setTimeout: () => 1, clearTimeout() {}, matchMedia: () => ({matches:false}),
     requestAnimationFrame: cb => frames.push(cb), ...browser
@@ -496,7 +504,7 @@ test('folder picker accepts 500 entries and keeps stale responses out of other s
 });
 
 test('draft, streaming, literal code, tool results, stop and copy',()=>{
-  const {$,sent,emit,copied,start}=app();start();
+  const {$,sent,emit,copied,frames,start}=app();start();
   $('ideas').querySelector('button').click();
   const prompt=$('draft').value.trim();
   assert(prompt && !$('send').disabled);
@@ -504,7 +512,8 @@ test('draft, streaming, literal code, tool results, stop and copy',()=>{
   assert.equal(sent.at(-1).message,prompt);
   emit('user',{body:prompt});
   emit('delta',{body:'## Hello'});emit('delta',{body:'!'});
-  assert.match($('messages').textContent,/Hello!/);
+  frames.splice(0).forEach(frame=>frame());
+  assert.equal($('messages').querySelector('h2').textContent,'Hello!','formatted while it arrives');
   const body='## Hello!\n- **File** `index.html`\n```html\n<script>test()</script>\n```';
   emit('answer',{body});
   assert.equal($('messages').querySelectorAll('.answer').length,1);
@@ -522,7 +531,7 @@ test('draft, streaming, literal code, tool results, stop and copy',()=>{
   assert.equal($('send').getAttribute('aria-label'),'Send');
 });
 
-test('rich Markdown renders nested structure, tables, tasks and literal HTML without fetching resources',()=>{
+test('rich Markdown renders nested structure, tables, tasks and raw HTML without fetching resources',()=>{
   const {document,$,emit,start,copied}=app();start();
   const body='# Title\n\nA **bold** and *italic* ~~old~~ &amp; &#60; \\*literal\\*.\n\n> Quote\n\n3. First\n   - Nested\n\n- [x] Done\n- [ ] Todo\n\n| Name | Value |\n| :--- | ---: |\n| `key` | **value** |\n\n---\n\n[Docs](https://example.com/docs) [Bad](javascript:alert(1))\n\n![Remote](https://example.com/tracker.png)\n\n<img src=x onerror="Device.connect()">\n\n~~~js\nconst ticks = "```";\n~~~';
   emit('answer',{body});
@@ -533,18 +542,29 @@ test('rich Markdown renders nested structure, tables, tasks and literal HTML wit
   assert.equal(answer.querySelector('ol').getAttribute('start'),'3');
   assert.equal(answer.querySelector('ol ul li').textContent,'Nested');
   const checks=answer.querySelectorAll('input');assert.equal(checks.length,2);
-  assert(checks[0].checked && checks[0].disabled);assert(!checks[1].checked && checks[1].disabled);
+  assert(checks[0].hasAttribute('checked') && checks[0].hasAttribute('disabled'));assert(!checks[1].hasAttribute('checked'));
   assert.equal(answer.querySelectorAll('tbody tr').length,1);
   assert.equal(answer.querySelector('td').textContent,'key');
   assert.equal(answer.querySelectorAll('[role=link]').length,1);
   answer.querySelector('[role=link]').click();assert.deepEqual(copied,['https://example.com/docs']);
   assert.equal(answer.querySelector('script,iframe,a'),null);
-  assert.match(answer.textContent,/<img src=x onerror=/);
+  assert.doesNotMatch(answer.textContent,/<img/,'raw HTML is rendered, not shown');
   assert.match(answer.textContent,/\[Image: Remote\]/);
   const fence=answer.querySelector('.block pre');
   assert.equal(fence.textContent,'const ticks = "```";');
-  assert(fence.querySelector('.hljs-keyword'));
   assert.equal(document.querySelectorAll('.markdown-table').length,1);
+});
+
+test('a reply is formatted while it arrives, and reads its pictures once whole',()=>{
+  const {$,emit,frames,start,sent}=app();start();
+  const draw=()=>frames.splice(0).forEach(frame=>frame()),reads=()=>sent.filter(r=>r.type==='artifact').length;
+  emit('delta',{body:'Here **is `co'});draw();
+  assert.equal($('messages').querySelector('.markdown b, .markdown strong').textContent,'is co');
+  emit('delta',{body:'de`** ![plot](plot.png)\n\n$x^2$'});draw();
+  assert.equal(reads(),0);assert($('messages').querySelector('.markdown svg'),'math is drawn');
+  // A frame left over from the stream doesn't redraw over the finished reply.
+  emit('delta',{body:' tail'});emit('answer',{body:'![plot](plot.png)'});draw();
+  assert.equal(reads(),1);assert.doesNotMatch($('messages').querySelector('.markdown').textContent,/tail/);
 });
 
 test('Markdown loads local images through the bridge, including outside the workspace',()=>{
@@ -572,7 +592,7 @@ test('Mermaid fences open isolated native previews with exact source and theme, 
   emit('answer',{body:'```mermaid\n'+ 'x'.repeat(32001)+'\n```'});
   assert($('messages').querySelectorAll('.block .preview-link')[1].disabled);
   $('artifacts').click();
-  emit('artifacts',{id:sent.at(-1).id,path:'',entries:[{name:'readme.md',path:'readme.md'}]});
+  emit('artifacts',{id:sent.at(-1).id,path:'',paths:['readme.md']});
   $('content').querySelector('.row').click();
   emit('artifact',{id:sent.at(-1).id,format:'markdown',name:'readme.md',body});
   $('content').querySelector('.block .preview-link').click();
@@ -641,12 +661,14 @@ test('context ring is measured at most every ten seconds during a run, and alway
 });
 
 test('code without a known language stays plain; known code decodes entities as text',()=>{
-  const {$,emit,start}=app();start();
+  const {$,emit,start,window}=app();start();
+  // The highlighter itself is tested in diffs.test.cjs.
+  window.SonicDiffs={tokens:(text,lang)=>[[{content:text,color:'var(--hl-keyword)',fontStyle:0}]]};
   const plain='const a = "<b>&amp;</b>";';
   emit('answer',{body:'```\n'+plain+'\n```\n\n```js\n'+plain+" // it's\n```"});
   const [bare,js]=$('messages').querySelectorAll('.block pre');
   assert.equal(bare.textContent,plain);assert.equal(bare.querySelector('span'),null);
-  assert.equal(js.textContent,plain+" // it's");assert(js.querySelector('.hljs-keyword'));assert.equal(js.querySelector('b'),null);
+  assert.equal(js.textContent,plain+" // it's");assert.equal(js.querySelector('span').style.color,'var(--hl-keyword)');assert.equal(js.querySelector('b'),null);
 });
 
 test('composer compacts after sending and steering, while preserving unsent drafts',()=>{
@@ -815,8 +837,8 @@ test('scrolling up during a burst keeps the reading position until jump to lates
   const list=$('transcript');
   list.scrollHeight=1500;list.clientHeight=500;list.scrollTop=1000;
   emit('delta',{body:'a'});emit('delta',{body:'b'});
-  assert.equal(frames.length,1);
-  list.scrollTop=100;list.onscroll();frames.shift()();
+  assert.equal(frames.length,2,'one to format, one to scroll');
+  list.scrollTop=100;list.onscroll();frames.splice(0).forEach(frame=>frame());
   assert.equal(list.scrollTop,100);
   assert(!$('latest').hidden);
   $('latest').click();frames.shift()();
@@ -824,20 +846,19 @@ test('scrolling up during a burst keeps the reading position until jump to lates
   assert.equal(list.scrollTop,list.scrollHeight);
 });
 
-// Stands in for vendor/editor.js and vendor/diffs.js, which need a real browser.
+// Stands in for vendor/diffs.js, which needs a real browser.
 function fakeEditor(window) {
   const calls=[],made={};
   const create=kind=>options=>{
-    if(kind==='diff') options.onNote=id=>options.drawNote({id,body:''}).querySelector('button').click();
+    if(kind==='code') options.onNote=id=>options.drawNote({id,body:''}).querySelector('button').click();
     Object.assign(made,{kind,options,text:options.body,places:[],destroyed:false});
     const record=name=>value=>calls.push([name,value]);
     return {text:()=>made.text,lines:(side,from,to)=>(side==='old' && !options.removed?options.base:made.text).split('\n').slice(from-1,to).join('\n'),
       places:()=>made.places,stats:()=>({added:1,deleted:1}),scroll:0,destroy:()=>{made.destroyed=true;},
-      ...kind==='diff' && {without:({line})=>line===2?options.base:null},
-      ...Object.fromEntries(['setNotes','pick','setEditable','setWrap',...(kind==='editor'?['setDiff','focus','undo','redo','indent','outdent','find']:[])].map(name=>[name,record(name)]))};
+      ...kind==='code' && {without:({line})=>line===2?options.base:null},
+      ...Object.fromEntries(['setNotes','pick','setEditable','setWrap',...(kind==='code'?['setDiff','focus','undo','redo','indent','outdent','find']:[])].map(name=>[name,record(name)]))};
   };
-  window.SonicEditor={create:async options=>create('editor')(options)};
-  window.SonicDiffs={conflictsIn:body=>body.split('<<<<<<<').length-1,create:options=>made.tooLong?null:create('diff')(options),resolve:create('conflicts')};
+  window.SonicDiffs={conflictsIn:body=>body.split('<<<<<<<').length-1,create:create('code'),resolve:create('conflicts')};
   made.type=text=>{made.text=text;made.options.onChange();};
   return {made,calls};
 }
@@ -857,7 +878,7 @@ test('Git changes open in the editor as a diff, step through files and return to
   assert.equal(sent.at(-1).path,'src/a.js');assert(!$('editor').hidden);assert.equal($('editorTitle').textContent,'a.js');
   emit('file',{id:'stale',path:'x',body:'x'});await settle();assert.equal(made.options,undefined);
   await reply();
-  assert.equal(made.options.base,'one\ntwo\n');assert.equal(made.kind,'diff');
+  assert.equal(made.options.base,'one\ntwo\n');assert(made.options.diff && !made.options.editable);
   assert.match($('editorNote').textContent,/\+1−1src/);assert.equal($('editorPlace').textContent,'1/2');
   $('editorNext').click(); // Images aren't part of the walk.
   assert.equal(sent.at(-1).path,'b.js');assert.equal(sent.at(-1).old,'old.js');assert(made.destroyed);
@@ -912,7 +933,7 @@ test('editing saves with the original line endings and guards newer changes and 
   $('content').querySelector('.primary').click();assert.equal(sent.at(-1).force,true);
   emit('save_file',{id:sent.at(-1).id,version:'v3'});
   assert.equal($('editorEdit').textContent,'Edit');assert.deepEqual(calls.findLast(c=>c[0]==='setEditable'),['setEditable',false]);
-  await settle();assert.equal(made.kind,'diff','a saved edit is read as a diff again');assert.equal(made.options.body,'one\nTWO\n');
+  assert(!calls.some(c=>c[0]==='setDiff'),'a saved edit is still read as a diff');
   $('editorEdit').click();await settle();made.type('lost?\n');  emit('offline',{error:'Gone'});
   const kept=Object.values(JSON.parse(local.get('unsaved')))[0];
   assert.equal(kept.body,'lost?\n');assert.equal(kept.version,'v3');
@@ -925,18 +946,55 @@ test('a change can be undone from the diff, saved, or brought back',async()=>{
   assert.equal(made.options.body,'one\ntwo\n');assert($('annotate').hidden);assert.match($('editorNote').textContent,/Unsaved/);
   assert(!sent.some(r=>r.type==='save_file'),'nothing is written until it is saved');
   $('editorUndo').click();await settle();
-  assert.equal(made.kind,'diff');assert.equal(made.options.body,'one\n2\n');assert.equal($('editorEdit').textContent,'Edit');assert($('editorUndo').hidden);
+  assert(made.options.diff);assert.equal(made.options.body,'one\n2\n');assert.equal($('editorEdit').textContent,'Edit');assert($('editorUndo').hidden);
   made.options.onLine({side:'new',line:2},false);$('noteUndo').click();await settle();
   assert.equal($('editorEdit').textContent,'Save');$('editorEdit').click();assert.equal(sent.at(-1).body,'one\ntwo\n');
 });
 
-test('searching, editing and very long diffs use the editor',async()=>{
+test('searching, comparing and editing stay in the same view',async()=>{
   const {$,made,reply,calls}=await review();await reply();
-  $('editorFind').click();await settle();assert.equal(made.kind,'editor');assert(made.options.diff);assert.equal(calls.at(-1)[0],'find');
-  $('editorDiff').click();await settle();assert(!made.options.diff);
-  $('editorDiff').click();await settle();assert.equal(made.kind,'diff');
-  $('editorEdit').click();await settle();assert.equal(made.kind,'editor');assert(made.options.editable && made.options.diff);
-  made.tooLong=true;$('editorNext').click();await reply({path:'b.js'});assert.equal(made.kind,'editor');assert(made.options.diff && !made.options.editable);
+  const first=made.options,last=()=>calls.at(-1);
+  $('editorFind').click();assert.equal(last()[0],'find');
+  $('editorDiff').click();assert.deepEqual(last(),['setDiff',false]);
+  $('editorDiff').click();assert.deepEqual(last(),['setDiff',true]);
+  $('editorEdit').click();assert.deepEqual(calls.slice(-2),[['setEditable',true],['focus',undefined]]);
+  for(const [id,action] of [['editorIndent','indent'],['editorOutdent','outdent'],['editorRedo','redo']]) {$(id).click();assert.equal(last()[0],action);}
+  await settle();assert.equal(made.options,first,'nothing was drawn again');
+});
+
+// The list of all changes, as vendor/diffs.js would draw it.
+function fakeReview(window) {
+  const made={notes:{},picked:[]};
+  Object.assign(window.SonicDiffs ||= {},{
+    compare:({before,after,name})=>({name,hunks:before===after?[]:[{additionLines:1,deletionLines:1}]}),
+    readPatch:({name})=>({name,hunks:[{additionLines:2,deletionLines:0}]}),
+    review(options) {
+      made.options=options;
+      return {setNotes:(key,list)=>{made.notes[key]=list;},pick:(key,lines)=>made.picked.push([key,lines]),lines:(key,side,from)=>`${key} ${side} ${from}`,
+        jump:step=>made.at=(made.at || 0)+step,onScroll() {},find:()=>made.found=true,setWrap() {},scroll:0,destroy:()=>{made.destroyed=true;}};
+    }
+  });
+  return made;
+}
+
+test('every change is read into one list, where comments, stepping and Find work across files',async()=>{
+  const {$,emit,start,sent,window,local}=app([],false,null,{getSelection:()=>null});start();
+  fakeEditor(window);const made=fakeReview(window);
+  $('changes').click();
+  emit('changes',{id:sent.at(-1).id,branch:'main',files:[{index:' ',work:'M',path:'a.js'},{index:'?',work:'?',path:'logo.png'},{index:'M',work:' ',path:'b.js'}]});
+  assert.deepEqual(window.tree.status.map(file=>file.status),['modified','untracked','modified']);assert.equal(window.tree.notes['b.js'],'Staged');
+  $('content').querySelector('.review-all').click();
+  const asked=sent.filter(r=>r.type==='file');assert.deepEqual(asked.map(r=>r.path),['a.js','b.js'],'images are not read');
+  for(const request of asked) emit('file',{id:request.id,path:request.path,base:'one\n',body:'two\n',version:'v',locked:''});
+  await settle();await settle();
+  assert.deepEqual(made.options.files.map(file=>!!file.diff),[true,false,true]);
+  assert.match($('editorNote').textContent,/3 files\+2−2/);assert($('editorEdit').hidden && $('editorDiff').hidden);
+  made.options.onLine('b.js',{side:'new',line:1},false);$('noteText').value='Why?';$('noteText').oninput();$('noteAdd').click();
+  const saved=JSON.parse([...local].find(([key])=>key.startsWith('notes:'))[1]);
+  assert.deepEqual([saved[0].path,saved[0].quote],['b.js','b.js new 1']);assert.equal(made.notes['b.js'].length,1);assert.equal(made.notes['a.js'].length,0);
+  $('editorNext').click();assert.equal($('editorPlace').textContent,'2/3');
+  $('editorFind').click();assert(made.found);
+  made.options.onOpen('b.js');assert.equal(sent.at(-1).path,'b.js');assert(made.destroyed);
 });
 
 test('a conflicted file offers its conflicts and saves what was chosen',async()=>{
@@ -946,10 +1004,10 @@ test('a conflicted file offers its conflicts and saves what was chosen',async()=
     $('changes').click();emit('changes',{id:sent.at(-1).id,branch:'main',files:[{index,work,path:'a.js'}]});$('content').querySelector('.row').click();
     emit('file',{id:sent.at(-1).id,path:'a.js',base:'a\n',body,version:'v1',locked:''});await settle();
   };
-  await open(' ','M');assert.equal(made.kind,'diff','markers alone, as in a test file, are not a conflict');window.goBack();$('close').click();
+  await open(' ','M');assert.equal(made.kind,'code','markers alone, as in a test file, are not a conflict');window.goBack();$('close').click();
   await open('U','U');assert.equal(made.kind,'conflicts');assert.match($('editorNote').textContent,/1 conflict/);assert($('editorDiff').hidden);
   made.text='b\n';made.options.onResolve(0,body);await settle();
-  assert.equal(made.kind,'diff');assert.equal(made.options.body,'b\n');assert.doesNotMatch($('editorNote').textContent,/conflict/);
+  assert.equal(made.kind,'code');assert.equal(made.options.body,'b\n');assert.doesNotMatch($('editorNote').textContent,/conflict/);
   $('editorUndo').click();await settle();assert.equal(made.kind,'conflicts');
   made.text='b\n';made.options.onResolve(0,body);await settle();
   $('editorEdit').click();assert.deepEqual([sent.at(-1).type,sent.at(-1).body],['save_file','b\n']);
@@ -1480,7 +1538,7 @@ test('reattached WebView shows pending and running threads while viewing an idle
 test('artifact browser renders Markdown as text, delegates HTML and supports images',()=>{
   const {$,sent,emit,start}=app();start();
   for(const [format,body] of [['markdown','# Title\n<script>bad</script>'],['image/png','iVBORw=='],['html','<script>bad</script>']]) {
-    $('artifacts').click();emit('artifacts',{id:sent.at(-1).id,path:'',entries:[{name:'file.md',path:'file.md'}]});
+    $('artifacts').click();emit('artifacts',{id:sent.at(-1).id,path:'',paths:['file.md']});
     $('content').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,path:'file.md',name:'file',format,body});
     assert.equal($('content').querySelector('script'),null);
     if(format==='markdown') assert.equal($('content').querySelector('h1').textContent,'Title');
@@ -2323,34 +2381,83 @@ test('saved GitHub data shows at once, then refreshes, and says when it could no
   assert.match(text(),/Couldn’t refresh. Showing what was saved 2h ago.*Refreshed/);
 });
 
-test('changed files show their diff and threads, and take comments on the lines near a change',async()=>{
-  const {$,emit,tap,answer,sent,text,window,last}=github({pull:listItem()}),views=[];
+const pullFile=props=>({path:'src/a.js',status:'modified',additions:2,deletions:1,patch:'@@ -10,2 +10,3 @@ run()\n same\n-old\n+new\n+more',...props});
+const pullThread=props=>({id:'T1',path:'src/a.js',line:10,end:11,side:'new',resolved:false,reply:5,settle:true,more:0,talk:[{author:'lee',body:'Why **this**?',time:1}],...props});
+// The Files tab, with a diff view that shows its threads.
+function pullFiles(files,threads=[],viewed=[]) {
+  const ui=github({pull:listItem()}),views=[],{$,window,tap,answer,sent}=ui;
   window.SonicDiffs={readPatch:({patch,name})=>({patch,name}),show:options=>{
-    const view={options,picks:[],pick:lines=>view.picks.push(lines),setNotes() {},destroy() {view.gone=true;}};views.push(view);
-    for(const note of options.notes) options.parent.append(options.drawNote(note));return view;}};
-  const asked=action=>sent.findLast(r=>r.action===action),view=()=>views.at(-1);
-  const thread=props=>({id:'T1',path:'src/a.js',line:10,end:11,side:'new',resolved:false,reply:5,settle:true,more:0,talk:[{author:'lee',body:'Why <b>this</b>?',time:1}],...props});
-  tap('Add login');answer({pull:pullRequest()});tap('Files');
-  answer({files:[{path:'src/a.js',status:'modified',additions:2,deletions:1,patch:'@@ -10,2 +10,3 @@ run()\n same\n-old\n+new\n+more'}]},asked('pull_files'));
-  assert.equal(view().options.diff.name,'src/a.js');
-  answer({threads:[thread(),thread({id:'T2',resolved:true})]},asked('pull_threads'));
-  assert(views[0].gone,'a redrawn page drops its old views');assert.equal(view().options.notes.length,2);
-  assert.match(text(),/lee.*Why.*Resolved · 1 comment/);assert.equal($('repo').querySelector('.gh-said').textContent,'1');
-  tap('Reply');$('content').querySelector('textarea').value='Because';tap('Reply','content');
-  assert.deepEqual([last().action,last().to,last().body],['reply',5,'Because']);answer({});
-  tap('Resolve');const {thread:id,on}=asked('resolve');assert.deepEqual([id,on],['T1',true]);
+    const notes=list=>{view.notes=list;options.parent.replaceChildren(...list.map(note=>options.drawNote(note)));};
+    const view={options,picks:[],pick:lines=>view.picks.push(lines),setNotes:notes,setWrap:on=>{view.wrap=on;},destroy() {view.gone=true;}};
+    views.push(view);notes(options.notes);return view;}};
+  const asked=action=>sent.findLast(r=>r.action===action);
+  tap('Add login');answer({pull:pullRequest({id:'PR'})});tap('Files');
+  answer({files},asked('pull_files'));answer({threads,viewed},asked('pull_threads'));
+  const row=name=>[...$('repo').querySelectorAll('.gh-file')].find(box=>box.querySelector('b').textContent===name);
+  const type=text=>{const field=$('repo').querySelector('.gh-bar textarea');field.value=text;field.oninput();};
+  return {...ui,views,asked,row,type,view:()=>views.at(-1),bar:()=>$('repo').querySelector('.gh-bar'),send:()=>$('repo').querySelector('.gh-send').click(),
+    names:()=>[...$('repo').querySelectorAll('.gh-path b')].map(b=>b.textContent),open:name=>row(name).querySelector('button').click(),tick:name=>row(name).querySelector('.gh-tick').click()};
+}
 
-  const {onLine,load}=view().options;
-  onLine({side:'new',line:40},false);assert.match($('toast').textContent,/near a change/);assert.match(text(),/Comment or review…/);
-  onLine({side:'new',line:11},false);assert.match(text(),/Comment on line 11…/);
-  onLine({side:'new',line:12},true);assert.match(text(),/Comment on lines 11–12…/);
-  tap('Comment on lines');$('content').querySelector('textarea').value='Rename these';tap('Comment','content');
+test('changed files start closed and are ticked off, which GitHub remembers',()=>{
+  const files=[pullFile({path:'README.md',additions:1,deletions:0}),pullFile(),pullFile({path:'src/new.js',status:'added',additions:90}),pullFile({path:'bun.lock',additions:900}),pullFile({path:'logo.png',patch:null,additions:0,deletions:0})];
+  const {$,emit,tap,answer,sent,text,last,views,asked,row,names,open,tick}=pullFiles(files,[],['src/new.js']);
+  assert.equal(views.length,0,'every diff starts closed');
+  assert.match(text(),/Add login.*me\/app #7.*1\/5 viewed.*Top folder.*README\.md.*src.*a\.js/);assert.match(row('new.js').textContent,/New/);assert.match(row('bun.lock').textContent,/Generated/);
+  assert.equal($('repo').querySelector('h1'),null,'the title is in the bar');
+  tap('Largest');assert.deepEqual(names(),['new.js','a.js','README.md','logo.png','bun.lock']);tap('Folders');
+
+  open('a.js');open('README.md');assert.equal(views.length,2);assert(!views[0].gone,'several can be open');
+  open('logo.png');assert.match(row('logo.png').textContent,/No text diff/);
+  tick('a.js');assert(views[0].gone,'a tick closes the file');assert.match(text(),/2\/5 viewed/);
+  assert.deepEqual([last().action,last().node,last().path,last().on],['view','PR','src/a.js',true]);
+  emit('error',{command:'github',id:last().id,error:'No connection'});assert.match(text(),/1\/5 viewed/,'a tick GitHub did not take is undone');
+  tick('new.js');assert.equal(last().on,false);answer({});assert.match(text(),/0\/5 viewed/);
+  open('a.js');assert(!views.at(-1).gone);
+  $('repo').querySelector('[aria-label="List options"]').click();tap('Close all files','content');assert(views.every(view=>view.gone));
+
+  const shown=[...$('repo').querySelectorAll('.gh-file')][0];
+  tap('Conversation');assert.match(text(),/main ← login/);tap('Files');assert.equal(sent.filter(r=>r.action==='pull_files').length,1);
+  assert.notEqual([...$('repo').querySelectorAll('.gh-file')][0],shown);assert.match(text(),/0\/5 viewed/);assert(asked('pull_threads'));
+});
+
+test('comments on lines and replies are written in the bar, and drafts are kept until sent',async()=>{
+  const {$,emit,tap,answer,sent,text,last,views,asked,open,view,bar,type,send,window}=pullFiles([pullFile()],[pullThread(),pullThread({id:'T2',resolved:true})]);
+  assert.equal($('repo').querySelector('.gh-said').textContent,'1');open('a.js');
+  const {onLine,load}=view().options,write=()=>bar().querySelector('textarea');
+  onLine({side:'new',line:40},false);assert.match($('toast').textContent,/near a change/);assert.equal(bar(),null);
+  onLine({side:'new',line:11},false);assert.match(bar().textContent,/Line 11new/);assert($('repo').querySelector('.gh-dock').hidden);
+  type('Rename');onLine({side:'new',line:10},false);assert.match(bar().textContent,/Line 11/,'a stray tap leaves a draft alone');
+  onLine({side:'new',line:12},true);assert.match(bar().textContent,/Lines 11–12/);assert.equal(write().value,'Rename','the text goes along');
+  $('repo').querySelector('[aria-label=Cancel]').click();assert.equal(bar(),null);assert(!$('repo').querySelector('.gh-dock').hidden);
+  onLine({side:'new',line:12},false);assert.equal(write().value,'Rename','and is still there later');
+  onLine({side:'new',line:11},true);type('Rename these');send();
   const request=asked('line_comment');assert.deepEqual([request.path,request.side,request.line,request.end,request.sha,request.body],['src/a.js','new',11,12,SHA,'Rename these']);
-  answer({},request);assert.equal(last().action,'pull');assert.match(text(),/Comment or review…/);
+  emit('error',{command:'github',id:request.id,error:'No connection'});assert.equal(write().value,'Rename these','a failure keeps the text');
+  send();const count=views.length;answer({},asked('line_comment'));assert.equal(bar(),null);
+  answer({pull:pullRequest({id:'PR',talk:[{author:'sam',body:'x',time:1,lines:[]}]})},asked('pull'));
+  assert.equal(views.length,count,'the open diff is not drawn again');assert.match(text(),/Conversation1/);
+  answer({threads:[pullThread(),pullThread({id:'T3',talk:[{author:'sam',body:'Rename these',time:1}]})],viewed:[]},asked('pull_threads'));
+  assert.equal(view().notes.length,2);assert.equal($('repo').querySelector('.gh-said').textContent,'2');
 
-  const whole=load();answer({text:'all'},asked('pull_file'));assert.equal(await whole,'all');
-  tap('a.js');assert(view().gone);assert.equal($('repo').querySelector('.gh-diff'),null);
-  tap('Conversation');tap('Files');assert.equal(sent.filter(r=>r.action==='pull_files').length,1);assert.match(text(),/1 file changed/);
+  tap('Why this?');tap('Reply');assert.match(bar().textContent,/Reply to leeWhy this\?/);
+  type('Because');send();assert.deepEqual([last().action,last().to,last().body],['reply',5,'Because']);answer({});assert.equal(bar(),null);
+  onLine({side:'old',line:11},false);assert.match(bar().textContent,/Line 11old/);open('a.js');assert.equal(bar(),null,'closing the file drops the choice');
+  open('a.js');const whole=view().options.load();answer({text:'all'},asked('pull_file'));assert.equal(await whole,'all');
+  assert(sent && window && load);
+});
+
+test('a thread is one line until it is opened, and a resolved one says so',()=>{
+  const long='A long remark. '.repeat(30);
+  const {$,tap,answer,text,asked,open,view}=pullFiles([pullFile()],[pullThread({talk:[{author:'lee',body:'**Bold** `start` <!-- hidden -->',time:1},{author:'kim',body:long,time:1}]})]);
+  open('a.js');const thread=()=>$('repo').querySelector('.gh-thread');
+  assert.match(thread().textContent,/^LKA long remark/);assert.doesNotMatch(text(),/Resolve|hidden/);
+  thread().querySelector('.gh-line').click();assert.match(thread().textContent,/2 comments.*Bold start/);assert(thread().querySelector('.cut'));
+  tap('Show more');assert.equal(thread().querySelector('.cut'),null);tap('Show less');
+  tap('Resolve');assert.deepEqual([asked('resolve').thread,asked('resolve').on],['T1',true]);answer({},asked('resolve'));
+  answer({threads:[pullThread({resolved:true})],viewed:[]},asked('pull_threads'));
+  assert.match(thread().textContent,/^Resolved · 1 comment/);assert.equal($('repo').querySelector('.gh-said'),null);
+  thread().querySelector('.gh-line').click();tap('Reopen');assert.equal(asked('resolve').on,false);assert.equal(view().notes.length,1);
 });
 
 test('Settings saves a GitHub token without keeping it on the page',()=>{

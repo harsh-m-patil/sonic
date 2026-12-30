@@ -34,33 +34,6 @@
 #composer .note-chip .icon-btn {background:none;color:var(--dim)}
 .note-chip .icon-btn svg {width:16px;height:16px}
 
-/* CodeMirror adds its own styles at run time, so these need the id to win. */
-#editor .cm-editor {height:100%;background:var(--bg);color:var(--ink);outline:none}
-#editor .cm-scroller {font:.8125rem/1.6 var(--mono);overscroll-behavior:contain;font-variant-ligatures:none}
-#editor .cm-content {padding:8px 0 40vh;caret-color:var(--accent);user-select:text;-webkit-user-select:text}
-#editor .cm-line {padding:0 16px 0 10px}
-#editor .cm-gutters {background:var(--bg);color:var(--soft);border:0}
-#editor .cm-lineNumbers .cm-gutterElement {min-width:36px;padding:0 6px 0 8px;font-variant-numeric:tabular-nums;cursor:pointer}
-#editor .cm-activeLine {background:var(--pressed)}
-#editor .cm-matchingBracket {background:var(--tint);outline:1px solid var(--accent)}
-#editor .cm-noted {box-shadow:inset 2px 0 var(--attention)}
-#editor .cm-picked {background:var(--tint)}
-#editor {--added:color-mix(in srgb,var(--done) 13%,transparent);--gone:color-mix(in srgb,var(--failed) 13%,transparent)}
-#editor .cm-changedLine:not(.cm-picked) {background:var(--added)}
-#editor .cm-changedText {background:color-mix(in srgb,var(--done) 20%,transparent)}
-#editor :is(.cm-removed,.cm-deletedChunk):not(.cm-picked) {background:var(--gone)}
-#editor .cm-deletedChunk {padding:0}
-#editor .cm-deletedLine {padding:0 16px 0 10px}
-#editor .cm-deletedLine del {text-decoration:none}
-#editor .cm-deletedChunk .cm-deletedText {background:color-mix(in srgb,var(--failed) 22%,transparent)}
-#editor .cm-changedLineGutter {background:var(--done)}
-#editor .cm-deletedLineGutter {background:var(--failed)}
-#editor .cm-collapsedLines {padding:8px 12px;background:var(--panel);color:var(--dim);font:.8125rem/1.4 Geist,system-ui,sans-serif}
-#editor .cm-collapsedLines::before,#editor .cm-collapsedLines::after {content:none}
-#editor .cm-note-box {padding:4px 0 8px 10px}
-#editor .cm-note {position:sticky;left:10px;display:block;width:min(420px,calc(100vw - 84px));min-height:0;margin:0;padding:8px 12px;border-radius:4px 12px 12px;background:var(--bg-elevated);box-shadow:inset 0 0 0 1px var(--line);
-  font:.875rem/1.45 Geist,system-ui,sans-serif;text-align:left;white-space:pre-wrap;color:var(--ink)}
-
 .diff-note {padding:4px 12px 10px}
 .diff-note button {width:min(420px,100%);min-height:0;margin:0;padding:8px 12px;border-radius:4px 12px 12px;background:var(--bg-elevated);box-shadow:inset 0 0 0 1px var(--line);
   font:.875rem/1.45 Geist,system-ui,sans-serif;text-align:left;justify-content:flex-start;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
@@ -69,18 +42,11 @@
 diffs-container {--diffs-font-family:var(--mono);--diffs-header-font-family:Geist,system-ui,sans-serif;--diffs-font-size:var(--code-size,.8125rem);--diffs-line-height:1.6;--diffs-tab-size:4;
   --diffs-addition-color-override:var(--gh-open);--diffs-deletion-color-override:var(--gh-closed);--diffs-modified-color-override:var(--accent);
   user-select:text;-webkit-user-select:text}
-.diff-scroll {height:100%;padding-bottom:40vh;overflow-y:auto;overscroll-behavior:contain;background:var(--code-bg,var(--bg))}
+.diff-scroll {height:100%;overflow-y:auto;overscroll-behavior:contain;background:var(--code-bg,var(--bg))}
 
-/* Find */
-#editor .cm-panels {background:var(--bg-elevated);color:var(--ink);border-bottom:1px solid var(--line)}
-#editor .cm-search {position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 48px 8px 12px;font:.8125rem Geist,system-ui,sans-serif}
-#editor .cm-search br {display:none}
-#editor .cm-search :is(input,button,label) {margin:0;font-size:.8125rem}
-#editor .cm-search .cm-textfield {flex:1 1 55%;width:auto;min-height:40px;font-size:1rem;color:var(--ink);background:var(--panel);border:0;border-radius:var(--small)}
-#editor .cm-search .cm-button {min-height:36px;padding:4px 10px;color:var(--ink);background:var(--raised);border:0;border-radius:var(--small)}
-#editor .cm-search label {display:flex;align-items:center;gap:6px;min-height:36px;color:var(--dim)}
-#editor .cm-search input[type=checkbox] {width:16px;min-height:16px;height:16px;padding:0}
-#editor .cm-search [name=select] {display:none}
-#editor .cm-search [name=close] {position:absolute;top:8px;right:4px;width:40px;min-height:40px;padding:0;font-size:1.375rem;color:var(--dim)}
-#editor .cm-searchMatch {background:color-mix(in srgb,var(--attention) 30%,transparent)}
-#editor .cm-searchMatch-selected {background:color-mix(in srgb,var(--attention) 60%,transparent)}
+/* Headers in the list of all changes. */
+.diff-head-button {min-width:40px;min-height:36px;padding:0 8px;border-radius:10px;color:inherit;background:none;font:600 .8125rem Geist,system-ui,sans-serif}
+/* Trees in the Files and Git changes sheets. */
+.file-tree {height:60vh;min-height:240px}
+.file-tree file-tree-container {height:100%}
+.review-all {width:100%;margin-bottom:8px}

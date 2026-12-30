@@ -104,13 +104,22 @@ function readLocal(cwd: string, file: string, limit: number, allowOutsideWorkspa
     return buffer.subarray(0,count);
   } finally {fs.closeSync(fd);}
 }
-function artifacts(cwd: string, input = '') {
-  const dir=inside(cwd,input), relative=path.relative(cwd,dir);
-  const entries=fs.readdirSync(dir,{withFileTypes:true})
-    .filter(d=>!d.name.startsWith('.') && (d.isDirectory() || d.isFile()))
-    .map(d=>({name:d.name,path:path.join(relative,d.name),dir:d.isDirectory()}))
-    .sort((a,b)=>Number(a.dir)-Number(b.dir) || a.name.localeCompare(b.name));
-  return {path:relative,parent:path.dirname(relative)==='.'?'':path.dirname(relative),entries};
+// Every file in the project, for the Files tree. Ignored files are listed too, as that is
+// where agents often leave what they make. Hidden files and installed dependencies are not.
+const listedFiles=20000;
+async function artifacts(cwd: string) {
+  const names: string[]=[],folders=[''];
+  // Nearest first, so what gets cut off is deepest.
+  for(let i=0;i<folders.length && names.length<=listedFiles;i++) {
+    let entries: import('node:fs').Dirent[];
+    try {entries=await fs.promises.readdir(path.join(cwd,folders[i]),{withFileTypes:true});} catch(err) {if(!i) throw err;continue;}
+    for(const entry of entries) {
+      const name=path.join(folders[i],entry.name);
+      if(entry.name.startsWith('.') || entry.name==='node_modules') continue;
+      if(entry.isDirectory()) folders.push(name);else if(entry.isFile()) names.push(name);
+    }
+  }
+  return {paths:names.slice(0,listedFiles).sort(),truncated:names.length>listedFiles};
 }
 function artifact(cwd: string, file: string) {
   const format=formatOf(file);
@@ -530,7 +539,7 @@ async function main() {
         else if(type==='github') githubAnswer(child,req,respond).catch(fail);
         else if(type==='file') openFile(child.cwd,req).then(respond,fail);
         else if(type==='save_file') respond(saveFile(child.cwd,req));
-        else if(type==='artifacts') respond(artifacts(child.cwd,req.path));
+        else if(type==='artifacts') artifacts(child.cwd).then(respond,fail);
         else if(type==='artifact') respond(artifact(child.cwd,req.path!));
         else if(commands.has(type)) {
           if((type==='prompt' || type==='steer') && req.images!=null &&
