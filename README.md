@@ -12,7 +12,7 @@
 
 [Website](https://sonic-gamma-ivory.vercel.app) · [Getting started](#getting-started) · [Features](#features) · [Security](#security) · [Development](#development)
 
-<img src=".github/screenshots.svg" alt="Sonic on Android: the inbox, a new thread, the composer and usage by agent" width="100%">
+<img src=".github/screenshots.svg" alt="Sonic on Android: inbox, new thread, composer, usage, pull requests and issues" width="100%">
 
 </div>
 
@@ -52,10 +52,6 @@ Termux gives Sonic your home folder, tools and logins, and unlocks the other har
 ### GitHub
 
 Add a token in **Settings → GitHub**, or use `GH_TOKEN` or `gh auth login`. Git signs in separately (`gh auth setup-git`), and pushing needs Termux.
-
-<p align="center">
-  <img src=".github/screenshots-github.svg" alt="GitHub in Sonic: open pull requests and issues" width="60%">
-</p>
 
 ## Security
 
