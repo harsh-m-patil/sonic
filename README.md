@@ -12,6 +12,8 @@
 
 [Website](https://sonic-gamma-ivory.vercel.app) · [Getting started](#getting-started) · [Features](#features) · [Security](#security) · [Development](#development)
 
+<img src=".github/screenshots.svg" alt="Sonic on Android: the inbox, a new thread, the composer and usage by agent" width="100%">
+
 </div>
 
 ---
