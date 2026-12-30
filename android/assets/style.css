@@ -44,8 +44,8 @@ html,body,body>section {height:100%;margin:0;overflow:hidden;overscroll-behavior
 body {height:100dvh}
 [hidden] {display:none!important}
 svg.defs {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
-/* Icons. Math and pictures in Markdown keep their own size and paint. */
-svg:where(:not(.markdown svg)) {flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+/* Icons. Math in Markdown keeps its own size and paint; the icons of its code blocks don't. */
+svg:where(:not(.markdown svg[role=img])) {flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .scroll,pre,textarea {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .page,footer,#messages,#welcome,.activity-line {width:100%;max-width:740px;margin:auto;padding:0 var(--gutter) 24px}
 .page {max-width:560px}
