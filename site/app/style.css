@@ -25,7 +25,8 @@ html,body,body>section {height:100%;margin:0;overflow:hidden;overscroll-behavior
 body {height:100dvh}
 [hidden] {display:none!important}
 svg.defs {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
-svg {flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+/* Icons. Math and pictures in Markdown keep their own size and paint. */
+svg:where(:not(.markdown svg)) {flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .scroll,pre,textarea {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .page,footer,#messages,#welcome,.activity-line {width:100%;max-width:740px;margin:auto;padding:0 var(--gutter) 24px}
 .page {max-width:560px}
@@ -386,6 +387,8 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .markdown .task-item>input {float:left;margin:7px 8px 0 -22px;accent-color:var(--accent)}
 .markdown blockquote {margin:12px 0;padding:0 12px;border-left:3px solid var(--soft);color:var(--dim)}
 .markdown hr {border:0;border-top:1px solid var(--soft);margin:20px 0}
+/* A long equation scrolls rather than running off the screen. */
+.markdown p:has(>svg[role=img]) {overflow-x:auto;overflow-y:hidden;padding-block:2px}
 .markdown-link[role=link] {color:var(--accent);text-decoration:underline;cursor:pointer}
 .markdown-image {color:var(--dim)}
 .markdown img.markdown-image {display:block;max-width:100%;height:auto;margin:12px 0;border-radius:var(--small)}
