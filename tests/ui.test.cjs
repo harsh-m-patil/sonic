@@ -136,7 +136,7 @@ test('standalone setup starts automatically, allows retry and guides key setup w
   $('disconnect').click();assert(!$('preferences').hidden);
   assert.doesNotMatch($('preferences').textContent,/Termux|Disconnect/);
   prefs($,'Model provider').click();assert.equal(native.dialogs,3);$('close').click();
-  prefs($,'Privacy').click();assert.match($('preferences').textContent,/Shell commands.*file edits.*private.*uninstall/);
+  prefs($,'Privacy').click();assert.match($('preferences').textContent,/Commands and edits.*private to Sonic.*Uninstalling/);
 });
 
 test('Sonic provider sheet shows ChatGPT exchange errors and offers the separate Codex flow',()=>{
@@ -197,7 +197,7 @@ test('standalone New Project creates and pins a private workspace, or clones wit
   const {$,sent,connect,emit,local,window}=standalone('openai');connect();
   assert($('providerIntro').hidden);$('newProject').click();
   const create=()=>$('content').querySelector('.primary');
-  assert(create().disabled);assert.match($('content').textContent,/private.*uninstall/);
+  assert(create().disabled);assert.match($('content').textContent,/private to Sonic.*Uninstalling/);
   $('projectName').value='  My app  ';$('projectName').oninput();create().click();
   const first=sent.at(-1);assert.equal(first.type,'createProject');assert.equal(first.name,'My app');assert(!first.url);
   assert(create().disabled && $('projectName').disabled);assert.match(create().textContent,/Creating/);
