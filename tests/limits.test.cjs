@@ -31,6 +31,13 @@ function agy(version, quota) {
   }});
   return {asked, closed: () => closed, api: setup({agyStart})};
 }
+test('Claude limits that time out are asked for again, then reported as an error', async () => {
+  const late = {subscription_type: 'pro', rate_limits_available: true, rate_limits: null};
+  const answers = [late, {...late, rate_limits: {five_hour: {utilization: 2, resets_at: ''}}}];
+  const source = {claudeProbe: async (cwd, ask) => ask({usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => answers.shift() || late})};
+  assert.equal((await setup(source).claudeLimits()).limits[0].used, 2);
+  await assert.rejects(setup(source).claudeLimits(), /couldn’t load your limits/);
+});
 test('Antigravity limits turn what is left into what is used', async () => {
   const one = agy('1.6.4', 'ta\n- **Gemini Models**\n  - Weekly Limit Remaining: 0% (resets 2026-12-31 12:26 IST)\n  - Five Hour Limit Remaining: disabled');
   assert.deepEqual(await one.api.agyLimits(), {plan: 'Google AI Pro',
@@ -65,4 +72,5 @@ test('only agents that are set up are asked, one failure stays with its agent, a
   assert.deepEqual(rest.find(r => r.harness === 'antigravity'), {harness: 'antigravity', error: 'Signed out'});
   assert.deepEqual(rest.find(r => r.harness === 'claude'), {harness: 'claude', plan: 'Max', limits: []});
   await read();assert.equal(starts, 1);
+  await api.reportLimits({cursor: {signedIn: false}, fresh: true}, () => {});assert.equal(starts, 2); // Retry skips the recent answer.
 });

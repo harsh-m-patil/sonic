@@ -91,7 +91,7 @@ interface ClaudeRateLimits {
   extra_usage?: ClaudeRateWindow & {is_enabled?: boolean};
 }
 
-interface ClaudeUsageReport { subscription_type?: string; rate_limits?: ClaudeRateLimits }
+interface ClaudeUsageReport { subscription_type?: string; rate_limits_available?: boolean; rate_limits?: ClaudeRateLimits }
 
 /** The part of a running Claude query that Sonic calls. */
 interface ClaudeQuery extends AsyncIterable<ClaudeMessage> {

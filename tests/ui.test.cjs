@@ -2063,6 +2063,12 @@ test('usage shows plan limits as each agent answers',()=>{
   [...pref.querySelectorAll('.limits button')].find(b=>b.textContent==='Try again').click();
   assert.equal(asked().length,2);assert.equal(pref.querySelectorAll('.limit').length,3); // Numbers stay while it asks again.
   assert.equal(pref.querySelectorAll('.limit-agent.waiting').length,1);
+  // The button waits for every answer, then stays on the page to refresh.
+  const again=()=>pref.querySelector('.limits button'),next=asked().at(-1);
+  assert(next.fresh);assert(again().disabled);
+  emit('limits',{id:next.id,agents:['claude'],silent:[]});
+  emit('limits',{id:next.id,harness:'claude',plan:'Pro',limits:[{name:'5 hours',used:30,resets:null}]});
+  assert.equal(again().textContent,'Refresh');assert(!again().disabled);
 });
 
 test('usage leaves out the limits of agents switched off',()=>{
