@@ -7,10 +7,24 @@ function availableHarnesses(): string[] {
   return sonicEmbedded() ? ['pi'] : [...HARNESSES];
 }
 
+// Agents switched off in Settings. Kept on disk too: a routine can run before the app has said.
+let agentsOff = new Set<string>();
+const agentsOffFile = () => path.join(process.env.HOME!, '.pi', 'pocket', 'agents-off.json');
+function loadAgentsOff(): void {
+  try {agentsOff = new Set(JSON.parse(fs.readFileSync(agentsOffFile(), 'utf8')) as string[]);} catch {} // None are off.
+}
+function saveAgentsOff(off: string[] = []): void {
+  agentsOff = new Set(off.filter(id => HARNESSES.has(id)));
+  fs.mkdirSync(path.dirname(agentsOffFile()), {recursive: true, mode: 0o700});
+  fs.writeFileSync(agentsOffFile(), JSON.stringify([...agentsOff]), {mode: 0o600});
+}
+const enabledHarnesses = (): string[] => availableHarnesses().filter(id => !agentsOff.has(id));
+
 function requireAvailable(harness: string): void {
   if (!availableHarnesses().includes(harness)) {
     throw Error('This harness needs the Termux runtime. Switch in Settings → Runtime, or start a new thread with Pi Durable.');
   }
+  if (agentsOff.has(harness)) throw Error(`${harness[0].toUpperCase()+harness.slice(1)} is turned off. The user can turn it on in Settings → Agents.`);
 }
 
 function metaFile(dir: string, session: string): string {
@@ -100,6 +114,15 @@ async function openHarness(dir: string, thread: BridgeThread, emit: Emit, launch
   await install();
   const host = subagentHost(dir, thread, emit, launch, seed, deps);
   return host.attach(await open(dir, thread, host.receive, deps));
+}
+
+// Loads what opening a thread will need, while the user is still in the Inbox. Never
+// installs or starts anything.
+async function preloadHarness(harness: string | undefined): Promise<void> {
+  if (!enabledHarnesses().includes(harness as string)) return;
+  if (harness === 'pi') await loadEngine();
+  else if (harness === 'claude' && claudeCommand() && claudeSdkInstalled()) await loadClaudeSdk();
+  else if (harness === 'cursor' && cursorSdkInstalled()) await loadCursorSdk();
 }
 
 // The picker lists a harness's models before any thread is opened with it.

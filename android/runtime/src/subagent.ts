@@ -65,6 +65,7 @@ async function harnessStatus(id: string, {login, cursorAuth, models}: {login?: B
 // An agent must not start a large download. Setting the harness up once does that.
 function requireHarness(id: string, deps: SubagentDeps): void {
   if (!availableHarnesses().includes(id)) throw Error(`Unknown harness. Use one of: ${availableHarnesses().join(', ')}.`);
+  requireAvailable(id);
   if (!harnessReady(id, deps.login)) throw Error(`${id} is not set up in Sonic. The user can set it up in Settings → Agents.`);
 }
 
@@ -108,7 +109,7 @@ function subagentReports(children: SubagentChild[], results: PromiseSettledResul
 
 async function describeModels({harness, search = ''}: {harness?: string; search?: string}, deps: SubagentDeps): Promise<SubagentOutcome> {
   if (!harness) {
-    return {text: availableHarnesses().map(id => id+(harnessReady(id, deps.login) ? '' : ' (not set up)')).join('\n')};
+    return {text: enabledHarnesses().map(id => id+(harnessReady(id, deps.login) ? '' : ' (not set up)')).join('\n')};
   }
   requireHarness(harness, deps);
   const rows = (await deps.models(harness)).map(m => (harness === 'pi' ? modelRef(m) : m.id)+' — '+m.name)

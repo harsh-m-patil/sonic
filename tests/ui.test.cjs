@@ -30,7 +30,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
   }};
   const Device = {
     // The ring's background requests are kept apart from what the user asked for.
-    send: line => {const request=JSON.parse(line);(request.type==='harness_status'?checks:request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
+    send: line => {const request=JSON.parse(line);(['harness_status','preload','agents_off'].includes(request.type)?checks:request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
     notifications:()=>sent.push({type:'notifications'}),settings:()=>sent.push({type:'settings'}),
     html:(...args)=>sent.push({type:'nativeHTML',args}),
     diagram:(...args)=>sent.push({type:'nativeDiagram',args}),
@@ -1718,6 +1718,32 @@ test('switches in Settings decide which ready agents are offered',()=>{
   assert.equal(tab(ui,'cursor'),null);assert(tab(ui,'codex'));assert.equal(ui.checks.length,asked);
 });
 
+test('an agent that is off is never asked about, listed or opened until it is turned on',()=>{
+  const thread={session:'one',cwd:home,title:'One',harness:'cursor'};
+  const ui=app([thread],false,new Map([['threads',JSON.stringify([thread])],['agentsOff','["cursor"]'],['kept:chat:one',JSON.stringify([{kind:'answer',body:'Old reply',history:true}])]]));
+  const {$,sent,checks,emit}=ui;emit('connected',{home});
+  assert.deepEqual(checks.map(r=>r.type),['agents_off','harness_status','preload']);assert.deepEqual([...checks[0].off],['cursor']);
+  $('recent').querySelector('.row').click();
+  assert(!sent.some(r=>r.type==='open'));assert.match($('messages').textContent,/Old reply.*Cursor is turned off/);
+  $('model').click();assert.equal(tab(ui,'cursor'),null);$('close').click();
+  $('disconnect').click();prefs($,'Agents').click();
+  assert.match($('preferences').textContent,/CursorOff/);
+  assert(!sent.some(r=>r.type==='cursor_auth_status' || r.harness==='cursor'));
+  ui.window.goBack();ui.window.goBack();
+  [...$('messages').querySelectorAll('button')].find(b=>b.textContent==='Turn on Cursor').click();
+  assert.equal(sent.at(-1).type,'open');assert.equal(ui.local.get('agentsOff'),'[]');
+  assert.deepEqual([...checks.findLast(r=>r.type==='agents_off').off],[]);
+});
+
+test('turning off the open thread’s agent closes it, but a running task finishes first',()=>{
+  const ui=app(),{$,sent,emit}=ui;newThread(ui);ui.choose('cursor',[auto]);emit('ready');
+  $('draft').value='Go';$('draft').oninput();$('send').click();emit('user',{body:'Go'});
+  $('disconnect').click();prefs($,'Agents').click();$('preferences').querySelector('[data-agent=cursor]').click();
+  assert.doesNotMatch($('messages').textContent,/turned off/);
+  emit('answer',{body:'Finished'});emit('idle');
+  assert.match($('messages').textContent,/Finished.*Cursor is turned off/);assert($('send').disabled);
+});
+
 test('every harness shows its embedded logo without a network request',()=>{
   let fetched=0;
   const ui=app([],false,null,{fetch:async()=>{fetched++;return {ok:false};}}),{$,document}=ui;newThread(ui);
@@ -2138,6 +2164,66 @@ test('skills, reasoning, tokens and context show at once when a thread reopens',
   assert.equal(again.sent.at(-1).type,'open');
   assert.equal(again.$('usage').textContent,'12.0k tokens');assert.equal(again.$('ringFill').getAttribute('stroke-dasharray'),'25 100');
   assert.match(again.$('model').textContent,/Example/);assert.equal(again.$('model').disabled,true);
+});
+
+test('a reopened thread shows its last messages at once, then swaps in the real history whole',()=>{
+  const thread={session:'one',cwd:home,title:'One',harness:'claude'};
+  const a=app([thread]);a.emit('connected',{home});a.$('recent').querySelector('.row').click();
+  a.emit('history');a.emit('user',{body:'Look',history:true,images:[{type:'image',mimeType:'image/png',data:'SECRETBYTES'}]});
+  a.emit('tool',{id:'t1',name:'bash',label:'ls'});a.emit('result',{id:'t1',body:'x'.repeat(9000)});
+  a.emit('tool',{id:'t2',name:'bash',label:'unfinished'});a.emit('answer',{body:'Old reply',history:true});a.emit('ready');
+  const saved=a.local.get('kept:chat:one');
+  assert.match(saved,/Old reply/);assert.doesNotMatch(saved,/SECRETBYTES|unfinished/);assert(saved.length<4000);
+  const b=app([thread],false,a.local);b.local.set('inboxOpen','1');b.emit('connected',{home});b.$('recent').querySelector('.row').click();
+  const text=()=>b.$('messages').textContent;
+  assert.match(text(),/Look/);assert.match(text(),/Old reply/);assert(b.$('send').disabled);
+  b.emit('history');b.emit('user',{body:'Look',history:true});b.emit('answer',{body:'New reply',history:true});
+  assert.match(text(),/Old reply/);assert.doesNotMatch(text(),/New reply/); // Held until it is whole.
+  b.emit('ready');
+  assert.match(text(),/New reply/);assert.doesNotMatch(text(),/Old reply/);
+  assert.equal(b.$('messages').querySelectorAll('.user').length,1);
+  assert.match(b.local.get('kept:chat:one'),/New reply/);
+});
+
+test('saved messages stay readable when the thread cannot open',()=>{
+  const thread={session:'one',cwd:home,title:'One',harness:'claude'};
+  const {$,emit}=app([thread],false,new Map([['threads',JSON.stringify([thread])],['kept:chat:one',JSON.stringify([{kind:'answer',body:'Old reply',history:true}])]]));
+  emit('connected',{home});$('recent').querySelector('.row').click();
+  emit('history');emit('error',{command:'open',error:'No CLI'});
+  assert.match($('messages').textContent,/Old reply.*No CLI/);
+});
+
+test('a new thread takes its first message before it is ready and sends it once',()=>{
+  const ui=app(),{$,sent,emit,local}=ui;newThread(ui);ui.choose('claude',[gpt]);
+  assert.equal($('status').textContent,'Starting');assert(!$('welcome').hidden);
+  $('draft').value='Go';$('draft').oninput();assert(!$('send').disabled);$('send').click();
+  assert.equal($('draft').value,'');assert.match($('messages').textContent,/Go/);assert(!sent.some(r=>r.type==='prompt'));
+  $('draft').value='Next';$('draft').oninput();assert($('send').disabled);
+  emit('state',{model:gpt,harness:'claude'});emit('history');emit('ready');
+  assert.deepEqual(sent.filter(r=>r.type==='prompt').map(r=>r.message),['Go']);assert.equal($('draft').value,'Next');
+  emit('user',{body:'Go'});assert.equal($('messages').querySelectorAll('.user').length,1);
+  assert.equal(JSON.parse(local.get('threads'))[0].title,'Go');
+  emit('idle');emit('ready');assert.equal(sent.filter(r=>r.type==='prompt').length,1);
+});
+
+test('a waiting first message returns to the draft if the thread fails or is left',()=>{
+  const ui=app(),{$,sent,emit,local}=ui;newThread(ui);const {session}=ui.choose('claude',[gpt]);
+  const type=text=>{$('draft').value=text;$('draft').oninput();$('send').click();};
+  type('Go');emit('error',{command:'open',error:'No CLI'});
+  assert.equal($('draft').value,'Go');assert.equal($('messages').querySelector('.user'),null);
+  [...$('messages').querySelectorAll('button')].find(b=>b.textContent==='Try again').click();
+  assert.equal($('draft').value,'Go');$('send').click();
+  $('more').click();$('new').click();
+  assert.equal(local.get('draft:'+session),'Go');assert.equal(local.get('pending:'+session),'');assert.equal($('draft').value,'');
+  assert(!sent.some(r=>r.type==='prompt'));
+});
+
+test('the Inbox preloads the agent used last; opening a thread at launch does not',()=>{
+  const thread={session:'one',cwd:home,title:'One',harness:'claude'};
+  const a=app([thread]);a.emit('connected',{home});
+  assert.equal(a.checks.find(r=>r.type==='preload').harness,'claude');
+  const b=app([thread],false,new Map([['threads',JSON.stringify([thread])],['active',JSON.stringify(thread)]]));b.emit('connected',{home});
+  assert.equal(b.sent.at(-1).type,'open');assert(!b.checks.some(r=>r.type==='preload'));
 });
 
 test('saved answers stay within their budget and give way to drafts',()=>{
