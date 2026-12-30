@@ -423,17 +423,7 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 pre,code {font-family:var(--mono);letter-spacing:0;font-variant-ligatures:none}
 .answer code {font-size:.9em;background:var(--panel);padding:2px 1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 pre {font-size:.8125rem;line-height:1.55;color:var(--ink);background:var(--code);border-radius:var(--small);padding:12px;white-space:pre-wrap;tab-size:2}
-pre.hljs,pre.hljs>code {display:block;background:transparent;color:inherit;padding:0}
-.hljs :is(.hljs-keyword,.hljs-selector-tag,.hljs-literal,.hljs-section,.hljs-link){color:var(--hl-keyword);font-weight:500}
-.hljs :is(.hljs-string,.hljs-regexp,.hljs-addition){color:var(--hl-string)}
-.hljs :is(.hljs-number,.hljs-literal){color:var(--hl-number)}
-.hljs :is(.hljs-symbol,.hljs-bullet,.hljs-deletion){color:var(--hl-symbol)}
-.hljs :is(.hljs-title,.hljs-title.class_,.hljs-title.function_){color:var(--hl-title)}
-.hljs :is(.hljs-built_in,.hljs-type,.hljs-class_){color:var(--hl-built_in)}
-.hljs :is(.hljs-attr,.hljs-attribute,.hljs-variable,.hljs-template-variable){color:var(--hl-attr)}
-.hljs :is(.hljs-comment,.hljs-quote,.hljs-meta,.hljs-doctag){color:var(--hl-comment);font-style:italic}
-.hljs :is(.hljs-name,.hljs-selector-id,.hljs-selector-class,.hljs-subst){color:var(--hl-section)}
-.hljs .hljs-emphasis{font-style:italic}.hljs .hljs-strong{font-weight:600}
+pre.painted,pre.painted>code {display:block;background:transparent;color:inherit;padding:0}
 .block {margin:12px 0;background:var(--code);border-radius:var(--radius);overflow:hidden}
 .block .line {padding:0 4px 0 12px;background:var(--panel);gap:0}
 .block small {font:.75rem/1.4 var(--mono);overflow-wrap:anywhere}

@@ -3,6 +3,7 @@
 const isImage=name=>/\.(?:png|jpe?g|gif|webp|bmp|svg)$/i.test(name);
 const isPreview=name=>isImage(name) || /\.(?:md|markdown|html?)$/i.test(name);
 let reviewId, reviewBack;
+const treeExpanded=new Map(); // Project -> the folders to show open.
 function reviewRequest(type,title,props={},back) {
   modal(type,title);
   reviewBack=back;
@@ -22,27 +23,24 @@ function reviewResult(e) {
     if(!e.files.length) {
       const empty=el('div','empty');empty.append(icon('check'),el('b','','Working tree clean'));panel.append(empty);return;
     }
-    const picture=file=>isImage(file.path) && !/\.svg$/i.test(file.path),texts=e.files.filter(file=>!picture(file));
-    const tags={A:'Added',M:'Modified',D:'Deleted',R:'Renamed',C:'Copied',T:'Type changed',U:'Conflict','?':'New file'};
-    filterList(panel,e.files.map(file=>({text:file.path.toLowerCase(),value:file})),'Filter changed files',file=>{
-      const note=file.index==='?' ? 'Untracked' : [file.index,file.work].map((v,i)=>v===' '?'':(i?'':'Staged · ')+(tags[v]||v)).filter(Boolean).join('  /  ');
-      const item=row(picture(file)?'photo':'edit',file.path,note,()=>{
-        const back=()=>reviewRequest('changes','Git changes');
-        if(picture(file)) previewFile(file.path,back);
-        else openEditor({files:texts,index:texts.indexOf(file),diff:true,back});
-      });
-      item.append(icon('right'));return item;
-    });
+    const all=button(`Review all ${plural(e.files.length,'change')}`,()=>reviewChanges(e.files),'primary review-all');
+    if(e.files.length>1) panel.append(all);
+    const byPath=new Map(e.files.map(file=>[file.path,file]));
+    showTree({paths:[...byPath.keys()],status:e.files.map(file=>({path:file.path,status:gitStatus(file)})),
+      notes:Object.fromEntries(e.files.map(file=>[file.path,gitNote(file)])),open:'open',onOpen:path=>{
+        const back=()=>reviewRequest('changes','Git changes'),texts=e.files.filter(file=>!picture(file.path));
+        if(picture(path)) previewFile(path,back);
+        else openEditor({files:texts,index:texts.indexOf(byPath.get(path)),diff:true,back});
+      }});
   } else if(e.kind==='artifacts') {
-    const browse=path=>reviewRequest('artifacts','Files',{path});
-    panel.append(el('p','path',e.path || base(current.cwd)));
-    if(e.path) panel.append(row('up','Parent folder','',()=>browse(e.parent)));
-    if(!e.entries.length) {panel.append(el('p','notice','No files in this folder.'));return;}
-    filterList(panel,e.entries.map(file=>({text:file.name.toLowerCase(),value:file})),'Filter files and folders',file=>{
-      const item=row(file.dir?'folder':isImage(file.name)?'photo':'file',file.name,'',
-        ()=>file.dir?browse(file.path):previewFile(file.path,()=>browse(e.path)));
-      item.append(icon('right'));return item;
-    });
+    if(!e.paths.length) {panel.append(el('p','notice','No files in this project.'));return;}
+    const project=current.cwd;
+    showTree({paths:e.paths,expanded:treeExpanded.get(project),onOpen:path=>{
+      // Coming back shows the folders that led here.
+      const parts=path.split('/');treeExpanded.set(project,parts.slice(0,-1).map((_,i)=>parts.slice(0,i+1).join('/')));
+      previewFile(path,()=>reviewRequest('artifacts','Files'));
+    }});
+    if(e.truncated) panel.append(el('p','notice',`Showing the first ${e.paths.length.toLocaleString()} files.`));
   } else if(e.kind==='artifact') {
     if(e.format==='html') {
       Device.html(e.name,e.body);

@@ -7,8 +7,8 @@ const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
 const home = '/data/data/com.termux/files/home';
-const baseAssets = ['vendor/marked.js', 'vendor/highlight.js', 'syntax.js', 'markdown.js', 'operations.js',
-  'review.js', 'github.js', 'attachments.js', 'inbox.js', 'routines.js', 'login.js', 'fuzzy.js', 'suggest.js', 'settings.js', 'terminal.js', 'editor.js', 'onboarding.js'];
+const baseAssets = ['vendor/words.js', 'syntax.js', 'markdown.js', 'operations.js',
+  'review.js', 'github.js', 'attachments.js', 'inbox.js', 'routines.js', 'login.js', 'fuzzy.js', 'suggest.js', 'settings.js', 'terminal.js', 'editor.js', 'changes.js', 'onboarding.js'];
 
 function boot(files) {
   const source = files.map(asset).join('\n');
@@ -17,7 +17,7 @@ function boot(files) {
   const $ = id => document.getElementById(id);
   $('problem').scrollIntoView = () => {};
   vm.runInNewContext(source, {
-    window, document, crypto: {randomUUID: () => '11111111-1111-4111-8111-111111111111'},
+    window, document, WebAssembly, TextEncoder, TextDecoder, atob, crypto: {randomUUID: () => '11111111-1111-4111-8111-111111111111'},
     Device: {
       send: line => sent.push(JSON.parse(line)),
       embedded: () => true, runtime: () => 'bundled', provider: () => 'openai', manageProvider: () => {},

@@ -55,6 +55,7 @@ Sonic uses the first of these: a token saved in **Settings → GitHub**, `GH_TOK
 - **Comments:** tap a line to comment on it, then tap a line number to extend the selection. Comments wait in the composer and go with your next message.
 - **GitHub:** **⋯ → GitHub** pushes the thread's branch, creates pull requests, and lists pull requests and issues to read, comment on, review, check out, merge or close. It also publishes a project that has no remote. github.com only.
 - **Diffs:** changes show with syntax colors, word-level marks and unchanged lines you can expand. In **⋯ → Git changes**, tap a line to comment to the agent or undo that change, and settle merge conflicts one by one. In a pull request, tap a line, then the button below, to comment on GitHub.
+- **Review:** **Review all** in Git changes, or **Review in one list** in a pull request's files, puts every change in one list with Find across them. Files and Git changes show as folder trees you can search.
 - **Editing:** tap **Edit** in any open file. Sonic warns before replacing a file that changed after you opened it. Files up to 512 KB, UTF-8 only.
 - **Appearance:** **Settings → Appearance** sets light or dark, the code theme, and code size and wrapping.
 - **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev. The **Limits** tab shows how much of your Claude, Codex, Antigravity and OpenCode plans is used and when they reset. Cursor and Pi have no way to read theirs.

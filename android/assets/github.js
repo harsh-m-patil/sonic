@@ -470,6 +470,7 @@ function githubFiles(body,pull,screen) {
   const {list,error}=screen.files;
   if(error) return void body.append(githubBlank('warningIcon','Couldn’t load the files',error),button('Try again',()=>{screen.files=null;githubPaint();}));
   if(!list) {const wait=el('div','gh-wait');wait.append(el('span'),el('span'));body.append(wait);return;}
+  if(list.length>1) body.append(button('Review in one list',()=>githubReview(pull,screen),'secondary'));
   for(const file of list) body.append(githubFile(file,screen,pull));
   if(list.length===100) body.append(el('p','gh-hint','Showing the first 100 files.'));
 }
@@ -504,20 +505,12 @@ function githubPatch(file,screen,pull) {
   const area=el('div','gh-diff');
   const draw=vendor=>{
     if(!area.isConnected || !githubOpen()) return;
-    // Lines around each change, which are all that GitHub takes comments on.
-    const near=[...file.patch.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(([,old,olds='1',now,nows='1'])=>({old:[+old,+old+ +olds],new:[+now,+now+ +nows]}));
-    const hunkOf=(side,line)=>near.findIndex(hunk=>line>=hunk[side][0] && line<hunk[side][1]);
     try {
       area.replaceChildren();
       githubDiffs.set(file.path,vendor.show({parent:area,diff:file.diff ||= vendor.readPatch({patch:file.patch,name:file.path,old:file.old,status:file.status}),
         wrap:localStorage.getItem('wrapCode')==='1',notes:githubNotes(screen,file.path),drawNote:thread=>githubThread(thread,pull),
-        load:()=>new Promise((resolve,reject)=>githubCall('github',{action:'pull_file',number:pull.number,sha:pull.headRefOid,path:file.path},e=>resolve(e.text),error=>{toast(error);reject(Error(error));})),
-        onLine({side,line},extend) {
-          const hunk=hunkOf(side,line),now=screen.pick?.path===file.path && screen.pick.side===side?screen.pick:null;
-          if(hunk<0) return toast('GitHub only takes comments on lines near a change.');
-          if(now && now.line===line && now.end===line) return githubPick(screen,null);
-          githubPick(screen,extend && now && hunkOf(side,now.line)===hunk?{...now,line:Math.min(now.line,line),end:Math.max(now.end,line)}:{path:file.path,side,line,end:line});
-        }}));
+        load:()=>githubWholeFile(pull,file.path),
+        onLine:(pick,extend)=>githubChoose(screen,file,pick,extend)}));
       if(screen.pick?.path===file.path) githubDiffs.get(file.path).pick(screen.pick);
     } catch(error) {area.replaceChildren(el('p','gh-hint',error.message));}
   };
@@ -529,13 +522,45 @@ function githubPatch(file,screen,pull) {
   }
   return area;
 }
+const githubWholeFile=(pull,path)=>new Promise((resolve,reject)=>githubCall('github',{action:'pull_file',number:pull.number,sha:pull.headRefOid,path},
+  e=>resolve(e.text),error=>{toast(error);reject(Error(error));}));
+// A tap chooses a line, and a tap on a line number stretches the choice to it.
+function githubChoose(screen,file,{side,line},extend) {
+  // Lines around each change are all that GitHub takes comments on.
+  const near=[...file.patch.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(([,old,olds='1',now,nows='1'])=>({old:[+old,+old+ +olds],new:[+now,+now+ +nows]}));
+  const hunkOf=line=>near.findIndex(hunk=>line>=hunk[side][0] && line<hunk[side][1]);
+  const hunk=hunkOf(line),now=screen.pick?.path===file.path && screen.pick.side===side?screen.pick:null;
+  if(hunk<0) return toast('GitHub only takes comments on lines near a change.');
+  if(now && now.line===line && now.end===line) return githubPick(screen,null);
+  githubPick(screen,extend && now && hunkOf(now.line)===hunk?{...now,line:Math.min(now.line,line),end:Math.max(now.end,line)}:{path:file.path,side,line,end:line});
+}
+// Every file of the pull request in one list, with the same comments and threads.
+function githubReview(pull,screen) {
+  const {list}=screen.files;
+  githubPick(screen,null);
+  const threads=view=>{for(const file of list) view.setNotes(file.path,githubNotes(screen,file.path));};
+  openReview({title:`#${pull.number} changes`,
+    files:list.map(file=>({key:file.path,name:file.path,old:file.old,status:file.status,patch:file.patch,message:file.patch==null?'No text diff to show, or it is too large.':''})),
+    drawNote:thread=>githubThread(thread,pull),load:path=>githubWholeFile(pull,path),
+    onLine:(path,pick,extend)=>githubChoose(screen,list.find(file=>file.path===path),pick,extend),
+    drawn(view) {
+      threads(view);screen.onThreads=()=>threads(view);
+      screen.onPick=(pick,before)=>{if(before) view.pick(before.path,null);if(pick) view.pick(pick.path,pick);paintEditor();};
+    },
+    footer() {
+      const write=$('editorGithub');write.hidden=!screen.pick;
+      if(screen.pick) write.textContent=`Comment on ${linesLabel(screen.pick).toLowerCase()}…`;
+      write.onclick=()=>githubLineComment(pull,screen);
+    },
+    back() {screen.onThreads=screen.onPick=null;githubPick(screen,null);githubPaint();githubLoad();}});
+}
 const githubNotes=(screen,path)=>(screen.files?.threads || []).filter(thread=>thread.path===path);
 // The lines to comment on. The button at the bottom of the page then writes about them.
 function githubPick(screen,lines) {
   const before=screen.pick;screen.pick=lines;
   if(before && before.path!==lines?.path) githubDiffs.get(before.path)?.pick(null);
   if(before || lines) githubDiffs.get((lines || before).path)?.pick(lines);
-  githubWriteLabel(screen);
+  githubWriteLabel(screen);screen.onPick?.(lines,before);
 }
 function githubWriteLabel(screen) {
   const write=$('repo').querySelector('.gh-write');
@@ -551,8 +576,8 @@ function githubThreads(pull,screen) {
   const files=screen.files;
   githubCall('github',{action:'pull_threads',number:pull.number},e=>{
     if(screen.files!==files || JSON.stringify(files.threads)===JSON.stringify(e.threads)) return;
-    files.threads=e.threads;
-    if(githubTop()===screen && screen.tab==='files' && files.list) {screen.top=$('repo').scrollTop;githubPaint();}
+    files.threads=e.threads;screen.onThreads?.();
+    if(githubOpen() && githubTop()===screen && screen.tab==='files' && files.list) {screen.top=$('repo').scrollTop;githubPaint();}
   },error=>{if(githubTop()===screen && screen.tab==='files') toast('Couldn’t load the comments. '+error);});
 }
 function githubThread(thread,pull) {

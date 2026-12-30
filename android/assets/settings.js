@@ -5,11 +5,12 @@ const settingsOpen=()=>!$('preferences').hidden;
 // A page that covers the Inbox or a thread goes back to it, at the same place.
 const pageScroller=from=>from.chat?scroller:$('projects').querySelector('main');
 function leavingPage() {
-  const from={chat:!$('chat').hidden};
-  from.top=pageScroller(from).scrollTop;return from;
+  const from={chat:!$('chat').hidden,repo:!$('repo').hidden};
+  from.top=(from.repo?$('repo'):pageScroller(from)).scrollTop;return from;
 }
 function returnToPage(from) {
-  if(from.chat && current) {
+  if(from.repo) {page('repo');$('repo').scrollTop=from.top;}
+  else if(from.chat && current) {
     page('chat');
     if(!busy && phase==='ready') setRun(current.session); // Seen now, so not news.
     if(following) scroll();else scroller.scrollTop=from.top;

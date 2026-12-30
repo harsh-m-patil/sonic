@@ -1252,7 +1252,11 @@ $('latest').onclick=()=>{following=true;$('latest').hidden=true;scroll()};
 // not dismissals. Only collapse on blur or an actual IME visibility change.
 window.imeDismissed=()=>{
   if(terminalOpen()) terminal?.blur(); // So the next tap brings the keyboard back.
-  else if(editorOpen()) document.activeElement?.blur();
+  else if(editorOpen()) {
+    let at=document.activeElement;
+    while(at?.shadowRoot?.activeElement) at=at.shadowRoot.activeElement; // The code editor types inside one.
+    at?.blur();
+  }
   else if(!sheet) (editing?draft:$('quickDraft')).blur();
 };
 // Follow the latest message through the composer transition, unless the user scrolled up.
@@ -1288,7 +1292,18 @@ function answer() {
   const node=el('div','answer');node.append(el('div'));return add(node);
 }
 // Markdown is rendered from tokens; model text never becomes application HTML.
+// A reply is formatted as it arrives, at most once a frame.
+function stream(answerNode,text) {
+  const waiting=answerNode.written!=null;
+  answerNode.text=(answerNode.text || '')+text;answerNode.written=answerNode.text;
+  if(!waiting) requestAnimationFrame(()=>{
+    // The whole reply may have been drawn meanwhile.
+    if(answerNode.written==null) return;
+    markdown(answerNode.firstElementChild,answerNode.written,false,true);answerNode.written=null;scroll();
+  });
+}
 function renderAnswer(answerNode,event) {
+  answerNode.written=null;
   const author=el('div','author');
   markdown(answerNode.firstElementChild,event.body,true);
   author.append(copyButton('Copy reply',()=>event.body),messageTime(event));
@@ -1524,7 +1539,7 @@ window.receive=e=>{
         if(!preview) preview=answer();
         updateActivity('Writing a reply…');
       }
-      preview.lastElementChild.append(e.body);scroll();break;
+      stream(preview,e.body);break;
     case 'answer':
       if(!e.history) {
         if(e.tokens) setTokens(threadTokens+e.tokens);

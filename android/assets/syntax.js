@@ -1,5 +1,17 @@
 'use strict';
-// Turn highlight.js markup into DOM nodes. Never assign model or file text as HTML.
+// Colour code with @pierre/diffs' highlighter. Never assign model or file text as HTML.
+// The bundle is over 1 MB, so it loads when code is first shown.
+const vendors={};
+function loadVendor(file,name) {
+  if(window[name]) return Promise.resolve(window[name]);
+  return vendors[name] ||= new Promise((resolve,reject)=>{
+    const script=el('script');script.src=`vendor/${file}.js`;
+    script.onload=()=>resolve(window[name]);
+    script.onerror=()=>{delete vendors[name];reject(Error('Could not load the code view.'));};
+    document.head.append(script);
+  });
+}
+const loadDiffs=()=>loadVendor('diffs','SonicDiffs');
 const LANG_ALIASES={
   sh:'bash',shell:'bash',zsh:'bash',yml:'yaml',py:'python',rb:'ruby',cs:'csharp',
   'c++':'cpp',cc:'cpp',h:'c',hpp:'cpp',js:'javascript',jsx:'javascript',ts:'typescript',
@@ -23,8 +35,8 @@ function normalizeLanguage(language) {
   const raw=String(language || '').trim().toLowerCase().split(/\s+/)[0];
   if(!raw || raw==='code' || raw==='plain' || raw==='text') return '';
   if(LANG_ALIASES[raw]) return LANG_ALIASES[raw];
-  if(typeof hljs!=='undefined' && hljs.getLanguage(raw)) return raw;
-  return '';
+  if(Object.values(LANG_EXT).includes(raw)) return raw;
+  return LANG_EXT['.'+raw] || '';
 }
 function languageFromPath(name) {
   const base=String(name || '').split('/').pop() || '';
@@ -40,45 +52,39 @@ function languageFromTitle(title,pathHint='') {
   return languageFromPath(pathHint || title);
 }
 function codeText(pre) {return pre.dataset.source || pre.textContent;}
-// The only entities highlight.js writes.
-const HLJS_ENTITIES={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#x27;':"'"};
-function decodeEntities(text) {
-  return String(text).replace(/&(?:amp|lt|gt|quot|#x27);/g,entity=>HLJS_ENTITIES[entity]);
-}
-function paintSafe(root,html) {
-  const allowed=/^hljs-[\w-]+$/;
-  const stack=[root];
-  const parts=String(html).split(/(<\/?span[^>]*>)/g).filter(Boolean);
-  for(const part of parts) {
-    if(part.startsWith('<span')) {
-      const klass=(/class="([^"]+)"/.exec(part) || [])[1];
-      if(!klass || !klass.split(/\s+/).every(c=>allowed.test(c))) continue;
-      const span=document.createElement('span');
-      span.className=klass;
-      stack[stack.length-1].append(span);
-      stack.push(span);
-    } else if(part==='</span>') {
-      if(stack.length>1) stack.pop();
-    } else if(part && !part.startsWith('<')) {
-      stack[stack.length-1].append(decodeEntities(part));
+function paintTokens(pre,lines) {
+  const code=document.createElement('code');
+  lines.forEach((line,i)=>{
+    if(i) code.append('\n');
+    for(const {content,color,fontStyle} of line) {
+      // Ordinary text takes the colour around it.
+      const plain=!/--hl-/.test(color || '') && !(fontStyle&3);
+      if(plain) {code.append(content);continue;}
+      const span=document.createElement('span');span.textContent=content;span.style.color=color;
+      if(fontStyle&1) span.style.fontStyle='italic';
+      if(fontStyle&2) span.style.fontWeight='600';
+      code.append(span);
     }
-  }
-}
-function highlightValue(text,language) {
-  const lang=normalizeLanguage(language);
-  // Never guess: trying every language on a long tool result blocks the UI.
-  if(!lang || typeof hljs==='undefined') return null;
-  try {return hljs.highlight(text,{language:lang,ignoreIllegals:true});}
-  catch {return null;}
+  });
+  pre.replaceChildren(code);
 }
 function paintCode(pre,text,language) {
   pre.dataset.source=text;
-  pre.classList.add('hljs');
-  pre.replaceChildren();
-  const highlighted=highlightValue(text,language);
-  if(!highlighted) {pre.textContent=text;return;}
-  const code=document.createElement('code');
-  code.className=highlighted.language ? `language-${highlighted.language}` : '';
-  paintSafe(code,highlighted.value);
-  pre.append(code);
+  pre.classList.add('painted');
+  pre.textContent=text;
+  // Never guess a language, and leave very long text plain so it can't block the UI.
+  const lang=normalizeLanguage(language);
+  pre.dataset.language=lang;
+  if(!lang || lang==='plaintext' || text.length>200000) return;
+  const paint=vendor=>{
+    const lines=vendor.tokens?.(text,lang);
+    if(lines) paintTokens(pre,lines);
+    return !!lines;
+  };
+  if(window.SonicDiffs && paint(window.SonicDiffs)) return;
+  loadDiffs().then(async vendor=>{
+    await vendor.prepare?.();
+    // The element may show something else by now.
+    if(pre.dataset.source===text && pre.dataset.language===lang) paint(vendor);
+  }).catch(()=>{});
 }
