@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
 const html = asset('index.html');
-const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['vendor/marked.js','vendor/highlight.js','syntax.js','markdown.js','operations.js','review.js','github.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -824,16 +824,20 @@ test('scrolling up during a burst keeps the reading position until jump to lates
   assert.equal(list.scrollTop,list.scrollHeight);
 });
 
-// Stands in for vendor/editor.js, which needs a real browser.
+// Stands in for vendor/editor.js and vendor/diffs.js, which need a real browser.
 function fakeEditor(window) {
   const calls=[],made={};
-  window.SonicEditor={create:async options=>{
-    Object.assign(made,{options,text:options.body,places:[],destroyed:false});
+  const create=kind=>options=>{
+    if(kind==='diff') options.onNote=id=>options.drawNote({id,body:''}).querySelector('button').click();
+    Object.assign(made,{kind,options,text:options.body,places:[],destroyed:false});
     const record=name=>value=>calls.push([name,value]);
     return {text:()=>made.text,lines:(side,from,to)=>(side==='old' && !options.removed?options.base:made.text).split('\n').slice(from-1,to).join('\n'),
       places:()=>made.places,stats:()=>({added:1,deleted:1}),scroll:0,destroy:()=>{made.destroyed=true;},
-      ...Object.fromEntries(['setNotes','pick','setEditable','setDiff','setWrap','focus','undo','redo','indent','outdent','find'].map(name=>[name,record(name)]))};
-  }};
+      ...kind==='diff' && {without:({line})=>line===2?options.base:null},
+      ...Object.fromEntries(['setNotes','pick','setEditable','setWrap',...(kind==='editor'?['setDiff','focus','undo','redo','indent','outdent','find']:[])].map(name=>[name,record(name)]))};
+  };
+  window.SonicEditor={create:async options=>create('editor')(options)};
+  window.SonicDiffs={conflictsIn:body=>body.split('<<<<<<<').length-1,create:options=>made.tooLong?null:create('diff')(options),resolve:create('conflicts')};
   made.type=text=>{made.text=text;made.options.onChange();};
   return {made,calls};
 }
@@ -853,7 +857,7 @@ test('Git changes open in the editor as a diff, step through files and return to
   assert.equal(sent.at(-1).path,'src/a.js');assert(!$('editor').hidden);assert.equal($('editorTitle').textContent,'a.js');
   emit('file',{id:'stale',path:'x',body:'x'});await settle();assert.equal(made.options,undefined);
   await reply();
-  assert.equal(made.options.base,'one\ntwo\n');assert(made.options.diff);assert(!made.options.editable);
+  assert.equal(made.options.base,'one\ntwo\n');assert.equal(made.kind,'diff');
   assert.match($('editorNote').textContent,/\+1−1src/);assert.equal($('editorPlace').textContent,'1/2');
   $('editorNext').click(); // Images aren't part of the walk.
   assert.equal(sent.at(-1).path,'b.js');assert.equal(sent.at(-1).old,'old.js');assert(made.destroyed);
@@ -900,7 +904,7 @@ test('a comment alone can be sent, removed from the composer, and follows its li
 test('editing saves with the original line endings and guards newer changes and unsaved text',async()=>{
   const {$,made,sent,reply,emit,window,local,calls}=await review();await reply({body:'one\r\n2\r\n'});
   assert.equal(made.options.body,'one\n2\n');
-  $('editorEdit').click();assert.equal($('editorEdit').textContent,'Save');made.type('one\nTWO\n');
+  $('editorEdit').click();assert.equal($('editorEdit').textContent,'Save');await settle();made.type('one\nTWO\n');
   assert(window.goBack());assert.match($('sheetTitle').textContent,/Save your changes/);assert(!$('editor').hidden);$('close').click();
   $('editorEdit').click();
   const {type,body,version,id}=sent.at(-1);assert.deepEqual([type,body,version],['save_file','one\r\nTWO\r\n','v1']);
@@ -908,18 +912,56 @@ test('editing saves with the original line endings and guards newer changes and 
   $('content').querySelector('.primary').click();assert.equal(sent.at(-1).force,true);
   emit('save_file',{id:sent.at(-1).id,version:'v3'});
   assert.equal($('editorEdit').textContent,'Edit');assert.deepEqual(calls.findLast(c=>c[0]==='setEditable'),['setEditable',false]);
-  $('editorEdit').click();made.type('lost?\n');  emit('offline',{error:'Gone'});
+  await settle();assert.equal(made.kind,'diff','a saved edit is read as a diff again');assert.equal(made.options.body,'one\nTWO\n');
+  $('editorEdit').click();await settle();made.type('lost?\n');  emit('offline',{error:'Gone'});
   const kept=Object.values(JSON.parse(local.get('unsaved')))[0];
   assert.equal(kept.body,'lost?\n');assert.equal(kept.version,'v3');
+});
+
+test('a change can be undone from the diff, saved, or brought back',async()=>{
+  const {$,made,sent,reply}=await review();await reply();
+  made.options.onLine({side:'new',line:1},false);assert($('noteUndo').hidden,'nothing changed on this line');
+  made.options.onLine({side:'new',line:2},false);assert(!$('noteUndo').hidden);$('noteUndo').click();await settle();
+  assert.equal(made.options.body,'one\ntwo\n');assert($('annotate').hidden);assert.match($('editorNote').textContent,/Unsaved/);
+  assert(!sent.some(r=>r.type==='save_file'),'nothing is written until it is saved');
+  $('editorUndo').click();await settle();
+  assert.equal(made.kind,'diff');assert.equal(made.options.body,'one\n2\n');assert.equal($('editorEdit').textContent,'Edit');assert($('editorUndo').hidden);
+  made.options.onLine({side:'new',line:2},false);$('noteUndo').click();await settle();
+  assert.equal($('editorEdit').textContent,'Save');$('editorEdit').click();assert.equal(sent.at(-1).body,'one\ntwo\n');
+});
+
+test('searching, editing and very long diffs use the editor',async()=>{
+  const {$,made,reply,calls}=await review();await reply();
+  $('editorFind').click();await settle();assert.equal(made.kind,'editor');assert(made.options.diff);assert.equal(calls.at(-1)[0],'find');
+  $('editorDiff').click();await settle();assert(!made.options.diff);
+  $('editorDiff').click();await settle();assert.equal(made.kind,'diff');
+  $('editorEdit').click();await settle();assert.equal(made.kind,'editor');assert(made.options.editable && made.options.diff);
+  made.tooLong=true;$('editorNext').click();await reply({path:'b.js'});assert.equal(made.kind,'editor');assert(made.options.diff && !made.options.editable);
+});
+
+test('a conflicted file offers its conflicts and saves what was chosen',async()=>{
+  const page=app([],false,null,{getSelection:()=>null}),{$,emit,start,sent,window}=page;start();
+  const {made}=fakeEditor(window),body='<<<<<<< HEAD\na\n=======\nb\n>>>>>>> x\n';
+  const open=async(index,work)=>{
+    $('changes').click();emit('changes',{id:sent.at(-1).id,branch:'main',files:[{index,work,path:'a.js'}]});$('content').querySelector('.row').click();
+    emit('file',{id:sent.at(-1).id,path:'a.js',base:'a\n',body,version:'v1',locked:''});await settle();
+  };
+  await open(' ','M');assert.equal(made.kind,'diff','markers alone, as in a test file, are not a conflict');window.goBack();$('close').click();
+  await open('U','U');assert.equal(made.kind,'conflicts');assert.match($('editorNote').textContent,/1 conflict/);assert($('editorDiff').hidden);
+  made.text='b\n';made.options.onResolve(0,body);await settle();
+  assert.equal(made.kind,'diff');assert.equal(made.options.body,'b\n');assert.doesNotMatch($('editorNote').textContent,/conflict/);
+  $('editorUndo').click();await settle();assert.equal(made.kind,'conflicts');
+  made.text='b\n';made.options.onResolve(0,body);await settle();
+  $('editorEdit').click();assert.deepEqual([sent.at(-1).type,sent.at(-1).body],['save_file','b\n']);
 });
 
 test('unsaved recovery is kept separately for each file',async()=>{
   const {$,made,sent,reply,emit,local}=await review();
   await reply({path:'src/a.js',body:'a\n'});
-  $('editorEdit').click();made.type('A\n');
+  $('editorEdit').click();await settle();made.type('A\n');
   $('editorNext').click();
   await reply({path:'src/b.js',body:'b\n'});
-  $('editorEdit').click();made.type('B\n');
+  $('editorEdit').click();await settle();made.type('B\n');
   $('editorPrevious').click();
   await reply({path:'src/a.js',body:'server\n'});
   assert.equal(made.options.body,'A\n');
@@ -2197,4 +2239,129 @@ test('settings lists routines and keeps their count current',()=>{
   emit('routines');
   assert.match(prefs($,'Routines').textContent,/1/);
   prefs($,'Routines').click();assert.match($('content').textContent,/Morning summary/);
+});
+
+const said=(sent,type)=>sent.filter(r=>r.type===type).at(-1);
+const SHA='a'.repeat(40);
+const pullRequest=props=>({number:7,title:'Add login',body:'Adds it <!-- template -->',state:'open',author:'sam',created:1,commits:2,headRefName:'login',baseRefName:'main',headRefOid:SHA,labels:[{name:'ui',color:'d73a4a'}],
+  changedFiles:1,additions:2,deletions:1,mergeStateStatus:'CLEAN',canMerge:true,methods:['SQUASH','MERGE'],method:'SQUASH',talk:[],earlier:0,checks:[],hiddenChecks:0,viewerCanUpdate:true,url:'https://github.com/me/app/pull/7',...props});
+const listItem=props=>({number:7,title:'Add login',author:'sam',state:'open',updated:1,comments:3,labels:[],checks:'failed',review:'',...props});
+const branchPage=props=>({repo:'me/app',url:'https://github.com/me/app',defaultBranch:'main',branch:'login',own:true,ahead:1,unpushed:null,uncommitted:2,title:'Add login',body:'',counts:{pulls:4,issues:9},...props});
+function github(props) {
+  const ui=app();ui.start();ui.$('more').click();ui.$('github').click();
+  const tap=(text,root='repo')=>{const b=[...ui.$(root).querySelectorAll('button')].find(b=>b.textContent.includes(text));assert(b,'No button '+text);b.click();};
+  const answer=(data,request=said(ui.sent,'github'))=>ui.emit('github',{id:request.id,...data});
+  const text=()=>ui.$('repo').textContent;
+  if(props) answer(branchPage(props));
+  return {...ui,tap,answer,text,last:()=>said(ui.sent,'github')};
+}
+
+test('GitHub opens on the branch and creates a pull request, keeping what was typed when it fails',()=>{
+  const {$,emit,window,tap,answer,text,last}=github({});
+  assert(!$('repo').hidden && $('chat').hidden);
+  assert.match(text(),/login.*2 uncommitted files.*Not on GitHub yet.*No pull request yet/);assert.match(text(),/Pull requests4/);
+  tap('Create pull request');
+  const [title]=$('content').querySelectorAll('input');assert.equal(title.value,'Add login');title.value='Add a login page';
+  tap('Push and create','content');
+  const request=last();assert.deepEqual([request.action,request.title,request.base,request.draft],['create','Add a login page','main',false]);
+  emit('error',{command:'github',id:request.id,error:'Git couldn’t sign in to GitHub.'});
+  assert.match($('content').textContent,/couldn’t sign in/);assert.equal($('content').querySelector('input').value,'Add a login page');
+  tap('Push and create','content');answer({number:7});
+  assert.deepEqual([last().action,last().number],['pull',7]);
+  assert(window.goBack());assert.match(text(),/uncommitted/,'the branch is shown again at once');assert.equal(last().action,'overview');
+  assert(window.goBack());assert(!$('chat').hidden && $('repo').hidden);
+});
+
+test('GitHub states carry their color and their name, in lists and on the page',()=>{
+  const {$,tap,answer,text,last}=github({pull:listItem({state:'merged',title:'Shipped'}),uncommitted:0});
+  assert.equal([...$('repo').querySelectorAll('.gh-step .gh-mark')].at(-1).dataset.tone,'merged');
+  assert.match(text(),/already merged/);assert.doesNotMatch(text(),/Create pull request/);
+  tap('Pull requests');assert.match(text(),/Branch.*Issues9/,'the tabs stay while a list loads');
+  answer({open:2,closed:5,items:[listItem({labels:[{name:'bug',color:'d73a4a'},{name:'odd',color:'red;x:y'}]}),listItem({number:8,state:'draft',checks:'',comments:0,review:'APPROVED'})]});
+  const rows=[...$('repo').querySelectorAll('.gh-row')],marks=r=>[...r.querySelectorAll('.gh-mark')].map(m=>m.dataset.tone+' '+m.getAttribute('aria-label')).join();
+  assert.deepEqual(rows.map(marks),['open Open,failed Checks: failed','draft Draft']);
+  assert.match(rows[1].textContent,/Approved/);
+  assert.doesNotMatch(rows[0].innerHTML,/x:y/,'only a real color is used');
+  tap('Closed');assert.deepEqual([last().action,last().state],['pulls','closed']);
+  tap('Issues');answer({open:1,closed:1,items:[listItem({number:3,title:'Old',state:'completed',checks:''})]});
+  assert.equal($('repo').querySelector('.gh-row .gh-mark').dataset.tone,'completed');
+});
+
+test('a tab opened before the branch has loaded still gets the name and counts',()=>{
+  const {tap,answer,text,last,sent}=github({}),first=last();
+  tap('Issues');tap('Branch');const slow=last();tap('Issues');
+  answer(branchPage({counts:{pulls:1,issues:77}}),slow);
+  assert.match(text(),/Issues77/);assert.doesNotMatch(text(),/uncommitted/);assert(first.id!==slow.id);
+});
+
+test('a pull request shows checks and merges only what was on screen, after a second tap',()=>{
+  const {$,emit,tap,answer,text,last}=github({});
+  tap('Pull requests');answer({open:1,closed:0,items:[listItem()]});tap('Add login');
+  assert.equal(last().action,'pull');
+  emit('github',{id:'stale',pull:pullRequest({title:'Wrong'})});assert.doesNotMatch(text(),/Wrong/);
+  answer({pull:pullRequest({checks:[{name:'lint',state:'passed'},{name:'test',state:'failed'}],mergeStateStatus:'UNSTABLE',
+    talk:[{author:'kim',body:'',time:1,review:'APPROVED',lines:[]}]})});
+  assert.match(text(),/1 failing check.*1 of 2 passed/);assert.match(text(),/kim approved these changes/);assert.doesNotMatch(text(),/template/);
+  assert.equal($('repo').querySelector('.gh-pill').dataset.tone,'open');
+  tap('failing check');assert.deepEqual([...$('repo').querySelectorAll('.gh-step b')].map(b=>b.textContent),['test','lint']);
+  tap('Conversation');tap('Merge pull request');assert.equal(last().action,'pull','nothing is merged yet');
+  tap('Create a merge commit','content');
+  [...$('content').querySelectorAll('button')].at(-1).click();
+  const merge=last();assert.deepEqual([merge.action,merge.method,merge.sha],['merge','MERGE',SHA]);
+  $('close').click();emit('error',{command:'github',id:merge.id,error:'Head branch was modified'});
+  assert.match($('toast').textContent,/modified/,'a failure is still told once the sheet is closed');
+});
+
+test('saved GitHub data shows at once, then refreshes, and says when it could not',()=>{
+  const {$,emit,tap,answer,text,last}=github({});tap('Issues');
+  const request=last(),list=title=>({open:1,closed:0,items:[listItem({title,number:3,checks:''})]});
+  answer({...list('Saved'),stale:true,asOf:Date.now()-7200000},request);
+  assert.match(text(),/Saved/);assert($('repo').classList.contains('updating'));
+  answer(list('Refreshed'),request);assert.match(text(),/Refreshed/);assert(!$('repo').classList.contains('updating'));
+  tap('Issues');assert.equal(last().fresh,true,'tapping the open tab refreshes');
+  answer({...list('Refreshed'),stale:true,asOf:Date.now()-7200000});emit('error',{command:'github',id:last().id,error:'No connection'});
+  assert.match(text(),/Couldn’t refresh. Showing what was saved 2h ago.*Refreshed/);
+});
+
+test('changed files show their diff and threads, and take comments on the lines near a change',async()=>{
+  const {$,emit,tap,answer,sent,text,window,last}=github({pull:listItem()}),views=[];
+  window.SonicDiffs={readPatch:({patch,name})=>({patch,name}),show:options=>{
+    const view={options,picks:[],pick:lines=>view.picks.push(lines),setNotes() {},destroy() {view.gone=true;}};views.push(view);
+    for(const note of options.notes) options.parent.append(options.drawNote(note));return view;}};
+  const asked=action=>sent.findLast(r=>r.action===action),view=()=>views.at(-1);
+  const thread=props=>({id:'T1',path:'src/a.js',line:10,end:11,side:'new',resolved:false,reply:5,settle:true,more:0,talk:[{author:'lee',body:'Why <b>this</b>?',time:1}],...props});
+  tap('Add login');answer({pull:pullRequest()});tap('Files');
+  answer({files:[{path:'src/a.js',status:'modified',additions:2,deletions:1,patch:'@@ -10,2 +10,3 @@ run()\n same\n-old\n+new\n+more'}]},asked('pull_files'));
+  assert.equal(view().options.diff.name,'src/a.js');
+  answer({threads:[thread(),thread({id:'T2',resolved:true})]},asked('pull_threads'));
+  assert(views[0].gone,'a redrawn page drops its old views');assert.equal(view().options.notes.length,2);
+  assert.match(text(),/lee.*Why.*Resolved · 1 comment/);assert.equal($('repo').querySelector('.gh-said').textContent,'1');
+  tap('Reply');$('content').querySelector('textarea').value='Because';tap('Reply','content');
+  assert.deepEqual([last().action,last().to,last().body],['reply',5,'Because']);answer({});
+  tap('Resolve');const {thread:id,on}=asked('resolve');assert.deepEqual([id,on],['T1',true]);
+
+  const {onLine,load}=view().options;
+  onLine({side:'new',line:40},false);assert.match($('toast').textContent,/near a change/);assert.match(text(),/Comment or review…/);
+  onLine({side:'new',line:11},false);assert.match(text(),/Comment on line 11…/);
+  onLine({side:'new',line:12},true);assert.match(text(),/Comment on lines 11–12…/);
+  tap('Comment on lines');$('content').querySelector('textarea').value='Rename these';tap('Comment','content');
+  const request=asked('line_comment');assert.deepEqual([request.path,request.side,request.line,request.end,request.sha,request.body],['src/a.js','new',11,12,SHA,'Rename these']);
+  answer({},request);assert.equal(last().action,'pull');assert.match(text(),/Comment or review…/);
+
+  const whole=load();answer({text:'all'},asked('pull_file'));assert.equal(await whole,'all');
+  tap('a.js');assert(view().gone);assert.equal($('repo').querySelector('.gh-diff'),null);
+  tap('Conversation');tap('Files');assert.equal(sent.filter(r=>r.action==='pull_files').length,1);assert.match(text(),/1 file changed/);
+});
+
+test('Settings saves a GitHub token without keeping it on the page',()=>{
+  const {$,start,emit,sent,local}=app();start();$('menu').click();$('workspaceSettings').click();
+  prefs($,'GitHub').click();
+  const status=said(sent,'github_account');assert.equal(status.action,'status');
+  emit('github_account',{id:status.id,account:null});
+  const field=$('preferences').querySelector('input');assert.equal(field.type,'password');
+  field.value='secret-token';[...$('preferences').querySelectorAll('button')].find(b=>b.textContent==='Save token').click();
+  const save=said(sent,'github_account');assert.deepEqual([save.action,save.value],['save','secret-token']);assert.equal(field.value,'');
+  emit('github_account',{id:save.id,account:{login:'sam',source:'sonic'}});
+  assert.match($('preferences').textContent,/sam.*Token saved in Sonic.*Remove token/);
+  assert(![...local.values()].some(value=>value.includes('secret-token')));
 });

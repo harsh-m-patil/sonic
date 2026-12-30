@@ -35,6 +35,15 @@ Set up and sign in to agents in **Settings → Agents**. Each has a switch: only
 
 Without a working `claude`, **Settings → Agents → Claude → Set up Claude** downloads Anthropic's Linux build (about 350 MB) and patches it to run on Termux's glibc. Update it from **Settings → Agents → Claude**.
 
+## GitHub
+
+Sonic uses the first of these: a token saved in **Settings → GitHub**, `GH_TOKEN`, or the GitHub CLI's sign-in (`gh auth login`, Termux only).
+
+- **Git signs in separately.** Cloning, fetching and pushing use Git's own SSH key or HTTPS sign-in, never the token. In Termux, `gh auth setup-git` sets that up. The bundled runtime has no Git sign-in, so it can't push.
+- **Agents** are not given a saved token. Their `gh` uses its own sign-in, or `GH_TOKEN` if you set it in Termux.
+- **Saved data:** what GitHub answers is kept in `~/.sonic/cache`, so pages open at once, also after a restart, and then refresh. Sonic asks GitHub again only while the page is open: every minute, or every 15 seconds while checks run. Tap the open tab to refresh now. Changing or removing the token in Sonic deletes the saved data.
+- **Pull requests** go to the repository chosen with `gh repo set-default`, then the `upstream` remote, then the repository a fork came from.
+
 ## Using it
 
 - **Inbox:** running tasks, approvals and failures. Open **Attention** or **Review** to answer approvals: swipe right to allow once, left to deny. Drag a thread sideways to archive it, or long-press it to pin, snooze or settle.
@@ -44,6 +53,8 @@ Without a working `claude`, **Settings → Agents → Claude → Set up Claude**
 - **Subagents:** ask an agent to delegate to any harness and model.
 - **Review:** **⋯ → Git changes** shows each file against the last commit, staged or not. **⋯ → Files** browses the project.
 - **Comments:** tap a line to comment on it, then tap a line number to extend the selection. Comments wait in the composer and go with your next message.
+- **GitHub:** **⋯ → GitHub** pushes the thread's branch, creates pull requests, and lists pull requests and issues to read, comment on, review, check out, merge or close. It also publishes a project that has no remote. github.com only.
+- **Diffs:** changes show with syntax colors, word-level marks and unchanged lines you can expand. In **⋯ → Git changes**, tap a line to comment to the agent or undo that change, and settle merge conflicts one by one. In a pull request, tap a line, then the button below, to comment on GitHub.
 - **Editing:** tap **Edit** in any open file. Sonic warns before replacing a file that changed after you opened it. Files up to 512 KB, UTF-8 only.
 - **Appearance:** **Settings → Appearance** sets light or dark, the code theme, and code size and wrapping.
 - **Usage:** **Settings → Usage** shows tokens and API-equivalent cost by day, agent and model. Prices come from models.dev. The **Limits** tab shows how much of your Claude, Codex, Antigravity and OpenCode plans is used and when they reset. Cursor and Pi have no way to read theirs.
@@ -59,6 +70,7 @@ Without a working `claude`, **Settings → Agents → Claude → Set up Claude**
 
 - **By default, edits run without approval** and shell commands ask first. **Full access** never asks. Commands are not sandboxed: they can reach other projects and app data. Claude project hooks run without asking. Only open code and use skills you trust.
 - Pi provider credentials are encrypted with Android Keystore. That does not protect them from malicious code running as Sonic.
+- A GitHub token saved in Sonic is not encrypted. It is in `~/.sonic/github.json`, readable only by Sonic or Termux. Sonic doesn't pass it to agents, but commands they run could read the file. Give it only the access you need.
 
 ## Back up
 

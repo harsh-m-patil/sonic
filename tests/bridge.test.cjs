@@ -500,6 +500,9 @@ test('embedded: in-memory login, provider change on reopen and real Pi file/shel
   send({type:'get_available_models'});const {models}=await next('models');
   assert(models.some(m=>m.id===selected.id) && models.every(m=>m.provider==='deepseek'));
   send({type:'set_model',provider:previous.provider,modelId:previous.id});await next('error');
+  // A GitHub token saved in Sonic is not handed to agents.
+  fs.mkdirSync(path.join(home,'.sonic'),{recursive:true});
+  fs.writeFileSync(path.join(home,'.sonic/github.json'),JSON.stringify({token:'github-token-0123456789'}));
   send({type:'prompt',message:'Write a note, then read it from Bash.'});
   const approval=await until('approval');
   assert.equal(fs.readFileSync(path.join(root,'note.md'),'utf8'),'from Pi');
@@ -507,6 +510,7 @@ test('embedded: in-memory login, provider change on reopen and real Pi file/shel
   send({type:'decision',request:approval.id,value:'Allow once'});
   assert.match((await until('result')).body,/from Pi/);await until('idle');
   assert(fs.existsSync(path.join(root,'shell-env.txt')));
+  assert.doesNotMatch(fs.readFileSync(path.join(root,'shell-env.txt'),'utf8'),/GH_TOKEN|github-token/);
   send({type:'prompt',message:'Test a rejected key'});
   assert.match((await until('answer')).error,/\[redacted\]/);await until('idle');
   await kill();
@@ -915,4 +919,17 @@ test('a routine runs unopened in a new thread, denying or waiting on approvals a
   assert.equal(fs.readFileSync(file,'utf8'),'ran\n');
   send({type:'routine',session:randomUUID(),cwd:path.join(home,'gone'),harness:'pi',message:'Check'});
   assert.equal((await next('error')).command,'prompt');
+});
+
+test('GitHub answers over the bridge: no account, a bad token, and a folder without Git', {timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  send({type:'github_account',action:'status',id:'a'});
+  assert.deepEqual(await next('github_account'),{kind:'github_account',id:'a',epoch:1,action:'status',account:null});
+  send({type:'github_account',action:'save',value:'nope',id:'b'});
+  const failed=await next('error');assert.deepEqual([failed.command,failed.id,failed.action],['github_account','b','save']);
+  send({type:'github',action:'overview',id:'c'});assert.match((await next('error')).error,/Open a project/);
+  await mockProvider(t,home,()=>({content:'Done'}));
+  send({type:'open',session:randomUUID(),cwd:home});await until('ready');
+  send({type:'github',action:'overview',id:'d'});
+  const answer=await until('github');assert.deepEqual([answer.id,answer.setup],['d','git']);
 });

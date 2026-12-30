@@ -1,21 +1,24 @@
 'use strict';
 // A full page for one file: read it, compare it with the last commit, comment on
-// its lines and edit it. The code itself is drawn by vendor/editor.js.
-let code=null,opened=null,editorId='',editorFrom=null,editorReady=null;
+// its lines and edit it. vendor/editor.js draws code to read or edit, and
+// vendor/diffs.js draws changes and conflicts.
+let code=null,opened=null,editorId='',editorFrom=null;
+const vendors={};
 let choice=null; // The lines being commented on: {side,line,end}, plus the id of an existing comment.
 let saving=null; // {id, then, body} until the bridge answers.
 const editorOpen=()=>!$('editor').hidden;
 
-// CodeMirror is 1.6 MB, so load it with the first file.
-function loadEditor() {
-  return editorReady ||= new Promise((resolve,reject)=>{
-    if(window.SonicEditor) return resolve(window.SonicEditor);
-    const script=el('script');script.src='vendor/editor.js';
-    script.onload=()=>resolve(window.SonicEditor);
-    script.onerror=()=>{editorReady=null;reject(Error('Could not load the editor.'));};
+// Each is over 1 MB, so load it when it is first needed.
+function loadVendor(file,name) {
+  return vendors[name] ||= new Promise((resolve,reject)=>{
+    if(window[name]) return resolve(window[name]);
+    const script=el('script');script.src=`vendor/${file}.js`;
+    script.onload=()=>resolve(window[name]);
+    script.onerror=()=>{delete vendors[name];reject(Error('Could not load the code view.'));};
     document.head.append(script);
   });
 }
+const loadEditor=()=>loadVendor('editor','SonicEditor'),loadDiffs=()=>loadVendor('diffs','SonicDiffs');
 // target: {path, old, line, side, diff, back} or, from Git changes, {files, index, diff, back}.
 function openEditor(target) {
   if(phase!=='ready') return toast('Wait for the thread to open, then try again.');
@@ -38,13 +41,9 @@ async function fileResult(e) {
     if(!opened.refreshing) $('editorBody').replaceChildren(el('p','error',e.error));
     opened.refreshing=false;return;
   }
-  let vendor;
-  try {vendor=await loadEditor();}
-  catch(err) {if(e.id===editorId && opened) $('editorBody').replaceChildren(el('p','error',err.message));return;}
-  if(e.id!==editorId || !opened) return;
   const refreshing=opened.refreshing;opened.refreshing=false;
   // Don't replace text while it is being worked on, or when nothing moved.
-  if(refreshing && (opened.editing || choice || e.version===opened.version && e.base===opened.rawBase)) return;
+  if(refreshing && (opened.editing || opened.dirty || choice || e.version===opened.version && e.base===opened.rawBase)) return;
   const scroll=refreshing && code ? code.scroll : null,text=readText(e.body);
   const committed=e.base==null?null:readText(e.base).body;
   Object.assign(opened,{path:e.path,version:e.version,rawBase:e.base,eol:text.eol,removed:!!e.removed,
@@ -59,18 +58,64 @@ async function fileResult(e) {
   }
   opened.comparable=!opened.removed && committed!=null && committed!==body;
   opened.diff=opened.comparable && !!opened.diff;
+  opened.past=[];
   settleNotes(body);
-  const id=editorId;
-  $('editorBody').replaceChildren();code?.destroy();code=null;
-  const made=await vendor.create({parent:$('editorBody'),body,base:committed ?? '',name:base(e.path),removed:opened.removed,diff:opened.diff,
-    editable:!!opened.editing,wrap:localStorage.getItem('wrapCode')==='1',line:opened.line,
-    onLine:pickLines,onNote:editNote,onSave:()=>{if(opened?.editing) saveEditor();},
-    onChange:()=>{if(opened && !opened.dirty) {opened.dirty=true;paintEditor();}}});
-  if(id!==editorId || !opened) return made.destroy(); // Another file was opened meanwhile.
+  await drawCode(body,{scroll,line:opened.line});
+}
+const CONFLICT=/^<{7}(?: |$)[\s\S]*^={7}$[\s\S]*^>{7}(?: |$)/m;
+// What Git reports for a file that a merge couldn't settle.
+const unmerged=file=>!!file && (/U/.test(file.index+file.work) || /^(AA|DD)$/.test(file.index+file.work));
+const committedText=()=>opened.rawBase==null?null:readText(opened.rawBase).body;
+// Shows `body` in the view that suits it: conflicts to settle, a diff to read, or the editor.
+async function drawCode(body,{scroll,line}={}) {
+  const target=opened,turn=target.turn=(target.turn || 0)+1,gone=()=>opened!==target || target.turn!==turn;
+  const committed=committedText() ?? '',wrap=localStorage.getItem('wrapCode')==='1',name=base(target.path);
+  const reading=!target.editing && !target.removed && !target.plain;
+  const settling=reading && !target.locked && unmerged(target.files?.[target.index]) && CONFLICT.test(body);
+  let made=null;
+  try {
+    const vendor=settling || reading && target.diff?await loadDiffs():null;
+    if(gone()) return;
+    $('editorBody').replaceChildren();code?.destroy();code=null;
+    target.conflicts=settling?vendor.conflictsIn(body):0;
+    if(target.conflicts) made=vendor.resolve({parent:$('editorBody'),body,name,wrap,onResolve(left,was) {
+      target.past.push(was);target.dirty=true;target.conflicts=left;
+      if(left) return paintEditor();
+      toast('All conflicts are settled. Save to keep the result.');
+      changeBody(code.text());
+    }});
+    else if(vendor && target.diff) made=vendor.create({parent:$('editorBody'),body,base:committed,name,wrap,line,drawNote,onLine:pickLines});
+    if(!made) {
+      const editor=await loadEditor();
+      if(gone()) return;
+      const next=await editor.create({parent:$('editorBody'),body,base:committed,name,removed:target.removed,diff:target.diff,
+        editable:!!target.editing,wrap,line,onLine:pickLines,onNote:editNote,onSave:()=>{if(opened?.editing) saveEditor();},
+        onChange:()=>{if(opened && !opened.dirty) {opened.dirty=true;paintEditor();}}});
+      if(gone()) return next.destroy(); // Another file was opened meanwhile.
+      made=next;
+    }
+  } catch(err) {if(!gone()) $('editorBody').replaceChildren(el('p','error',err.message));return;}
   code=made;code.setNotes(fileNotes());
   if(scroll!=null) code.scroll=scroll;
-  opened.stats=opened.comparable?code.stats():null;
+  target.stats=target.comparable?code.stats():null;
   paintEditor();
+}
+// Shows another version of the text, not yet saved.
+function changeBody(body) {
+  const committed=committedText(),scroll=code.scroll;
+  opened.comparable=committed!=null && committed!==body;opened.dirty=opened.past.length>0;
+  opened.diff=opened.comparable && (opened.diff || opened.wasDiff);
+  settleNotes(body);return drawCode(body,{scroll});
+}
+// Puts back the last commit's lines for the change being looked at. Saving makes it real.
+function undoChange() {
+  const next=code.without(choice);
+  opened.past.push(code.text());opened.wasDiff=true;dropChoice();changeBody(next);
+  toast('Change undone. Save to keep it that way.');
+}
+function drawNote(note) {
+  const box=el('div','diff-note'),card=button(note.body,()=>editNote(note.id),'');
+  card.setAttribute('aria-label','Edit comment: '+note.body);box.append(card);return box;
 }
 function paintEditor() {
   if(!opened) return;
@@ -79,18 +124,20 @@ function paintEditor() {
   $('editorTitle').textContent=base(path);
   const note=$('editorNote');note.replaceChildren();
   if(removed) note.append(el('span','minus','Deleted'));
+  if(opened.conflicts) note.append(el('span','minus',plural(opened.conflicts,'conflict')));
   if(stats) note.append(el('span','plus','+'+stats.added),el('span','minus','−'+stats.deleted));
   if(dirty) note.append(el('span','','Unsaved'));
   if(folder) note.append(el('span','editor-folder',folder));
   note.hidden=!note.childElementCount;
   $('editorPreview').hidden=!code || removed || !/\.(html?|md|markdown)$/i.test(path);
-  $('editorEdit').hidden=!code;$('editorEdit').textContent=edits?'Save':'Edit';
+  $('editorEdit').hidden=!code;$('editorEdit').textContent=edits || dirty?'Save':'Edit';
   $('editorEdit').disabled=!!saving;$('editorEdit').classList.toggle('locked',!!locked);
-  for(const id of ['editorUndo','editorRedo','editorOutdent','editorIndent']) $(id).hidden=!edits;
+  for(const id of ['editorRedo','editorOutdent','editorIndent']) $(id).hidden=!edits;
+  $('editorUndo').hidden=!edits && !opened.past?.length;
   $('editorPrevious').hidden=$('editorNext').hidden=$('editorPlace').hidden=!!edits || !(files?.length>1);
   $('editorPrevious').disabled=!index;$('editorNext').disabled=!files || index===files.length-1;
   $('editorPlace').textContent=files?`${index+1}/${files.length}`:'';
-  $('editorDiff').hidden=!code || !comparable;$('editorDiff').setAttribute('aria-pressed',String(!!diff));
+  $('editorDiff').hidden=!code || !comparable || !!opened.conflicts;$('editorDiff').setAttribute('aria-pressed',String(!!diff));
   $('editorWrap').disabled=$('editorFind').disabled=!code;
   $('editorWrap').setAttribute('aria-pressed',String(localStorage.getItem('wrapCode')==='1'));
   $('editorComments').hidden=!notes.length || !!edits;
@@ -121,6 +168,7 @@ function paintAnnotate() {
   $('noteLines').textContent=linesLabel(choice)+(choice.side==='old'?' · removed':'');
   $('noteHint').hidden=choice.side==='old' && !opened.removed || !!choice.id;
   $('noteDelete').hidden=!choice.id;
+  $('noteUndo').hidden=!!choice.id || !!opened.locked || code.without?.(choice)==null;
   $('noteAdd').textContent=choice.id?'Update':'Add';
   $('noteAdd').disabled=!$('noteText').value.trim();
 }
@@ -179,11 +227,15 @@ function keepUnsaved() {
   writeUnsavedStore(all);
 }
 function editFile() {
+  if(!code) return;
   if(opened.locked) return toast(opened.locked);
-  opened.editing=true;code.setEditable(true);dropChoice();paintEditor();code.focus();
+  const line=choice?.side==='new'?choice.line:undefined,redraw=opened.diff && !opened.plain || opened.conflicts;
+  opened.editing=true;dropChoice();paintEditor();
+  if(redraw) return drawCode(code.text(),{line}).then(()=>{if(opened?.editing) code?.focus();});
+  code.setEditable(true);code.focus();
 }
 function saveEditor({then,force}={}) {
-  if(saving) return;
+  if(saving || !code) return;
   if(!opened.dirty) {stopEditing();return then?.();}
   const body=code.text();
   code.setEditable(false);
@@ -191,14 +243,14 @@ function saveEditor({then,force}={}) {
   paintEditor();
 }
 function stopEditing() {
-  opened.editing=opened.dirty=false;code.setEditable(false);paintEditor();
+  opened.editing=opened.dirty=false;opened.past=[];code.setEditable(false);paintEditor();
 }
 function saveResult(e) {
   if(!saving || e.id!==saving.id) return;
   const {then,body}=saving;saving=null;
   if(!opened || !code) return;
   if(e.error || e.conflict) {
-    code.setEditable(true);paintEditor();
+    code.setEditable(!!opened.editing);paintEditor();
     if(e.error) return toast(e.error);
     modal('confirm','File changed');
     panel.append(el('p','',`${base(opened.path)} was changed by an agent or another app after you opened it.`),
@@ -210,11 +262,14 @@ function saveResult(e) {
   opened.version=e.version;clearUnsaved(current.cwd,opened.path);
   const places=new Map(code.places().map(place=>[place.id,place]));
   setNotes(notes.map(note=>places.has(note.id)?{...note,...places.get(note.id),quote:code.lines('new',places.get(note.id).line,places.get(note.id).end)}:note));
+  const original=committedText(),edited=opened.editing;
   stopEditing();
-  const original=opened.rawBase==null?null:readText(opened.rawBase).body;
   opened.comparable=original!=null && original!==body;
-  if(!opened.comparable && opened.diff) {opened.diff=false;code.setDiff(false);}
-  opened.stats=opened.comparable?code.stats():null;
+  // Editing happens in the editor. What was a diff before goes back to being read as one.
+  if(opened.diff && edited || opened.diff && !opened.comparable) {
+    opened.diff=opened.comparable;
+    if(!then) drawCode(body,{scroll:code.scroll});
+  } else opened.stats=opened.comparable?code.stats():null;
   paintEditor();toast('Saved.');then?.();
 }
 function discardEdits() {opened.editing=opened.dirty=false;if(opened && current) clearUnsaved(current.cwd,opened.path);}
@@ -224,7 +279,7 @@ function reopenFile() {
 }
 // Agents may have changed the open file.
 function refreshEditor() {
-  if(!editorOpen() || !code || opened.editing || choice || saving) return;
+  if(!editorOpen() || !code || opened.editing || opened.dirty || choice || saving) return;
   opened.refreshing=true;editorId=rpc('file',{path:opened.path,old:opened.old});
 }
 function leaving(then) {
@@ -251,7 +306,7 @@ function backEditor() {
 }
 function setupEditor() {
   $('editorBack').onclick=()=>leaving(leaveEditor);
-  $('editorEdit').onclick=()=>opened.editing?saveEditor():editFile();
+  $('editorEdit').onclick=()=>opened.editing || opened.dirty?saveEditor():editFile();
   $('editorPreview').onclick=()=>{
     const text=code.text();
     if(/\.html?$/i.test(opened.path)) Device.html(base(opened.path),text);else previewSnippet('markdown',text);
@@ -262,17 +317,27 @@ function setupEditor() {
     openEditor({files,index:index+step,diff:comparable?diff:true,back});
   };
   $('editorDiff').onclick=()=>{
-    dropChoice();opened.diff=!opened.diff;code.setDiff(opened.diff);paintEditor();
+    dropChoice();opened.diff=!opened.diff;opened.wasDiff=opened.plain=false;
+    if(opened.editing) {code.setDiff(opened.diff);return paintEditor();}
+    drawCode(code.text());
   };
   $('editorWrap').onclick=()=>{
     const on=localStorage.getItem('wrapCode')!=='1';store('wrapCode',on?'1':'');applyCodeStyle();code.setWrap(on);paintEditor();
   };
-  for(const [id,action] of [['editorFind','find'],['editorUndo','undo'],['editorRedo','redo'],['editorIndent','indent'],['editorOutdent','outdent']])
-    $(id).onclick=()=>code?.[action]();
+  for(const [id,action] of [['editorUndo','undo'],['editorRedo','redo'],['editorIndent','indent'],['editorOutdent','outdent']])
+    $(id).onclick=()=>{
+      if(id==='editorUndo' && !opened.editing) {const was=opened.past.pop();if(was!=null) {dropChoice();changeBody(was);}return;}
+      code?.[action]();
+    };
+  // Only the editor can search, and it can show the changes too.
+  $('editorFind').onclick=async()=>{
+    if(code && !code.find) {const {scroll}=code;dropChoice();opened.plain=true;await drawCode(code.text(),{scroll});}
+    code?.find?.();
+  };
   $('editorComments').onclick=()=>leaving(()=>{dropEditor();returnToPage({...editorFrom,chat:true});draft.focus();});
   $('noteText').oninput=()=>{$('noteAdd').disabled=!$('noteText').value.trim();};
   $('noteText').onkeydown=e=>{if(e.key==='Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {e.preventDefault();addNote();}};
-  $('noteAdd').onclick=addNote;$('noteClose').onclick=dropChoice;
+  $('noteAdd').onclick=addNote;$('noteUndo').onclick=undoChange;$('noteClose').onclick=dropChoice;
   $('noteDelete').onclick=()=>{
     setNotes(notes.filter(note=>note.id!==choice.id));dropChoice();code.setNotes(fileNotes());paintEditor();
   };

@@ -12,3 +12,4 @@ for (const [source, name] of [
 ]) fs.copyFileSync(path.join(__dirname, 'node_modules', source), path.join(target, name));
 require('./build-highlight.cjs');
 require('./build-editor.cjs');
+require('./build-diffs.cjs');

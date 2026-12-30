@@ -489,6 +489,8 @@ async function main() {
         else if(!embedded && terminals.handles(type)) terminals.request(req);
         else if(type==='usage') usageReport(req).then(respond,fail);
         else if(type==='limits') cursorAuth.view().catch(()=>({})).then(cursor=>reportLimits({login,cursor,off:req.off},respond)).catch(fail);
+        else if(type==='github_account') githubAccount(req).then(data=>respond({action:req.action,...data}),
+          (err: unknown)=>send({kind:'error',command:type,id,action:req.action,source:(err as {source?: string}).source,error:(err as Error).message}));
         // Sign-in downloads agy the first time, then waits for Google.
         else if(type==='agy_auth') agyAuth(req).then(data=>respond({action:req.action,...data}),
           (err: unknown)=>send({kind:'error',command:type,action:req.action,error:(err as Error).message}));
@@ -525,6 +527,7 @@ async function main() {
         else if(type==='commands') listOffers(child).then(respond,fail);
         else if(type==='files') findFiles(child,req.query).then(respond,fail);
         else if(type==='changes') changes(child.cwd).then(respond,fail);
+        else if(type==='github') githubAnswer(child,req,respond).catch(fail);
         else if(type==='file') openFile(child.cwd,req).then(respond,fail);
         else if(type==='save_file') respond(saveFile(child.cwd,req));
         else if(type==='artifacts') respond(artifacts(child.cwd,req.path));
