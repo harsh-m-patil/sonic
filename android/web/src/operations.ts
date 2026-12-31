@@ -3,9 +3,9 @@
 // can arrive after another group starts, or in a different order on replay.
 function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previewFile: (path: string, back?: ()=>unknown)=>unknown) {
   const active=new Map<string, Operation>();
-  const verbs: Record<string, string>={html_preview:'Checking a visual',html_render:'Showing',subagent:'Delegating',subagent_models:'Checking subagent models',bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
-  const past: Record<string, string>={html_preview:'Checked a visual',html_render:'Showed',subagent:'Delegated',subagent_models:'Checked subagent models',bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
-  const icons: Record<string, string>={html_preview:'eye',html_render:'eye',subagent:'branch',subagent_models:'branch',bash:'terminal',read:'file',write:'file',edit:'edit',ls:'folder',grep:'search',find:'search'};
+  const verbs: Record<string, string>={html_preview:'Checking a visual',html_render:'Showing',widget_publish:'Making the widget',subagent:'Delegating',subagent_models:'Checking subagent models',bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
+  const past: Record<string, string>={html_preview:'Checked a visual',html_render:'Showed',widget_publish:'Made the widget',subagent:'Delegated',subagent_models:'Checked subagent models',bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
+  const icons: Record<string, string>={html_preview:'eye',html_render:'eye',widget_publish:'panel',subagent:'branch',subagent_models:'branch',bash:'terminal',read:'file',write:'file',edit:'edit',ls:'folder',grep:'search',find:'search'};
   let group: OperationGroup | null | undefined, serial=0, clock: number | undefined;
   // Harnesses often start with a cd into the project. Copying still gives the exact command.
   function shortCommand(command: string) {

@@ -16,4 +16,9 @@
   <string name="widget_new" translatable="false">New thread</string>
   <string name="widget_quiet" translatable="false">Nothing running</string>
   <string name="widget_review" translatable="false">Review</string>
+  <string name="widget_custom_small_name" translatable="false">Made by an agent, 2×2</string>
+  <string name="widget_custom_wide_name" translatable="false">Made by an agent, 4×2</string>
+  <string name="widget_custom_large_name" translatable="false">Made by an agent, 4×4</string>
+  <string name="widget_custom_about" translatable="false">Ask an agent in Sonic for the widget you want.</string>
+  <string name="widget_loading" translatable="false">Drawing…</string>
 </resources>

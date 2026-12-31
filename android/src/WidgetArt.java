@@ -75,11 +75,14 @@ final class WidgetArt {
         }
         int count=Math.min(4,tents.size());
         for(int i=0;i<count;i++) tent(c,176+(i-(count-1)/2f)*52,151,tents.get(i),near);
-        // Rounded by painting with the picture, which keeps the corners smooth.
+        return rounded(scene,28*px);
+    }
+    /** Paints with the picture, which keeps the corners smooth. */
+    static Bitmap rounded(Bitmap scene,float radius) {
         Bitmap out=Bitmap.createBitmap(scene.getWidth(),scene.getHeight(),Bitmap.Config.ARGB_8888);
         Paint picture=new Paint(Paint.ANTI_ALIAS_FLAG);
         picture.setShader(new BitmapShader(scene,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP));
-        new Canvas(out).drawRoundRect(0,0,out.getWidth(),out.getHeight(),28*px,28*px,picture);
+        new Canvas(out).drawRoundRect(0,0,out.getWidth(),out.getHeight(),radius,radius,picture);
         scene.recycle();
         return out;
     }

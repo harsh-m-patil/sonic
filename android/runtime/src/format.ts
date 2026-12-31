@@ -6,10 +6,10 @@ export function text(content: string | BridgeBlock[] | undefined): string {
   return typeof content==='string' ? content : (content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n');
 }
 export function tool(id: string | undefined, name: string, args: BridgeToolArgs | undefined): SonicEvent {
-  if(/^(subagent|html_)/.test(args?.toolName as string)) ({toolName:name,args}=args as {toolName: string; args: BridgeToolArgs}); // Cursor's wrapper.
+  if(/^(subagent|html_|widget_)/.test(args?.toolName as string)) ({toolName:name,args}=args as {toolName: string; args: BridgeToolArgs}); // Cursor's wrapper.
   name=name.replace(/^(mcp__sonic__|sonic_[0-9a-f]{8}_)/,'');
   const tasks=name==='subagent' && Array.isArray(args?.tasks) ? (args!.tasks as SubagentTask[]).map(t=>({title:subagentTitle(t?.task ?? t),harness:t?.harness})) : undefined;
-  const label=tasks ? tasks.map(t=>t.title).join(' · ') : name==='html_render' ? args?.title :
+  const label=tasks ? tasks.map(t=>t.title).join(' · ') : name==='html_render' ? args?.title : name==='widget_publish' ? args?.title || args?.name :
     args?.command || (args?.pattern ? args.pattern+(args.path?' in '+args.path:'') : args?.path || args?.harness);
   // Some harnesses describe a command in a few plain words.
   const title=args?.command && typeof args.description==='string' ? args.description.trim().slice(0,200) : '';

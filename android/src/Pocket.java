@@ -174,6 +174,8 @@ public final class Pocket extends Application {
         if(connected!=null) send(request);
         else due.add(request);
     }
+    boolean visible() {return ui!=null && ui.visible;}
+    void customWidgetsChanged() {if(ui!=null) ui.emit("{\"kind\":\"custom_widgets\"}");}
     void routinesChanged() {widgets.draw();if(ui!=null) ui.emit("{\"kind\":\"routines\"}");}
     private void routineAlert(JSONObject r,String title,String message) {
         if(ui!=null && ui.visible || !notifications.areNotificationsEnabled()) return;
@@ -271,6 +273,10 @@ public final class Pocket extends Application {
                 case "html_preview": // Works without the activity, so a task can go on in the background.
                     Link asked=current;
                     Render.preview(this,e,result->{if(current==asked) send(result.toString());});
+                    return;
+                case "widget_publish":
+                    Link from=current;
+                    widgets.custom.publish(e,result->{if(current==from) send(result.toString());});
                     return;
                 case "connected":
                     connected=line;connectedAt=SystemClock.elapsedRealtime();

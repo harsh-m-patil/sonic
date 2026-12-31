@@ -54,6 +54,9 @@ declare global {
     widgets?(state: string): void;
     widgetsShowUsage?(): boolean;
     widgetTap?(): string | undefined;
+    customWidgets?(): string;
+    addWidget?(name: string): void;
+    deleteWidget?(name: string): void;
     keyboard?(): void;
     termuxState(): string;
     allowTermux(): void;

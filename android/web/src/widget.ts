@@ -51,6 +51,7 @@ function followWidget() {
     if(terminalOpen()) {detachTerminal();dropTerminal();}
     const {action,session}=tap;
     if(action==='new' || action==='dictate') return widgetPrompt(action==='dictate');
+    if(action==='draft') return widgetDraft(session);
     if(action==='limits' || action==='usage') {
       usageMetric=action==='limits'?'limits':'tokens';
       if(!settingsOpen()) openSettings();
@@ -81,10 +82,35 @@ function widgetPrompt(dictating: boolean) {
   if(dictating) whenReady(()=>$('dictate').click());
   else if(phase!=='choose') {draft.focus();Device.keyboard?.();}
 }
+// A widget an agent made can fill in a prompt, never send one.
+function widgetDraft(text: string) {
+  widgetPrompt(false);
+  const field=widgetTarget()?draft:$('quickDraft');
+  if(field.value.trim() && field.value!==text) return toast('You have an unsent draft, so the widget’s prompt was left out.','blocked');
+  field.value=text;
+  if(field===draft) {persistDraft();resize();} else updateQuickDraft();
+}
 function whenReady(run: ()=>unknown) {
   if(phase==='ready') run();else onceReady={session:current!.session,run};
 }
 function threadReady() {
   const next=onceReady;onceReady=null;
   if(next?.session===current!.session) next.run();
+}
+
+// Settings → Widgets: the ones agents made.
+interface CustomWidget {name: string; title: string; size: string; placed: number}
+const customWidgets=(): CustomWidget[]=>JSON.parse(globalThis.Device?.customWidgets?.() || '[]');
+const WIDGET_SIZES: Record<string, string>={small:'2×2',wide:'4×2',large:'4×4'};
+function widgetsPage() {
+  const list=customWidgets();
+  return [settingsNote('Ask any agent for the widget you want, such as “make me a widget with my battery, memory and storage”. It can’t use the network, send prompts or approve commands.'),
+    ...(list.length?[settingsGroup(...list.map(w=>settingsLink('panel',w.title,'',`${WIDGET_SIZES[w.size]}${w.placed?' · On home screen':''}`,()=>showWidget(w))))]:[settingsNote('No widgets yet.')])];
+}
+function showWidget({name,title}: CustomWidget) {
+  modal('widget',title);
+  panel.append(button('Add to home screen',()=>{close();Device.addWidget!(name);},'primary'),
+    button('Change it',()=>{close();widgetDraft(`Change my home screen widget “${title}” (${name}): `);},'secondary'),
+    button('Delete',()=>settingsConfirm('Delete this widget?','It also disappears from your home screen.','Delete',
+      ()=>Device.deleteWidget!(name),'secondary danger'),'secondary danger'));
 }

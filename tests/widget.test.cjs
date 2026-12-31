@@ -111,14 +111,14 @@ test('plan limits and usage are read against today',
 
 test('every widget is declared, described and has a preview',()=>{
   const manifest=read('android/AndroidManifest.xml'),names=read('android/res/values/strings.xml');
-  const kinds=[...read('android/src/WidgetKinds.java').matchAll(/class (\w+) extends Kind/g)].map(([,kind])=>kind);
-  assert.equal(kinds.length,6);
+  const kinds=[...read('android/src/WidgetKinds.java').matchAll(/final class (\w+) extends (?:Kind|Custom)/g)].map(([,kind])=>kind);
+  assert.equal(kinds.length,9);
   for(const kind of kinds) {
-    const id=kind.toLowerCase(),info=read(`android/res/xml/widget_${id}.xml`);
+    const id=kind.replace(/\B[A-Z]/g,'_$&').toLowerCase(),info=read(`android/res/xml/widget_${id}.xml`);
     assert(manifest.includes(`.WidgetKinds$${kind}"`) && manifest.includes(`@xml/widget_${id}"`),kind);
-    assert(read('android/src/Widgets.java').includes(`WidgetKinds.${kind}.class`),kind);
+    assert(read(`android/src/${id.startsWith('custom')?'CustomWidgets':'Widgets'}.java`).includes(`WidgetKinds.${kind}.class`),kind);
     for(const [,name] of info.matchAll(/@string\/(\w+)/g)) assert(names.includes(`"${name}"`),name);
-    assert(fs.existsSync(path.join(__dirname,`../android/res/drawable-nodpi/widget_${id}_preview.png`)));
+    if(!id.startsWith('custom')) assert(fs.existsSync(path.join(__dirname,`../android/res/drawable-nodpi/widget_${id}_preview.png`)));
   }
 });
 
@@ -130,4 +130,13 @@ test('the widgets only use views and paths Android can show on a home screen',()
   for(const name of ['pi','cursor','opencode','claude','codex'])
     for(const [,d] of read(`android/res/drawable/agent_${name}.xml`).matchAll(/pathData="([^"]+)"/g))
       for(const [,args] of d.matchAll(/[aA]([^a-zA-Z]*)/g)) assert.equal(args.trim().split(/\s+/).length%7,0,name);
+});
+
+test('the data an agent is told about is what its widget gets',()=>{
+  const tool=read('android/runtime/src/renders.ts'),java=read('android/src/WidgetData.java')+read('android/src/CustomWidgets.java');
+  const said=tool.slice(tool.indexOf('Read live data from window.sonic'),tool.indexOf('Handle empty lists'));
+  const keys=new Set([...java.matchAll(/\.put\("(\w+)"/g)].map(([,key])=>key));
+  for(const key of ['now','theme','width','height','agents','session','state','title','agent','project','note','since','limits','windows','name','left','usage','start','days','routine','id','at',
+    'device','model','android','cores','uptime','memory','total','free','storage','battery','level','charging','celsius','heat']) assert(said.includes(key) && keys.has(key),key);
+  for(const [,state] of java.match(/STATES=\{([^}]*)\}/)[1].matchAll(/"([^"]+)"/g)) assert(said.includes(state),state);
 });

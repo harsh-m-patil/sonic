@@ -67,7 +67,7 @@ final class WidgetViews {
             default: return R.drawable.widget_mark;
         }
     }
-    private static String agent(String harness) {
+    static String agent(String harness) {
         switch(harness) {
             case "pi": return "Pi";
             case "cursor": return "Cursor";

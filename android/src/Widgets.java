@@ -20,11 +20,13 @@ final class Widgets {
     private final SharedPreferences store;
     private final WidgetViews views;
     private final WidgetState state=new WidgetState();
+    final CustomWidgets custom;
     private JSONObject page=new JSONObject(); // The last the page told.
 
     Widgets(Pocket app) {
         this.app=app;
         views=new WidgetViews(app,this::tap);
+        custom=new CustomWidgets(app,this);
         store=app.getSharedPreferences("widgets",Context.MODE_PRIVATE);
         // Names and results outlive the process. Tasks don't.
         try {
@@ -95,7 +97,7 @@ final class Widgets {
         try {return new JSONObject().put("action",intent.getStringExtra("do")).put("session",intent.getStringExtra("session")).toString();}
         catch(JSONException e) {return null;}
     }
-    private PendingIntent tap(int request,String action,String session) {
+    PendingIntent tap(int request,String action,String session) {
         Intent intent=new Intent(app,MainActivity.class).setAction(TAP).putExtra("key",key()).putExtra("do",action).putExtra("session",session);
         return PendingIntent.getActivity(app,request,intent,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
     }
@@ -104,13 +106,15 @@ final class Widgets {
     boolean showUsage() {
         AppWidgetManager manager=app.getSystemService(AppWidgetManager.class);
         if(manager==null) return false;
-        for(Class<?> kind:List.of(WidgetKinds.Limits.class,WidgetKinds.Calendar.class,WidgetKinds.Camp.class))
+        for(Class<?> kind:List.of(WidgetKinds.Limits.class,WidgetKinds.Calendar.class,WidgetKinds.Camp.class,
+            WidgetKinds.CustomSmall.class,WidgetKinds.CustomWide.class,WidgetKinds.CustomLarge.class))
             if(manager.getAppWidgetIds(new ComponentName(app,kind)).length>0) return true;
         return false;
     }
     void draw() {
         AppWidgetManager manager=app.getSystemService(AppWidgetManager.class);
         if(manager==null) return; // Some devices have no widgets.
+        custom.changed();
         WidgetViews.Data data=null;
         for(Class<?> kind:KINDS) for(int id:manager.getAppWidgetIds(new ComponentName(app,kind))) {
             if(data==null) data=data();
@@ -145,7 +149,7 @@ final class Widgets {
         if(kind==WidgetKinds.Camp.class) return views.camp(data,width>0?width:336,height>0?height:172);
         return views.pill(data);
     }
-    private WidgetViews.Data data() {
+    WidgetViews.Data data() {
         WidgetViews.Data data=new WidgetViews.Data();
         long now=System.currentTimeMillis();
         data.rows=state.rows(app.runs());data.hint=page.optString("hint");

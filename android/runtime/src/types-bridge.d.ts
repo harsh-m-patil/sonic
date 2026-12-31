@@ -42,12 +42,14 @@ interface SubagentTask { task?: unknown; harness?: string; model?: unknown }
 /** What a subagent tool call returns to the MCP client or the parent. */
 interface SubagentOutcome { isError?: boolean; text: string }
 
-/** What html_preview and html_render are called with. Checked before use. */
-interface RenderArgs { path?: string; html?: string; title?: string; width?: number; theme?: string }
+/** What html_preview, html_render and widget_publish are called with. Checked before use. */
+interface RenderArgs { path?: string; html?: string; title?: string; width?: number; theme?: string; name?: string; size?: string }
 
 /** The app's answer to a preview. Sizes are in CSS pixels, and the image is a base64 JPEG. */
 interface PreviewResult {
   id: string; error?: string; image?: string; width?: number; height?: number; pageWidth?: number; console?: string[];
+  // Of a widget. `state` says whether it is on the home screen.
+  pageHeight?: number; taps?: number; state?: string;
 }
 
 /** A running delegation: the report arrives once the child finishes. */
@@ -118,7 +120,7 @@ interface BridgeBlock {
 /** A tool call's arguments. Some wrappers nest the real tool name and arguments. */
 interface BridgeToolArgs {
   toolName?: string; args?: BridgeToolArgs; tasks?: unknown; command?: string; description?: unknown;
-  pattern?: string; path?: string; harness?: string; title?: unknown;
+  pattern?: string; path?: string; harness?: string; title?: unknown; name?: unknown;
 }
 
 /** Token counts a harness reports for an assistant message. */

@@ -3020,3 +3020,26 @@ test('the other widgets lead to the Inbox, Usage and a routine',()=>{
   press('usage');assert(!$('preferences').hidden);assert.match($('preferences').textContent,/Adding up usage/);
   press('routine','gone');assert(!$('projects').hidden);assert.equal($('sheetTitle').textContent,'Routines');
 });
+
+test('a widget an agent made fills in a prompt but never sends it, nor replaces yours',()=>{
+  const {$,emit,press,sent}=widgeted(widgetThreads());
+  emit('connected',{home});press('draft','Summarize my open pull requests');
+  assert.equal($('draft').value,'Summarize my open pull requests');emit('ready');
+  assert(!sent.some(r=>r.type==='prompt'));
+  $('draft').value='My own words';press('draft','Something else');assert.equal($('draft').value,'My own words');
+});
+
+test('Settings lists the widgets agents made, to add, change or delete',()=>{
+  let made=[{name:'system-stats',title:'System stats',size:'small',placed:0}];const done=[];
+  const {$,emit,document}=widgeted(widgetThreads(),{device:{customWidgets:()=>JSON.stringify(made),addWidget:name=>done.push(['add',name]),deleteWidget:name=>done.push(['delete',name])}});
+  const tap=(root,text)=>[...root.querySelectorAll('button')].find(b=>b.textContent.includes(text)).click();
+  emit('connected',{home});$('disconnect').click();tap($('preferences'),'Widgets');
+  assert.match($('preferences').textContent,/System stats2×2/);
+  tap($('preferences'),'System stats');tap($('content'),'Add to home screen');
+  tap($('preferences'),'System stats');tap($('content'),'Delete');tap($('content'),'Delete');
+  assert.deepEqual(done,[['add','system-stats'],['delete','system-stats']]);
+  made=[];emit('custom_widgets');assert.match($('preferences').textContent,/No widgets yet/);
+  made=[{name:'prs',title:'Pull requests',size:'wide',placed:1}];emit('custom_widgets');assert.match($('preferences').textContent,/Pull requests4×2 · On home screen/);
+  tap($('preferences'),'Pull requests');tap($('content'),'Change it');
+  assert.match($('draft').value,/“Pull requests” \(prs\)/);
+});

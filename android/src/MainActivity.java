@@ -352,6 +352,12 @@ public final class MainActivity extends Activity {
             if(state!=null) runOnUiThread(()->pocket.widgets.page(state,visible));
         }
         @JavascriptInterface public boolean widgetsShowUsage() {return pocket.widgets.showUsage();}
+        @JavascriptInterface public String customWidgets() {return pocket.widgets.custom.list();}
+        @JavascriptInterface public void addWidget(String name) {
+            if(name!=null) runOnUiThread(()->{if(!pocket.widgets.custom.pin(name))
+                Toast.makeText(MainActivity.this,"Hold your home screen, then choose Widgets and Sonic.",Toast.LENGTH_LONG).show();});
+        }
+        @JavascriptInterface public void deleteWidget(String name) {if(name!=null) runOnUiThread(()->pocket.widgets.custom.delete(name));}
         @JavascriptInterface public String widgetTap() {return takeTap();}
         @JavascriptInterface public void keyboard() {runOnUiThread(()->showKeyboard());}
         @JavascriptInterface public void notifications() {

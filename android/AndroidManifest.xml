@@ -59,6 +59,24 @@
       </intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_camp" />
     </receiver>
+    <receiver android:name=".WidgetKinds$CustomSmall" android:exported="false" android:label="@string/widget_custom_small_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_custom_small" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$CustomWide" android:exported="false" android:label="@string/widget_custom_wide_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_custom_wide" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$CustomLarge" android:exported="false" android:label="@string/widget_custom_large_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_custom_large" />
+    </receiver>
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|keyboard|uiMode" android:windowSoftInputMode="adjustResize">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />

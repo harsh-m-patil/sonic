@@ -111,3 +111,24 @@ test('the frame is sandboxed, offline and leaves the page its own names', () => 
   assert.match(written[0], /data-theme="light"[^]*<p>Hi$/);assert.equal(posted[1].height, 322);
   vm.runInContext('const show=1,measure=2,STYLE=3,embedded=4', context);
 });
+
+
+test('widget_publish has the app draw a widget and keeps its source', async t => {
+  const {home, call, previews, previewDone, tool} = runtime(t), asked = [];
+  const answer = more => event => {asked.push(event);setImmediate(() => previewDone({id: event.id, width: 160, height: 172, pageWidth: 160, pageHeight: 172, taps: 1, state: 'asked', console: [], image: 'aGk=', ...more}));};
+  const page = {name: 'system-stats', title: 'System stats', size: 'small', html: '<p>x</p>'};
+  previews.send = answer();
+  const {isError, content} = await call('widget_publish', page), file = path.join(home, '.pi/pocket/widgets/system-stats.html');
+  assert.equal(isError, false);assert.match(content[0].text, /asking the user[^]*160 by 172[^]*1 working/);assert(content[0].text.includes(file));
+  assert.equal(content[1].data, 'aGk=');assert.equal(fs.readFileSync(file, 'utf8'), '<p>x</p>');
+  assert.equal(asked[0].kind, 'widget_publish');assert.equal(asked[0].size, 'small');assert.equal(asked[0].theme, 'dark');
+  // A change needs only the name, and says when the content doesn't fit.
+  previews.send = answer({state: 'placed', pageHeight: 300, console: ['error: boom']});
+  const changed = (await call('widget_publish', {name: page.name, path: file})).content[0].text;
+  assert.match(changed, /now shows this design[^]*cut off: it needs 160 by 300[^]*error: boom/);assert(!('size' in asked[1]));
+  // One that doesn't draw leaves the last source alone.
+  previews.send = answer({error: 'The page crashed the browser.'});
+  assert((await call('widget_publish', {...page, html: 'bad'})).isError);assert.equal(fs.readFileSync(file, 'utf8'), '<p>x</p>');
+  for (const name of ['../x', 'Has Space', '', 7]) assert.match((await call('widget_publish', {...page, name})).content[0].text, /Name the widget/);
+  assert.equal(tool('1', 'mcp__sonic__widget_publish', page).label, 'System stats');
+});
