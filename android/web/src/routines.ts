@@ -125,7 +125,7 @@ function showRoutine(id: string) {
     const thread=recent.find(t=>t.session===run.session);
     const item=row(run.status==='failed'?'warningIcon':run.status==='done'?'doneIcon':run.status==='running'?'runningIcon':'clock',
       RUN_STATES[run.status] || run.status,[whenLabel(run.time),run.note].filter(Boolean).join(' · '),
-      ()=>{if(thread) (open as unknown as (t: Thread)=>void)(thread);});
+      ()=>{if(thread) openThread(thread);});
     item.disabled=!thread;panel.append(item);
   }
 }

@@ -2514,6 +2514,18 @@ test('a saved routine shows its schedule and history, and can run now',()=>{
   assert.deepEqual(native.run,['r1']);
 });
 
+test('tapping a past run in a routine\'s history opens its conversation',()=>{
+  const session='33333333-3333-3333-3333-333333333333';
+  const {$,sent,emit}=withRoutines([{...morning,runs:[{session,status:'done',time:Date.now()}]}]);
+  emit('connected',{home});
+  $('allRoutines').click();
+  [...$('content').querySelectorAll('.row')].find(b=>b.textContent.includes('Morning summary')).click();
+  [...$('content').querySelectorAll('.row')].find(b=>b.textContent.includes('Finished')).click();
+  assert(!$('chat').hidden);
+  assert.equal($('projectTitle').textContent,'Morning summary');
+  assert.deepEqual([sent.at(-1).type,sent.at(-1).session,sent.at(-1).cwd],['open',session,morning.cwd]);
+});
+
 test('a suggested next message is ghost text that only ever fills the draft',()=>{
   const {$,sent,emit,start,window}=app([],true);
   start();
