@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     private final ProjectPicker archives=new ProjectPicker(this);
     private static final int DICTATE=10;
     private int dictationEpoch;
+    private Dictation dictation;
     private boolean imeVisible;
     boolean visible;
     volatile boolean terminalInput; // Read on the WebView's input thread.
@@ -44,6 +45,7 @@ public final class MainActivity extends Activity {
         pocket=(Pocket)getApplication();
         providers=new ProviderLogin(this,pocket);
         preferences=getPreferences(MODE_PRIVATE);
+        dictation=new Dictation(this);
         host=new FrameLayout(this);
         web=new ComposerView(this);
         host.addView(web,new FrameLayout.LayoutParams(
@@ -92,7 +94,7 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
                 if(url.equals(Render.FRAME)) return Render.frame(MainActivity.this);
-                for(String asset:new String[]{"index.html","device.js","effect.js","visuals.js","vendor/words.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","github.js","pull-files.js","attachments.js","inbox.js","login.js","routines.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","changes.js","vendor/diffs.js","vendor/trees.js","onboarding.js","toast.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                for(String asset:new String[]{"index.html","device.js","effect.js","visuals.js","vendor/words.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","github.js","pull-files.js","attachments.js","inbox.js","login.js","routines.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","changes.js","vendor/diffs.js","vendor/trees.js","onboarding.js","toast.js","dictation.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -180,6 +182,7 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(id,names,grants);
         boolean granted=grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED;
         if(id==9) emit("{\"kind\":\"termux_access\",\"ok\":"+granted+"}");
+        if(id==Dictation.PERMISSION) dictation.permission(granted);
         if(id!=7) return;
         if(granted) startLink();
         else problem("Allow ‘Run commands in Termux’ in App info → Permissions → Additional permissions.");
@@ -265,6 +268,16 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+        // The same on this phone, without Android's speech window. See Dictation and dictation.ts.
+        @JavascriptInterface public String speechModels() {return dictation.models();}
+        @JavascriptInterface public void downloadSpeech(String model) {if(model!=null) dictation.download(model);}
+        @JavascriptInterface public void cancelSpeechDownload() {dictation.cancelDownload();}
+        @JavascriptInterface public void deleteSpeech(String model) {if(model!=null) dictation.delete(model);}
+        @JavascriptInterface public void startDictation(int epoch,String model,String language) {
+            if(model!=null && language!=null) runOnUiThread(()->{if(web!=null) dictation.start(epoch,model,language);});
+        }
+        @JavascriptInterface public void stopDictation() {runOnUiThread(()->dictation.stop());}
+        @JavascriptInterface public void discardDictation() {runOnUiThread(()->dictation.discard());}
         // Set before the terminal takes focus, so the keyboard opens in the right mode.
         @JavascriptInterface public void terminalInput(boolean on) {terminalInput=on;}
         @JavascriptInterface public void pickImage(int epoch) {runOnUiThread(()->images.pick(epoch));}
@@ -368,11 +381,12 @@ public final class MainActivity extends Activity {
         super.onResume();
         if(web!=null) web.evaluateJavascript("window.resumed?.()",null);
     }
-    @Override protected void onStop() {visible=false;pocket.visible(false);super.onStop();}
+    // Out of sight, the microphone goes off. What was said still reaches the draft.
+    @Override protected void onStop() {visible=false;dictation.stop();pocket.visible(false);super.onStop();}
     @Override public void onBackPressed() {
         web.evaluateJavascript("window.goBack && window.goBack()",result->{if(!"true".equals(result)) moveTaskToBack(true);});
     }
     @Override protected void onDestroy() {
-        providers.close();pocket.detach(this);web.destroy();web=null;super.onDestroy();
+        providers.close();dictation.close();pocket.detach(this);web.destroy();web=null;super.onDestroy();
     }
 }

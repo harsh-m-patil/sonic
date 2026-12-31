@@ -17,6 +17,11 @@ mkdir classes
 # Pinned JS for the embedded runtime (Pi only). Keep in sync with package-lock.json.
 bash "$ROOT/tools/runtime/npm-ci.sh"
 bash "$ROOT/tools/runtime/cached-package.sh" "$TOOLS/bin/aapt"
+# Speech recognition for the microphone button.
+bash "$ROOT/tools/speech/build.sh" "$PWD/speech"
+mkdir -p lib/arm64-v8a
+cp speech/libsonicspeech.so lib/arm64-v8a/
+cp speech/tinyasr-LICENSE.txt bundle/
 # The runtime is TypeScript in android/runtime. The app runs it from the APK as one
 # file: see assets/runtime-loader.cjs.
 bun install --cwd "$APP/runtime" --frozen-lockfile --ignore-scripts
@@ -46,7 +51,7 @@ else
   echo "Install d8 (Termux: pkg install d8) or place d8.jar at $TOOLS/share/java/d8.jar" >&2
   exit 1
 fi
-"$TOOLS/bin/aapt" add unsigned.apk classes.dex
+"$TOOLS/bin/aapt" add unsigned.apk classes.dex lib/arm64-v8a/libsonicspeech.so
 node "$ROOT/tools/runtime/zip-merge.cjs" unsigned.apk libs.zip
 "$TOOLS/bin/zipalign" -f 4 unsigned.apk aligned.apk
 KEYSTORE=$ROOT/build/pocket.jks

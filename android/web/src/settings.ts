@@ -212,10 +212,13 @@ const SETTINGS_PAGES: Record<string, {title(): string; render(): (Node | string)
   github:{title:()=>'GitHub',render:()=>githubPage()},
   usage:{title:()=>'Usage',render:()=>usagePage()},
   appearance:{title:()=>'Appearance',render:()=>appearancePage()},
+  voice:{title:()=>'Voice input',render:()=>voicePage()},
+  voiceLanguages:{title:()=>'Language',parent:'voice',render:()=>voiceLanguagesPage()},
   privacy:{title:()=>'Privacy and access',render:()=>[
     settingsGroup(settingsLink('shield','App permissions','Opens Android settings','',()=>Device.settings(),'external')),
     settingsCaption('Project access'),settingsNote(accessNote),...(standalone()?[settingsNote(storageNote)]:[]),
-    settingsCaption('What leaves your phone'),settingsNote('Prompts, relevant code and attachments go to your AI provider.')]}
+    settingsCaption('What leaves your phone'),settingsNote('Prompts, relevant code and attachments go to your AI provider.'),
+    ...(speechOnPhone()?[settingsNote(dictatesHere()?'Dictation is recognized on this phone. Recordings aren’t saved or sent.':'Dictation uses your phone’s speech app, which may send recordings to its maker.')]:[])]}
 };
 // Its page, then the switch. Turning on one that isn't ready opens the page to finish.
 function agentRow(id: string,link: Node) {
@@ -273,7 +276,7 @@ function settingsHub() {
       settingsPageLink('agents','promptIcon'),settingsPageLink('approvals','shield','',APPROVALS[defaultApprovals()]![0]),
       ...(termuxRuntime()?[suggestionsRow()]:[]),...(globalThis.Device?.routines?[routinesRow()]:[]),
       settingsPageLink('github','provider-github','',githubStatus()),settingsPageLink('usage','chartIcon')),
-    settingsCaption('App'),settingsGroup(settingsPageLink('appearance','appearance','',appearanceNote),notificationRow(),keepAwakeRow()),
+    settingsCaption('App'),settingsGroup(...(speechOnPhone()?[settingsPageLink('voice','mic','',voiceSummary())]:[]),settingsPageLink('appearance','appearance','',appearanceNote),notificationRow(),keepAwakeRow()),
     settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),reportRow(),plainRow('help','Version','',appVersion()))];
 }
 // Each match opens the page that holds the setting.
@@ -287,6 +290,7 @@ function settingsMatches(query: string) {
     ...(globalThis.Device?.routines?[['Routines','schedule scheduled cron recurring automation',openRoutines] as SettingMatch]:[]),
     ['GitHub','token account pull requests issues gh source control',open('github')],
     ['Usage','tokens cost price spend stats sessions models limits quota plan reset',open('usage')],
+    ...(speechOnPhone()?[['Voice input','dictation microphone speech recognition offline language tinyasr download',open('voice')] as SettingMatch]:[]),
     ['Theme','appearance dark light system color colour',open('appearance')],
     ['Code theme','syntax highlight github vscode tokyo night one atom catppuccin dracula editor',open('appearance')],
     ['Code size and wrap','font text smaller bigger long lines editor',open('appearance')],

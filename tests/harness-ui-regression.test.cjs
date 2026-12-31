@@ -8,7 +8,7 @@ const {asset} = require('../android/web/source.cjs');
 const html = asset('index.html');
 const home = '/data/data/com.termux/files/home';
 const baseAssets = ['effect.js', 'vendor/words.js', 'syntax.js', 'markdown.js', 'operations.js', 'visuals.js',
-  'review.js', 'github.js', 'pull-files.js', 'attachments.js', 'inbox.js', 'routines.js', 'login.js', 'fuzzy.js', 'suggest.js', 'settings.js', 'terminal.js', 'editor.js', 'changes.js', 'onboarding.js', 'toast.js'];
+  'review.js', 'github.js', 'pull-files.js', 'attachments.js', 'inbox.js', 'routines.js', 'login.js', 'fuzzy.js', 'suggest.js', 'settings.js', 'terminal.js', 'editor.js', 'changes.js', 'onboarding.js', 'toast.js', 'dictation.js'];
 
 function boot(files) {
   const source = files.map(asset).join('\n');

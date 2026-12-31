@@ -21,6 +21,13 @@ declare global {
     systemDark(): boolean;
     setAppearance?(mode: string): void;
     dictate?(epoch: number): void;
+    speechModels?(): string;
+    downloadSpeech?(model: string): void;
+    cancelSpeechDownload?(): void;
+    deleteSpeech?(model: string): void;
+    startDictation?(id: number, model: string, language: string): void;
+    stopDictation?(): void;
+    discardDictation?(): void;
     terminalInput(on: boolean): void;
     pickImage(epoch: number): void;
     paste(epoch: number): void;
