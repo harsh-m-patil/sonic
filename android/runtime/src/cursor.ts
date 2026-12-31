@@ -3,7 +3,7 @@
 import {cursorSdkEntry, installCursorSdk, loadCursorSdkEffect} from './cursor-sdk.ts';
 import {deniedNote, editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
 import {path, randomUUID} from './runtime-prelude.ts';
-import {approvalQueue, attempt, attemptSync, fail, importModule, lockSession, trapped} from './sonic-path.ts';
+import {approvalQueue, attempt, attemptSync, fail, importModule, trapped, inScope, threadLock} from './sonic-path.ts';
 import {recordUsage} from './usage.ts';
 
 const loadSqliteStore = Effect.gen(function*() {
@@ -189,7 +189,12 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
   const {SqliteLocalAgentStore} = yield* loadSqliteStore;
   const meta = (yield* readMeta(dir, session)) as CursorMeta;
   const stateRoot = path.join(dir, 'cursor-state');
-  const store = yield* attempt(() => SqliteLocalAgentStore.open({workspaceRef: cwd, stateRoot}));
+  // The lock comes first, so it is the last thing released.
+  yield* threadLock(path.join(dir, `${session}.lock`));
+  const store = yield* Effect.acquireRelease(
+    attempt(() => SqliteLocalAgentStore.open({workspaceRef: cwd, stateRoot})),
+    store => attempt(async () => store.dispose()).pipe(Effect.orDie),
+  );
 
   let modelId = meta.modelId || 'auto';
   let modelRecord: CursorModel | undefined;
@@ -429,8 +434,6 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
     ));
   }
 
-  const dispose = Effect.ignore(attempt(async () => store.dispose()));
-  const lock = yield* lockSession(path.join(dir, `${session}.lock`)).pipe(Effect.onError(() => dispose));
   return yield* Effect.gen(function*() {
     const models = yield* listModels;
     const picked = yield* pickLocalModelId(models, modelId);
@@ -529,19 +532,18 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
       if (activeRun) yield* Effect.ignore(cancelRunHandle(activeRun));
       if (agent) yield* cancelRunningRuns(Agent, agent.agentId, apiKey);
       agent?.close();
-      yield* attempt(() => store.dispose());
-    }).pipe(Effect.ensuring(Effect.sync(() => lock.close())));
+    });
+    yield* Effect.addFinalizer(() => close.pipe(Effect.orDie));
 
     return {
-      close: () => Effect.runPromise(close),
       command: (req: SonicRequest) => Effect.runPromise(command(req)),
       context: () => Effect.runPromise(context),
       selection: () => ({model: modelRecord}),
       isBusy: () => busy,
       replay: () => Effect.runPromise(replay),
     };
-  }).pipe(Effect.onError(() => dispose.pipe(Effect.ensuring(Effect.sync(() => lock.close())))));
+  });
 });
 export function openCursor(...args: Parameters<typeof openCursorEffect>): Promise<HarnessRuntime> {
-  return Effect.runPromise(openCursorEffect(...args));
+  return Effect.runPromise(inScope(openCursorEffect(...args)));
 }

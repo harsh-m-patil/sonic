@@ -6,7 +6,7 @@
 import {agyProfile, agyStart} from './antigravity-runtime.ts';
 import {editReview, readMeta, writeMeta} from './harness.ts';
 import {fs, path} from './runtime-prelude.ts';
-import {approvalQueue, attempt, attemptSync, fail, isInside, lockSession, singleFlight, trapped} from './sonic-path.ts';
+import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock} from './sonic-path.ts';
 import {subagentEndpoint} from './subagent.ts';
 import {recordUsage} from './usage.ts';
 
@@ -300,7 +300,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
   }
 
   // Antigravity stores the conversation. Never let two bridges resume it at once.
-  const lock = yield* lockSession(path.join(dir, `${session}.lock`));
+  yield* threadLock(path.join(dir, `${session}.lock`));
 
   const current = () => agyModel(agyModelOption(options)?.choices.find(c => c.value === modelId) || {value: modelId!});
   const state = () => emit({kind: 'state', model: modelId ? current() : undefined, level: level || null, harness: 'antigravity'});
@@ -370,22 +370,22 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     }
   });
 
+  yield* Effect.addFinalizer(() => Effect.sync(() => {
+    closing = true;
+    clearStopTimer();
+    for (const item of approvals.drain()) item.resolve(false);
+    stop();
+    endpoint?.close();
+  }));
+
   return {
     command: (req: SonicRequest) => Effect.runPromise(command(req)),
     replay: () => Effect.runPromise(replay),
     context: async () => ({used: usage?.used || 0, max: usage?.max, rows: []}),
     selection: () => ({model: modelId ? current() : undefined, level}),
     isBusy: () => busy,
-    close: async () => {
-      closing = true;
-      clearStopTimer();
-      for (const item of approvals.drain()) item.resolve(false);
-      stop();
-      endpoint?.close();
-      lock.close();
-    },
   };
 });
 export function openAntigravity(...args: Parameters<typeof openAntigravityEffect>) {
-  return Effect.runPromise(openAntigravityEffect(...args));
+  return Effect.runPromise(inScope(openAntigravityEffect(...args)));
 }

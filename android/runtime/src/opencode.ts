@@ -3,9 +3,9 @@
 // prompts go to the session's inbox, and its execution events drive the turn).
 
 import {deniedNote, editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
-import {acquireOpencodeRuntime, opencodeRuntime, releaseOpencodeRuntime, shared, subscribeOpencodeSession} from './opencode-runtime.ts';
+import {opencodeRuntime, shared, subscribeOpencodeSession, opencodeServer} from './opencode-runtime.ts';
 import {path} from './runtime-prelude.ts';
-import {approvalQueue, attempt, fail, lockSession, trapped} from './sonic-path.ts';
+import {approvalQueue, attempt, fail, trapped, inScope, threadLock} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentEndpoint} from './subagent.ts';
 
 function parseModelRef(raw: string | undefined): OpencodeModelRef | null {
@@ -363,19 +363,16 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     if (busy) yield* Effect.ignore(attempt(() => client.session.interrupt({sessionID: opencodeSessionId!})));
     if (endpoint) yield* Effect.ignore(attempt(() => client.experimental.mcp.remove({server: mcpName, location})));
   });
-  const close = Effect.suspend(() => {
+  yield* threadLock(path.join(dir, `${session}.lock`));
+  yield* opencodeServer;
+  yield* Effect.addFinalizer(() => Effect.sync(() => endpoint?.close()));
+  // Registered before the thread is read, so a failed open cleans up the same way.
+  yield* Effect.addFinalizer(() => Effect.suspend(() => {
     closing = true;
     clearStopTimer();
     for (const unsubscribe of subscriptions) unsubscribe();
     return leaveServer;
-  }).pipe(Effect.ensuring(Effect.sync(() => {
-    endpoint?.close();
-    releaseOpencodeRuntime();
-    lock.close();
-  })));
-
-  const lock = yield* lockSession(path.join(dir, `${session}.lock`));
-  yield* attempt(() => acquireOpencodeRuntime()).pipe(Effect.onError(() => Effect.sync(() => lock.close())));
+  }).pipe(Effect.ignore));
   const listModels = Effect.gen(function*() {
     const runtime = yield* attempt(() => opencodeRuntime());
     return yield* listOpencodeModelsEffect(runtime, cwd, modelId);
@@ -391,7 +388,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     if (opencodeSessionId) subscribe(opencodeSessionId);
     threadTokens = opencodeTokens((yield* ensureSession(client)).tokens);
     busy = sent = opencodeSessionId! in (yield* attempt(() => client.session.active()));
-  }).pipe(Effect.onError(() => Effect.ignore(close)));
+  });
 
   const state = () => emit({kind: 'state', model: format.model(modelRecord), level: null, harness: 'opencode'});
 
@@ -470,12 +467,11 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     replay: () => Effect.runPromise(replay),
     context: () => Effect.runPromise(context),
     offers: () => Effect.runPromise(offers),
-    close: () => Effect.runPromise(close),
     applyMode: (mode: ApprovalMode) => Effect.runPromise(applyMode(mode)),
     selection: () => ({model: modelRecord}),
     isBusy: () => busy,
   };
 });
 export function openOpencode(...args: Parameters<typeof openOpencodeEffect>) {
-  return Effect.runPromise(openOpencodeEffect(...args));
+  return Effect.runPromise(inScope(openOpencodeEffect(...args)));
 }

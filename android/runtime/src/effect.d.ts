@@ -13,6 +13,8 @@ declare const Layer: typeof import('effect/Layer');
 declare const Option: typeof import('effect/Option');
 declare namespace Fiber { type Fiber<A, E = never> = import('effect/Fiber').Fiber<A, E>; }
 declare const Schedule: typeof import('effect/Schedule');
+declare const Scope: typeof import('effect/Scope');
+declare namespace Scope { type Scope = import('effect/Scope').Scope; }
 declare const Semaphore: typeof import('effect/Semaphore');
 declare namespace Semaphore { type Semaphore = import('effect/Semaphore').Semaphore; }
 declare const Stream: typeof import('effect/Stream');

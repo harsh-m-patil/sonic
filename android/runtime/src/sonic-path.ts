@@ -171,6 +171,19 @@ export function rpcProcess<E>(child: import('node:child_process').ChildProcessWi
   };
 }
 
+/** The conversation's lock, held until the thread's scope closes. */
+export const threadLock = (file: string) => Effect.acquireRelease(lockSession(file), lock => Effect.sync(() => lock.close()));
+
+/**
+ * Opens a session whose resources belong to one scope. Closing the session, or failing
+ * to open it, releases them in the reverse of the order they were taken.
+ */
+export const inScope = <A extends object, E>(open: Effect.Effect<A, E, Scope.Scope>) => Effect.gen(function*() {
+  const scope = yield* Scope.make();
+  const session = yield* open.pipe(Scope.provide(scope), Effect.onError(() => Scope.close(scope, Exit.void)));
+  return {...session, close: () => Effect.runPromise(Scope.close(scope, Exit.void))};
+});
+
 export function sonicHome(): string {
   return path.join(process.env.HOME!, '.sonic');
 }

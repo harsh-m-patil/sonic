@@ -5,7 +5,7 @@
 import {claudeCommand, claudeEnv, claudeLaunch, loadClaudeSdkEffect} from './claude-sdk.ts';
 import {deniedNote, editReview, mustAsk, readMeta, saveMode, writeMeta} from './harness.ts';
 import {path} from './runtime-prelude.ts';
-import {approvalQueue, attempt, attemptSync, fail, lockSession, singleFlight, streamOf, trapped} from './sonic-path.ts';
+import {approvalQueue, attempt, attemptSync, fail, singleFlight, streamOf, trapped, inScope, threadLock} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentRpc} from './subagent.ts';
 
 const CLAUDE_SHELL_TOOLS = 'Bash|PowerShell|Monitor';
@@ -367,7 +367,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
   });
 
   // Claude stores the conversation, not Sonic. Never let two bridges resume it at once.
-  const lock = yield* lockSession(path.join(dir, `${session}.lock`));
+  yield* threadLock(path.join(dir, `${session}.lock`));
 
   const state = () => emit({kind: 'state', model: saved.model, level: saved.effort || null, harness: 'claude'});
   // Threads opened before the picker ran still need the catalog.
@@ -439,7 +439,8 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     for (const item of approvals.drain()) item.resolve({behavior: 'deny', message: deniedNote(item.kind)});
     stop();
     if (pumping) yield* Fiber.join(pumping);
-  }).pipe(Effect.ensuring(Effect.sync(() => lock.close())));
+  });
+  yield* Effect.addFinalizer(() => close.pipe(Effect.orDie));
 
   return {
     command: (req: SonicRequest) => Effect.runPromise(command(req)),
@@ -449,9 +450,8 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     applyMode: (mode: ApprovalMode) => Effect.runPromise(applyMode(mode)),
     selection: () => ({model: saved.model, level: saved.effort}),
     isBusy: () => busy,
-    close: () => Effect.runPromise(close),
   };
 });
 export function openClaude(...args: Parameters<typeof openClaudeEffect>) {
-  return Effect.runPromise(openClaudeEffect(...args));
+  return Effect.runPromise(inScope(openClaudeEffect(...args)));
 }
