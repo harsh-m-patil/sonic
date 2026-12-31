@@ -13,8 +13,27 @@ function githubResult(e: BridgeEvent) {
   if(call) {if(e.kind==='error') call.fail(e.error!,e);else call.done(e);}
 }
 // Requests from a runtime that stopped are never answered.
-// Requests from a runtime that stopped are never answered.
-function dropGithub() {clearTimeout(githubTimer);dropGithubDiffs();githubCalls.clear();githubState=null;githubStack=[];githubTabs={};}
+// Reads are only for what is on screen, so they are dropped with it, and give up if no answer comes.
+// Changes use githubCall: GitHub makes them either way, so their outcome is always reported.
+const GITHUB_WAIT='200 seconds'; // Longer than the runtime gives Git.
+const githubReads=new Set<()=>unknown>();
+// `done` gets every answer: saved data comes first, and the wait goes on for the fresh one.
+function githubRead<T=GhData>(type: string,props: object,done: (e: T)=>unknown,fail: (error: string)=>unknown) {
+  const answer=Effect.callback<void>(resume=>{
+    const id=rpc(type,props);
+    githubCalls.set(id,{
+      done:(e: T & GhData)=>{if(!e.stale) resume(Effect.void);done(e);},
+      fail:error=>{resume(Effect.void);fail(error);}
+    });
+    return Effect.sync(()=>githubCalls.delete(id));
+  });
+  const fiber=Effect.runFork(answer.pipe(Effect.timeoutOrElse({duration:GITHUB_WAIT,
+    orElse:()=>Effect.sync(()=>fail('GitHub took too long to answer.'))})));
+  const drop=()=>fiber.interruptUnsafe();
+  githubReads.add(drop);fiber.addObserver(()=>githubReads.delete(drop));
+}
+function dropGithubReads() {for(const drop of githubReads) drop();}
+function dropGithub() {dropGithubReads();clearTimeout(githubTimer);dropGithubDiffs();githubCalls.clear();githubState=null;githubStack=[];githubTabs={};}
 
 // A screen is {props, render}. It keeps its last answer and place, so going back is instant.
 const githubTop=()=>githubStack.at(-1);
@@ -47,7 +66,7 @@ function githubLoad(screen: GhScreen=githubTop()!,{fresh=false,quiet=false}={}) 
     if(data && githubOpen() && old===screen.saved && githubKeepFiles(screen,before)) return;
     screen.top=githubOpen()?$('repo').scrollTop:screen.top;githubPaint();
   };
-  githubCall('github',{...screen.props,...(fresh && {fresh}),...(quiet && {quiet})},e=>settle(e,''),error=>settle(null,error));
+  githubRead('github',{...screen.props,...(fresh && {fresh}),...(quiet && {quiet})},e=>settle(e,''),error=>settle(null,error));
 }
 function githubProgress() {$('repo').classList.toggle('updating',!!githubTop()?.waiting && !!githubTop()!.data);}
 // Keeps the page current while it is on screen, more often while something runs. Nothing polls otherwise.
@@ -96,7 +115,7 @@ function githubBar(screen: GhScreen) {
 function showGithub() {
   githubFrom=leavingPage();close();githubStack=[];githubTabs={};page('repo');githubTab('branch');
 }
-function closeGithub() {clearTimeout(githubTimer);dropGithubDiffs();githubStack=[];returnToPage(githubFrom!);}
+function closeGithub() {dropGithubReads();clearTimeout(githubTimer);dropGithubDiffs();githubStack=[];returnToPage(githubFrom!);}
 function githubBack() {
   if(githubStack.length<2) return closeGithub();
   githubStack.pop();githubPaint();githubLoad();

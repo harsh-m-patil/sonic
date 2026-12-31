@@ -15,7 +15,7 @@ function githubFiles(body: HTMLElement,pull: GhPull,screen: GhScreen) {
     screen.pick=screen.reply=null;
     const files: GhFiles=screen.files={sha:pull.headRefOid,open:new Set<string>(),unfolded:new Set<string>(),viewed:new Set<string>(),ticks:new Map<string, boolean>()};
     const redraw=()=>{if(githubTop()===screen && screen.files===files && screen.tab==='files') {screen.top=$('repo').scrollTop;githubPaint();}};
-    githubCall<{files: GhFile[]}>('github',{action:'pull_files',number:pull.number,sha:pull.headRefOid,base:pull.baseRefName},e=>{
+    githubRead<{files: GhFile[]}>('github',{action:'pull_files',number:pull.number,sha:pull.headRefOid,base:pull.baseRefName},e=>{
       if(JSON.stringify(files.list)===JSON.stringify(e.files)) return;
       files.list=e.files;redraw();},
       error=>{if(files.list) return toast(error);files.error=error;redraw();});
@@ -142,7 +142,7 @@ function githubPatch(file: GhFile,screen: GhScreen,pull: GhPull) {
   }
   return area;
 }
-const githubWholeFile=(pull: GhPull,path: string)=>new Promise<string>((resolve,reject)=>githubCall<{text: string}>('github',{action:'pull_file',number:pull.number,sha:pull.headRefOid,path},
+const githubWholeFile=(pull: GhPull,path: string)=>new Promise<string>((resolve,reject)=>githubRead<{text: string}>('github',{action:'pull_file',number:pull.number,sha:pull.headRefOid,path},
   e=>resolve(e.text),error=>{toast(error);reject(Error(error));}));
 
 // A tap chooses a line, and a tap on a line number stretches the choice to it.
@@ -220,7 +220,7 @@ window.addEventListener('resize',githubReveal);
 // Threads and what you have viewed, for the files on screen.
 function githubThreads(pull: GhPull,screen: GhScreen) {
   const files=screen.files!;
-  githubCall<{threads: GhThread[]; viewed: string[]}>('github',{action:'pull_threads',number:pull.number},e=>{
+  githubRead<{threads: GhThread[]; viewed: string[]}>('github',{action:'pull_threads',number:pull.number},e=>{
     if(screen.files!==files) return;
     const now=JSON.stringify([e.threads,e.viewed]);if(files.said===now) return;
     files.said=now;files.threads=e.threads;files.viewed=new Set(e.viewed);
