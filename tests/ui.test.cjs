@@ -2575,9 +2575,13 @@ test('a pull request shows checks and merges only what was on screen, after a se
   assert.equal(last().action,'pull');
   emit('github',{id:'stale',pull:pullRequest({title:'Wrong'})});assert.doesNotMatch(text(),/Wrong/);
   answer({pull:pullRequest({checks:[{name:'lint',state:'passed'},{name:'test',state:'failed'}],mergeStateStatus:'UNSTABLE',
+    history:[{sha:'abc1234',title:'Start login',author:'sam',time:1,url:'u',checks:''},{sha:'def5678',title:'Fix login',author:'kim',time:2,url:'v',checks:'failed'}],
     talk:[{author:'kim',body:'',time:1,review:'APPROVED',lines:[]}]})});
   assert.match(text(),/1 failing check.*1 of 2 passed/);assert.match(text(),/kim approved these changes/);assert.doesNotMatch(text(),/template/);
   assert.equal($('repo').querySelector('.gh-pill').dataset.tone,'open');
+  tap('Commits2');
+  assert.deepEqual([...$('repo').querySelectorAll('.gh-row b')].map(b=>b.textContent),['Start login','Fix login']);
+  assert.match(text(),/def5678 · kim/);tap('Conversation');
   tap('failing check');assert.deepEqual([...$('repo').querySelectorAll('.gh-step b')].map(b=>b.textContent),['test','lint']);
   tap('Conversation');tap('Merge pull request');assert.equal(last().action,'pull','nothing is merged yet');
   tap('Create a merge commit','content');

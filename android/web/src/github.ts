@@ -383,14 +383,19 @@ function githubIssue(body: HTMLElement,issue: GhItem) {
   githubTalk(body,issue);
   githubDock(body,issue,'issue',githubToggle(issue,'issue'));
 }
-const githubPullTabs=(pull: GhPull,screen: GhScreen)=>githubTabBar('Pull request',[['talk','Conversation',pull.talk.length+pull.earlier! || null],['checks','Checks',pull.checks.length+pull.hiddenChecks],['files','Files',pull.changedFiles]],
+const githubPullTabs=(pull: GhPull,screen: GhScreen)=>githubTabBar('Pull request',[['talk','Conversation',pull.talk.length+pull.earlier! || null],['commits','Commits',pull.commits],['checks','Checks',pull.checks.length+pull.hiddenChecks],['files','Files',pull.changedFiles]],
   screen.tab,id=>{if(screen.tab!==id) {screen.tab=id;screen.top=id==='files'?0:$('repo').scrollTop;githubPaint();}});
+// The tabs can be wider than a phone, and each repaint starts them at the left.
+function githubShowTab(bar: HTMLElement) {
+  const tab=bar.querySelector<HTMLElement>('.selected');
+  if(tab) bar.scrollLeft=Math.max(0,tab.offsetLeft+tab.offsetWidth-bar.clientWidth);
+}
 // New comments and checks leave the open diffs alone. Only the tabs show them.
 function githubKeepFiles(screen: GhScreen,before: any) {
   const now: any=screen.data?.pull,tabs=$('repo').querySelector('.gh-tabs');
   if(screen.tab!=='files' || !screen.files?.list || !tabs || !before?.pull || !now) return false;
   if(['headRefOid','baseRefName','title','state','changedFiles','additions','deletions'].some(key=>now[key]!==before.pull[key])) return false;
-  tabs.replaceWith(githubPullTabs(now,screen));return true;
+  const next=githubPullTabs(now,screen);tabs.replaceWith(next);githubShowTab(next);return true;
 }
 function githubPull(body: HTMLElement,pull: GhPull,screen: GhScreen) {
   if(screen.tab!=='files') { // There, the title is in the bar and the room goes to the code.
@@ -398,9 +403,10 @@ function githubPull(body: HTMLElement,pull: GhPull,screen: GhScreen) {
     refs.append(el('code','',pull.baseRefName),' ← ',el('code','',pull.headRefName));
     githubHead(body,pull,'pull',refs);
   }
-  body.append(githubPullTabs(pull,screen));
+  const tabs=githubPullTabs(pull,screen);body.append(tabs);githubShowTab(tabs);
   const live=['open','draft'].includes(pull.state);
   if(screen.tab==='talk') {githubTalk(body,pull);body.append(githubMergeBox(pull,()=>{screen.tab='checks';githubPaint();}));}
+  else if(screen.tab==='commits') githubCommits(body,pull);
   else if(screen.tab==='checks') githubChecks(body,pull);
   else githubFiles(body,pull,screen);
   githubDock(body,pull,'pull',[...(live?[['branch','Check out',`Switch this project to ${pull.headRefName}`,()=>githubCheckout(pull)] as SheetAction]:[]),...githubToggle(pull,'pull')]);
@@ -470,6 +476,24 @@ function githubWrite(item: GhItem,kind: string) {
   githubSheet(review && !item.viewerDidAuthor?'Comment or review':'Comment',body,
     review && !item.viewerDidAuthor && githubChoice('Kind',[['','Comment'],['APPROVE','Approve'],['REQUEST_CHANGES','Request changes']],event,value=>{event=value;}),send);
   body.focus();
+}
+// Oldest first, as GitHub lists them.
+function githubCommits(body: HTMLElement,pull: GhPull) {
+  const history=pull.history || [];
+  if(!history.length) return void body.append(githubBlank('ghPull','No commits to show'));
+  const card=githubCard();
+  for(const commit of history) {
+    const link=button('',()=>Device.openUrl!(commit.url),'gh-row'),text=el('span','gh-row-text');
+    text.append(el('b','',commit.title),el('span','gh-meta',`${commit.sha} · ${commit.author} · ${githubAgo(commit.time)}`));
+    link.append(githubAvatar(commit.author),text);
+    if(commit.checks) {
+      const [name,symbol]=CHECK_STATES[commit.checks],mark=githubMark(symbol,commit.checks),side=el('span','gh-side');
+      mark.setAttribute('role','img');mark.setAttribute('aria-label','Checks: '+name.toLowerCase());side.append(mark);link.append(side);
+    }
+    card.append(link);
+  }
+  if(pull.commits>history.length) body.append(el('p','gh-hint',`Showing the latest ${history.length} of ${pull.commits}.`));
+  body.append(card);
 }
 function githubChecks(body: HTMLElement,pull: GhPull) {
   if(!pull.checks.length) return void body.append(githubBlank('doneIcon','No checks','Nothing has run for the latest commit.'));

@@ -12,7 +12,9 @@ interface GhItem {
   labels: GhLabel[]; talk: GhEntry[]; earlier?: number; viewerCanUpdate?: boolean; viewerDidAuthor?: boolean; headRefOid?: string;
 }
 interface GhCheck {state: CheckState; name: string; url?: string}
+interface GhCommit {sha: string; title: string; author: string; time: number; url: string; checks?: CheckState | ''}
 interface GhPull extends GhItem {
+  history?: GhCommit[]; // Missing from answers saved before it was read.
   id: string; baseRefName: string; headRefName: string; headRefOid: string; checks: GhCheck[]; hiddenChecks: number;
   changedFiles: number; additions: number; deletions: number; mergedBy?: string; commits: number; ended?: number;
   reviewDecision?: string; mergeStateStatus: string; canMerge?: boolean; autoMergeRequest?: unknown;

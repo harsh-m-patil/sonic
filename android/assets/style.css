@@ -932,7 +932,7 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 #content .gh-go {margin-top:16px}
 .gh-count {min-width:20px;padding:0 6px;border-radius:var(--pill);background:var(--raised);color:var(--dim);font:550 .75rem/20px Geist,sans-serif;text-align:center;font-variant-numeric:tabular-nums}
 
-.gh-tabs {display:flex;gap:4px;margin-inline:-16px;padding-inline:12px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.gh-tabs {position:relative;display:flex;gap:4px;margin-inline:-16px;padding-inline:12px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}
 .gh-tabs button {position:relative;flex:none;gap:6px;min-height:46px;padding:0 8px;border-radius:0;font-weight:500;color:var(--dim);white-space:nowrap}
 .gh-tabs .selected {font-weight:600;color:var(--ink)}
 .gh-tabs .selected::after {content:'';position:absolute;inset:auto 8px 0;height:2px;border-radius:2px 2px 0 0;background:var(--gh-running)}

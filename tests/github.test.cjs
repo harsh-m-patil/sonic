@@ -137,7 +137,8 @@ test('merging and reviewing name the commit that was shown', async t => {
 test('pull request details sort checks into outcomes and keep what a limited token can read', async t => {
   const pull = {id: 'x', number: 7, title: 'T', body: '', author: null, state: 'OPEN', isDraft: true, createdAt: '2026-01-01T00:00:00Z', labels: null, comments: {totalCount: 1, nodes: [{author: {login: 'a'}, body: 'later', createdAt: '2026-01-02T00:00:00Z'}]},
     reviews: {nodes: [{author: {login: 'b'}, body: '', state: 'APPROVED', submittedAt: '2026-01-01T00:00:00Z', comments: {nodes: []}}, {author: {login: 'c'}, body: '', state: 'COMMENTED', submittedAt: '2026-01-01T00:00:00Z', comments: {nodes: []}}]},
-    commits: {totalCount: 2, nodes: [{commit: {statusCheckRollup: {contexts: {totalCount: 3, nodes: [{name: 'test', status: 'COMPLETED', conclusion: 'FAILURE'}, {name: 'lint', status: 'IN_PROGRESS', conclusion: null}, {context: 'ci', state: 'SUCCESS'}]}}}}]}};
+    commits: {totalCount: 2, nodes: [{commit: {statusCheckRollup: {contexts: {totalCount: 3, nodes: [{name: 'test', status: 'COMPLETED', conclusion: 'FAILURE'}, {name: 'lint', status: 'IN_PROGRESS', conclusion: null}, {context: 'ci', state: 'SUCCESS'}]}}}}]},
+    history: {nodes: [{commit: {abbreviatedOid: 'abc1234', messageHeadline: 'Fix', committedDate: '2026-01-01T00:00:00Z', url: 'u', author: {name: 'Sam', user: null}, statusCheckRollup: {state: 'FAILURE'}}}]}};
   const repository = {viewerPermission: 'WRITE', squashMergeAllowed: true, mergeCommitAllowed: false, rebaseMergeAllowed: true, viewerDefaultMergeMethod: 'MERGE', pullRequest: pull};
   let errors;
   const ui = setup(t, {'GET /repos/me/app': repo, 'POST /graphql': () => ({data: {repository}, errors})});
@@ -145,6 +146,7 @@ test('pull request details sort checks into outcomes and keep what a limited tok
   const {pull: shown} = await ui.ask({action: 'pull', number: 7});
   assert.equal(shown.checks.map(c => c.state).join(), 'failed,running,passed');
   assert.deepEqual([shown.state, shown.commits], ['draft', 2]);
+  assert.equal(JSON.stringify(shown.history), JSON.stringify([{sha: 'abc1234', title: 'Fix', url: 'u', time: Date.parse('2026-01-01'), author: 'Sam', checks: 'failed'}]));
   assert.equal(shown.talk.map(c => c.author).join(), 'b,a');assert.equal(shown.methods.join(), 'SQUASH,REBASE');assert.equal(shown.method, 'SQUASH');
   pull.commits = {totalCount: 2, nodes: [{commit: {statusCheckRollup: null}}]};errors = [{message: 'Resource not accessible by personal access token'}];
   assert.equal((await ui.ask({action: 'pull', number: 7, fresh: true})).pull.checks.length, 0);

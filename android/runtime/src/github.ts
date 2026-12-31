@@ -286,6 +286,8 @@ interface GithubPullDetails {
   labels: GithubLabels | null;
   comments: {totalCount: number; nodes: GithubComment[]};
   reviews: {nodes: {author: GithubUser | null; body: string; state: string; submittedAt: string; comments: {nodes: {path: string; line: number | null; body: string}[]}}[]};
+  history: {nodes: {commit: {abbreviatedOid: string; messageHeadline: string; committedDate: string; url: string;
+    author: {name: string | null; user: {login: string} | null} | null; statusCheckRollup: {state: string} | null}}[]};
   commits: {totalCount: number; nodes: {commit: {statusCheckRollup: {contexts: {totalCount: number; nodes: {
     name?: string; status?: string; conclusion?: string; detailsUrl?: string; context?: string; state?: string; targetUrl?: string;
   }[]}} | null}}[]};
@@ -336,10 +338,11 @@ const pullDetails = (workspace: GithubWorkspace, number: number, withTalk: boole
         mergeStateStatus reviewDecision viewerDidAuthor viewerCanUpdate viewerCanEnableAutoMerge autoMergeRequest {enabledAt} mergedAt closedAt mergedBy {login} ${GITHUB_LABELS} createdAt updatedAt ${withTalk ? PULL_TALK : ''}
         commits(last: 1) {totalCount nodes {commit {statusCheckRollup {contexts(first: 100) {totalCount nodes {
           ... on CheckRun {name status conclusion detailsUrl} ... on StatusContext {context state targetUrl}}}}}}}
+        history: commits(last: 100) {nodes {commit {abbreviatedOid messageHeadline committedDate url author {name user {login}} statusCheckRollup {state}}}}
       }}}`, {owner: workspace.base.owner, name: workspace.base.name, number});
   const pull = repository?.pullRequest;
   if (!pull) return yield* fail(`Pull request #${number} was not found.`);
-  const {commits, comments: _comments, reviews: _reviews, labels, mergedBy, createdAt, mergedAt, closedAt, ...rest} = pull;
+  const {commits, history, comments: _comments, reviews: _reviews, labels, mergedBy, createdAt, mergedAt, closedAt, ...rest} = pull;
   const contexts = commits.nodes[0]?.commit.statusCheckRollup?.contexts;
   const checks = (contexts?.nodes || []).map(c => {
     const outcome = c.conclusion || c.state || '';
@@ -347,7 +350,9 @@ const pullDetails = (workspace: GithubWorkspace, number: number, withTalk: boole
       /^(FAILURE|ERROR|TIMED_OUT|CANCELLED|STARTUP_FAILURE|ACTION_REQUIRED|STALE)$/.test(outcome) ? 'failed' : 'running'};
   });
   const methods = [repository.squashMergeAllowed && 'SQUASH', repository.mergeCommitAllowed && 'MERGE', repository.rebaseMergeAllowed && 'REBASE'].filter(Boolean);
-  return {activity: withTalk ? pullActivity(pull) : null, details: {...rest, state: pullState(pull.state, pull.isDraft), labels: labels?.nodes || [], commits: commits.totalCount,
+  const log = (history?.nodes || []).map(({commit}) => ({sha: commit.abbreviatedOid, title: commit.messageHeadline, url: commit.url, time: Date.parse(commit.committedDate),
+    author: commit.author?.user?.login || commit.author?.name || 'ghost', checks: checkState(commit.statusCheckRollup?.state)}));
+  return {activity: withTalk ? pullActivity(pull) : null, details: {...rest, state: pullState(pull.state, pull.isDraft), labels: labels?.nodes || [], commits: commits.totalCount, history: log,
     created: Date.parse(createdAt), ended: Date.parse(mergedAt || closedAt || '') || null, mergedBy: mergedBy?.login, author: pull.author?.login || 'ghost', checks, hiddenChecks: Math.max(0, (contexts?.totalCount || 0)-checks.length),
     canMerge: /^(ADMIN|MAINTAIN|WRITE)$/.test(repository.viewerPermission || ''),
     methods, method: methods.includes(repository.viewerDefaultMergeMethod) ? repository.viewerDefaultMergeMethod : methods[0]}};
