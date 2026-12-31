@@ -211,6 +211,11 @@ function fetchSpeech(language: string,then: ()=>unknown) {
   speechLoad={id,language,percent:0,then};
   Device.downloadSpeech!(id);refreshSpeech();
 }
+// A download may be replacing this model, or count on the helper that goes with the last one.
+function deleteSpeech(id: string) {
+  if(speechLoad) return toast('Wait for the download to finish before deleting.','blocked');
+  Device.deleteSpeech!(id);
+}
 function speechModelEvent(e: BridgeEvent) {
   const load=speechLoad?.id===e.id?speechLoad:null;
   if(!e.done) {
@@ -272,7 +277,7 @@ function voicePage() {
   if(ready.length) nodes.push(settingsCaption(`Downloads (${megabytes(ready.reduce((sum,m)=>sum+m.bytes,0))})`),settingsGroup(...ready.map(model=>{
     const names=model.languages.map(languageName).join(', ');
     const item=row('layers',names,megabytes(model.bytes),()=>settingsConfirm('Delete this download?',
-      `${names}. You can download it again.`,'Delete',()=>Device.deleteSpeech!(model.id),'secondary danger'));
+      `${names}. You can download it again.`,'Delete',()=>deleteSpeech(model.id),'secondary danger'));
     item.append(el('span','setting-value danger','Delete'));return item;
   })));
   return nodes;

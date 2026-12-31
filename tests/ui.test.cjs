@@ -2875,6 +2875,16 @@ test('a dictation that cannot start says why and offers Android speech',()=>{
   assert.deepEqual(calls.at(-1),['downloadSpeech','en-ru-uk']);
 });
 
+test('nothing is deleted while a speech language downloads',()=>{
+  const {$,start,emit,say,box,names,toast}=speaker();start();
+  $('dictate').click();say('failed',{reason:'broken'});box().querySelector('.primary').click();
+  $('menu').click();$('disconnect').click();prefs($,'Voice input').click();
+  const remove=()=>{prefs($,'Delete').click();$('content').querySelector('.danger').click();};
+  remove();assert(!names().includes('deleteSpeech'));assert.match(toast(),/Wait for the download/);
+  emit('speech_model',{id:'en-ru-uk',done:true,error:''});assert.match(toast(),/English is ready/);
+  remove();assert.equal(names().at(-1),'deleteSpeech');
+});
+
 test('Settings downloads a speech language, switches to it, and falls back to Android when it is deleted',()=>{
   const ui=speaker({ready:[],language:''}),{$,emit,calls,ready,local,sent,start}=ui;start();
   $('dictate').click();assert.equal(sent.at(-1).type,'dictate','Android speech is the default');emit('attachment',{epoch:sent.at(-1).epoch});

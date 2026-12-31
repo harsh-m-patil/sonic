@@ -240,7 +240,9 @@ final class Dictation {
     void delete(String model) {
         recognizer.execute(()->{
             String error="";
-            try {
+            // The page asks first, but doesn't know of a download from before it was reloaded.
+            if(downloading) error="Wait for the download to finish before deleting.";
+            else try {
                 if(loadedModel.equals(model)) unload();
                 models.delete(model);
             } catch(IOException | RuntimeException e) {error="Could not delete it. Try again.";}
