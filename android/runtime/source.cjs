@@ -6,11 +6,9 @@ const {stripTypeScriptTypes} = require('node:module');
 
 /** One source as a plain script, for tests that load only some of them into one scope. */
 function read(name) {
-  // Effect is built by build.mjs. fuzzy.js is shared with the WebView.
-  if (!name.endsWith('.ts')) {
-    const dir = name === 'effect.js' ? '../../build/runtime' : '../assets';
-    return fs.readFileSync(path.join(__dirname, dir, name), 'utf8');
-  }
+  // Effect is built by build.mjs. fuzzy.js is shared with the page.
+  if (name === 'fuzzy.js') return require('../web/source.cjs').asset(name);
+  if (!name.endsWith('.ts')) return fs.readFileSync(path.join(__dirname, '../../build/runtime', name), 'utf8');
   return stripTypeScriptTypes(fs.readFileSync(path.join(__dirname, 'src', name), 'utf8'))
     .replace(/^import .*;$/gm, '').replace(/^export \{\};$/gm, '').replace(/^export /gm, '');
 }

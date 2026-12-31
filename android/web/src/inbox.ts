@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 const inboxRuntime=()=>Device.runtime?.()||'bundled';
 const inboxStandalone=()=>Device.embedded?.()===true && inboxRuntime()!=='termux';
@@ -234,7 +235,7 @@ function requestCard(t,deck) {
   const request=requests.get(t.session),card=el('div','request'),title=t.title || 'New thread';
   // After a restart only the waiting status is known, not what was asked.
   const note=request?request.title || (request.action?'Allow this action?':'Run this command?'):'Open the thread to answer';
-  card.append(row(agentMark(t),title,`${base(t.cwd)} · ${note}`,()=>open(t)));
+  card.append(row(agentMark(t),title,`${base(t.cwd)} · ${note}`,()=>openThread(t)));
   if(!request) return card;
   const hint=el('div','swipe-hint');hint.append(el('span','','← Deny'),el('span','','Allow once →'));
   card.append(...requestBody(request),hint);
@@ -297,7 +298,7 @@ function pinProject(cwd,add) {
 }
 // A clone may outlive its sheet. Keep a single request and don't take over
 // a different thread (or move a quick draft) if the user left the form.
-let creating;
+let creating: {id: string; name: string; url: string; quick?: boolean; archive?: boolean} | null | undefined;
 function newProject(quick=false,values=creating,error='') {
   modal('newProject','New Project');
   const name=el('input'),url=el('input');
@@ -358,7 +359,7 @@ function projectResult(e) {
   }
   setPinned(e.cwd,true);refreshFolders();
   if(sheet!=='newProject') return toast('Project added: '+base(e.cwd));
-  if(request.quick) startQuick(e.cwd);else open({cwd:e.cwd,session:uuid()});
+  if(request.quick) startQuick(e.cwd);else openThread({cwd:e.cwd,session:uuid()});
 }
 function folderRow(cwd,choose=showWorkspace) {
   const name=base(cwd),count=activeThreads().filter(t=>t.cwd===cwd).length;
@@ -371,7 +372,7 @@ function folderRow(cwd,choose=showWorkspace) {
 function showWorkspace(cwd) {
   modal('workspace',base(cwd));
   const threads=()=>activeThreads().filter(t=>t.cwd===cwd),rows=el('div');
-  panel.append(el('p','path',pathLabel(cwd)),button('New thread',()=>open({cwd,session:uuid()}),'primary'),
+  panel.append(el('p','path',pathLabel(cwd)),button('New thread',()=>openThread({cwd,session:uuid()}),'primary'),
     row('projectIcon',pinned.has(cwd)?'Unpin project':'Pin as project','',()=>pinProject(cwd,!pinned.has(cwd))),rows);
   if(threads().length) historyRows(rows,threads);
 }
@@ -675,7 +676,7 @@ function updateQuickDraft() {
 }
 function startQuick(cwd) {
   const quick=$('quickDraft');
-  open({cwd,session:uuid()});
+  openThread({cwd,session:uuid()});
   draft.value=quick.value;persistDraft();resize();
   quick.value='';updateQuickDraft();
 }

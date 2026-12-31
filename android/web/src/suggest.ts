@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // The composer's picker and pills: / for commands and skills at the start of a
 // message, $ for skills and @ for files anywhere. The message stays plain text;
@@ -14,7 +15,7 @@ const APP_COMMANDS=[
 const COMPACTING=['pi','claude','opencode']; // The others have no way to ask for it.
 let offers={skills:[],commands:[]}; // Of the open thread: {epoch, state, skills, commands}.
 let picks=new Map(); // Chosen token -> its kind, so pills survive before the lists load.
-let suggestion=null; // {sigil, query, start, end, index, items}
+let suggestion: {start: number; index: number; [field: string]: any} | null=null; // {sigil, query, start, end, index, items}
 let dismissed=-1, fileSearch={};
 
 const appCommands=()=>APP_COMMANDS.filter(c=>(c.name!=='compact' || COMPACTING.includes(ownHarness())));

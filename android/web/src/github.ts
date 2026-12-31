@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // GitHub for the open thread's project, on its own page: the branch, pull requests and issues.
 // Browsing happens on the page. Anything that changes GitHub is written or confirmed in a sheet.

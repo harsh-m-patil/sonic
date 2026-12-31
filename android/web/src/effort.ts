@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // The reasoning slider: a split bar whose particles lose their order as the level rises.
 const EFFORT_ENTROPY={off:0,none:0,minimal:.08,low:.15,medium:.4,high:.7,xhigh:.85,max:1};

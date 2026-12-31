@@ -1,7 +1,8 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // A Termux shell for one folder. The bridge owns the shells, so leaving this page
 // doesn't stop them: opening it again replays what they printed.
-let terminal=null,terminalFit=null,terminalView='',terminalFolder='',terminalFrom=null,terminalReplaying=false,terminalReady=null;
+let terminal: any=null,terminalFit=null,terminalView='',terminalFolder='',terminalFrom=null,terminalReplaying=false,terminalReady=null;
 const terminalHeld=new Set(); // Ctrl or Alt, for the next key.
 const TERMINAL_PASTE=-2; // An epoch no thread uses, so the clipboard comes here.
 const terminalOpen=()=>!$('shell').hidden;
@@ -21,14 +22,12 @@ function terminalTheme() {
 }
 // libghostty is 1.5 MB, so load it the first time a terminal opens.
 function loadGhostty() {
-  return terminalReady ||= (async()=>{
-    if(!window.GhosttyWeb) await new Promise((resolve,reject)=>{
-      const script=el('script');script.src='vendor/ghostty.js';script.onload=resolve;script.onerror=()=>reject(Error('Could not load the terminal.'));
-      document.head.append(script);
-    });
-    await window.GhosttyWeb.init();
-    await document.fonts?.load("13px 'Geist Mono'").catch(()=>{}); // It measures cells from this font.
-  })().catch(err=>{terminalReady=null;throw err;});
+  return terminalReady ||= Effect.runPromise(Effect.gen(function*() {
+    if(!window.GhosttyWeb) yield* addScript('vendor/ghostty.js','Could not load the terminal.');
+    yield* Effect.tryPromise({try:()=>window.GhosttyWeb.init(),catch:error=>error});
+    // It measures cells from this font. Without it, the terminal still opens.
+    yield* Effect.tryPromise(async()=>document.fonts?.load("13px 'Geist Mono'")).pipe(Effect.ignore);
+  }).pipe(Effect.tapError(()=>Effect.sync(()=>{terminalReady=null;}))));
 }
 function createTerminal() {
   const {Terminal,FitAddon}=window.GhosttyWeb;

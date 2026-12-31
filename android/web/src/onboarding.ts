@@ -1,8 +1,14 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // First run: from "only Sonic is installed" to a first agent in Termux. The Sonic
 // mark is a ball that rolls through a small world. There is one button per screen,
 // and steps Sonic can check for itself move on without a tap.
-let rolling=null; // {at, pick, pasted, waiting, work, snag, stuck, probe, denied, cheer, tries}
+interface Rolling {
+  at: string; pick?: string; pasted?: boolean; waiting?: boolean; work?: {stage: string; line: string} | null; snag?: unknown;
+  stuck?: boolean; probe?: boolean; denied?: boolean; cheer?: unknown; tries?: number; timer?: number; cheerTimer?: number;
+  trying?: boolean; signingIn?: boolean; party?: boolean;
+}
+let rolling: Rolling | null=null; // {at, pick, pasted, waiting, work, snag, stuck, probe, denied, cheer, tries}
 let claudeState=null,claudeWork=null; // {stage,percent} while Sonic sets Claude up, or {error}.
 // Android's permission is not enough: Termux has a switch of its own, and only a
 // command typed in Termux can turn it on. Sonic does the rest itself.
@@ -148,7 +154,7 @@ function refreshClaude() {
   if(rolling) drawRoll();
 }
 // Installs report {label,percent,detail}. Without a percentage the bar shows only that work goes on.
-const harnessWork={};
+const harnessWork: Record<string, {label?: string; percent?: number; detail?: string}>={};
 function progressBar(id,work) {
   const bar=el('div','setup-bar'),track=el('div','track');
   bar.dataset.setup=id;track.append(el('i'));bar.append(track,el('small'),el('small','detail'));
@@ -160,7 +166,7 @@ function paintBar(bar,{label,percent,fill=percent,detail}) {
   bar.querySelector('i').style.width=fill==null?'':Math.max(3,fill)+'%';
   line.textContent=label+(percent==null?'…':` · ${percent}%`);more.textContent=detail || '';
 }
-function harnessProgress({harness,label,percent,detail}) {
+function harnessProgress({harness='',label,percent,detail}: BridgeEvent) {
   const known=harnessWork[harness];
   harnessWork[harness]={label,percent,detail};
   const bars=document.querySelectorAll(`[data-setup=${harness}]`);

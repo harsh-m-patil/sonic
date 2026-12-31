@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // The Files tab of a pull request: a list of closed diffs to tick off as viewed. A file opens in
 // place, and comments and replies are written in one bar at the bottom, so nothing covers the code.

@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // Saved prompts that run on a schedule. Android stores and fires them; this page
 // edits them and turns each run into a thread.

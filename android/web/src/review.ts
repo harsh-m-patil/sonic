@@ -1,10 +1,11 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // Files with a rendered preview. Everything else opens in the editor.
 const isImage=name=>/\.(?:png|jpe?g|gif|webp|bmp|svg)$/i.test(name);
 const isPreview=name=>isImage(name) || /\.(?:md|markdown|html?)$/i.test(name);
-let reviewId, reviewBack;
+let reviewId: string | undefined, reviewBack: (()=>unknown) | undefined;
 const treeExpanded=new Map(); // Project -> the folders to show open.
-function reviewRequest(type,title,props={},back) {
+function reviewRequest(type: string, title: string, props: object={}, back?: ()=>unknown) {
   modal(type,title);
   reviewBack=back;
   panel.append(el('p','loading','Loading…'));

@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // A full page for one file: read it, compare it with the last commit, comment on
 // its lines and edit it. vendor/diffs.js draws the code, its changes and conflicts.

@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // Context usage sheet. Claude and Cursor report what fills the window. Pi and
 // OpenCode only measure the total, so the bridge sends estimated `sizes` instead.

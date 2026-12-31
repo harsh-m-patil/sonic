@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // Settings → Usage: tokens each agent used, and what they would cost at API prices.
 // Slots are fixed per agent, so a color never changes meaning between ranges.

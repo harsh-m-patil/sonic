@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // A full page over the Inbox or a thread: a searchable hub, then one page per topic.
 let settingsView='',settingsQuery='',settingsFrom=null,settingsFill=null;
@@ -166,7 +167,7 @@ function settingsTodoCard() {
   return [card];
 }
 
-const SETTINGS_PAGES={
+const SETTINGS_PAGES: Record<string, {title(): string; render(): unknown}>={
   runtime:{title:()=>embedded?'Runtime':'Termux connection',render() {
     const nodes=[];
     if(embedded) {

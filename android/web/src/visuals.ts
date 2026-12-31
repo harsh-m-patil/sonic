@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // Pages agents publish with html_render, shown in the conversation. Each runs in a sandboxed
 // frame of its own origin (frame.html) that can only report its height.

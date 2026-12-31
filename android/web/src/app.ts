@@ -1,5 +1,8 @@
 'use strict';
-function $(id) { return document.getElementById(id); }
+// Every id asked for is in index.html.
+function $<K extends keyof PageElements>(id: K): PageElements[K];
+function $(id: string): HTMLElement;
+function $(id: string) { return document.getElementById(id)!; }
 const embedded=globalThis.Device?.embedded?.()===true;
 const runtimeMode=()=>embedded?(Device.runtime?.()||'bundled'):'termux';
 const standalone=()=>embedded && runtimeMode()!=='termux';
@@ -9,22 +12,22 @@ const storageNote='Projects are private to Sonic. Uninstalling removes them.';
 let provider='';
 // Only Pi uses Sonic's provider sign-in. The other harnesses bring their own.
 const needsProvider=()=>standalone() && !provider && ownHarness()==='pi';
-const el = (tag,cls='',text='') => {
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls='', text=''): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
   if (cls) node.className=cls;
   node.textContent=text;
   return node;
 };
-function icon(name) {
+function icon(name: string) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
   const use = document.createElementNS(svg.namespaceURI,'use');
   svg.setAttribute('aria-hidden','true');
   use.setAttribute('href','#'+name);svg.append(use);return svg;
 }
-function button(text, action, cls='secondary') {
+function button(text: string, action: (e: MouseEvent)=>unknown, cls='secondary') {
   const b=el('button',cls,text);b.onclick=action;return b;
 }
-function row(image,title,note,action,selected=false) {
+function row(image: string | Node, title: string, note: string | Node, action: ()=>unknown, selected=false) {
   const item=button('',action,'row'+(selected?' selected':''));
   const label=el('span','',title);
   if (note) label.append(typeof note==='string'?el('small','',note):note);
@@ -35,23 +38,23 @@ function row(image,title,note,action,selected=false) {
 const panel=$('content'), log=$('messages'), draft=$('draft'), scroller=$('transcript');
 const veil=$('veil'), drawer=$('sheet'), grip=$('grip'), shade=$('shade');
 const ideas=[['plus','Implement a feature','Implement the following feature: '],['edit','Fix a bug','Find and fix the cause of this issue: '],['check','Run project checks','Find the project’s test commands and run the checks. Report any failures.']];
-let recent=JSON.parse(localStorage.getItem('threads') || '[]');
-const runs=new Map(); // Session -> status, independent of the displayed transcript.
-const requests=new Map(); // Session -> the approval it waits for, oldest first.
-let home='', current=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel, level, levels;
-let cursorAuthSnapshot=null, cursorAuthUrl='', cursorAuthFlowId=null, lastAutoOpenedCursorUrl='';
-const HARNESSES={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude',codex:'Codex',antigravity:'Antigravity'};
+let recent: Thread[]=JSON.parse(localStorage.getItem('threads') || '[]');
+const runs=new Map<string, string>(); // Session -> status, independent of the displayed transcript.
+const requests=new Map<string, BridgeEvent>(); // Session -> the approval it waits for, oldest first.
+let home='', current: Thread | null=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel: Model | null | undefined, level: string | null | undefined, levels: string[] | null | undefined;
+let cursorAuthSnapshot: CursorAuth | null=null, cursorAuthUrl='', cursorAuthFlowId: string | null=null, lastAutoOpenedCursorUrl='';
+const HARNESSES: Record<string, string>={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude',codex:'Codex',antigravity:'Antigravity'};
 // The bundled tools ship Pi only. The other harnesses run from Termux.
 const harnessIds=()=>termuxRuntime()?Object.keys(HARNESSES):['pi'];
 // 'ready', 'signed_out' or 'missing' for each agent. Saved, so the picker is
 // right before the runtime has answered again.
-let agentStates=JSON.parse(localStorage.getItem('agents') || '{}');
-const agentState=id=>standalone()?(id==='pi' && provider?'ready':'missing'):agentStates[id] || '';
+let agentStates: Record<string, string>=JSON.parse(localStorage.getItem('agents') || '{}');
+const agentState=(id: string): string=>standalone()?(id==='pi' && provider?'ready':'missing'):agentStates[id] || '';
 // Agents switched off in Settings. One you set up is on until you say otherwise.
-let agentsOff=JSON.parse(localStorage.getItem('agentsOff') || '[]');
-const agentOff=id=>termuxRuntime() && agentsOff.includes(id);
-const agentOn=id=>agentState(id)==='ready' && !agentOff(id);
-function switchAgent(id,on) {
+let agentsOff: string[]=JSON.parse(localStorage.getItem('agentsOff') || '[]');
+const agentOff=(id: string)=>termuxRuntime() && agentsOff.includes(id);
+const agentOn=(id: string)=>agentState(id)==='ready' && !agentOff(id);
+function switchAgent(id: string, on: boolean) {
   agentsOff=agentsOff.filter(other=>other!==id);
   if(!on) agentsOff.push(id);
   store('agentsOff',JSON.stringify(agentsOff));
@@ -71,12 +74,12 @@ const pickerIds=()=>harnessIds().filter(id=>threadIds().includes(id) || id===pic
 function checkAgents() {
   if(!standalone() && phase!=='offline') rpc('harness_status');
 }
-function setAgent(id,state) {
+function setAgent(id: string, state: string) {
   if(standalone() || agentStates[id]===state) return;
   agentStates={...agentStates,[id]:state};store('agents',JSON.stringify(agentStates));
   refreshSettings(id);refreshPicker();
 }
-const harnessNotes={
+const harnessNotes: Record<string, string>={
   pi:'Uses your Pi model provider.',
   cursor:'Uses your Cursor account and its models.',
   opencode:'Uses the model providers set up in OpenCode.',
@@ -85,15 +88,15 @@ const harnessNotes={
   antigravity:'Uses your Google account and its Antigravity models.'
 };
 // What an agent may do without asking. A thread keeps its own mode; new ones start with the default.
-const APPROVALS={
+const APPROVALS: Record<string, [name: string, image: string, note: string]>={
   ask:['Ask','help','Asks before edits and commands.'],
   edits:['Accept edits','edit','Edits files freely. Asks before commands.'],
   auto:['Auto','settledIcon','Claude checks each action itself and blocks risky ones. It seldom asks.'],
   full:['Full access','warningIcon','Never asks. Commands can reach everything Sonic can.']
 };
-const defaultApprovals=()=>APPROVALS[localStorage.getItem('approvals')]?localStorage.getItem('approvals'):'edits';
+const defaultApprovals=()=>APPROVALS[localStorage.getItem('approvals')!]?localStorage.getItem('approvals')!:'edits';
 let approvals=''; // The open thread's mode, once its harness reports it.
-function approvalRows(modes,selected,pick) {
+function approvalRows(modes: string[], selected: string, pick: (id: string)=>unknown) {
   const list=el('div','access-list');
   for(const id of modes) {
     const [name,image,note]=APPROVALS[id];
@@ -103,18 +106,18 @@ function approvalRows(modes,selected,pick) {
 }
 function showApprovals() {
   modal('access','Approvals');
-  const session=current.session,modes=Object.keys(APPROVALS).filter(id=>id!=='auto' || ownHarness()==='claude' && selectedModel?.auto!==false);
+  const session=current!.session,modes=Object.keys(APPROVALS).filter(id=>id!=='auto' || ownHarness()==='claude' && selectedModel?.auto!==false);
   panel.append(el('p','','For this thread and the subagents it starts.'),approvalRows(modes,approvals,mode=>{
     close();if(current?.session===session && mode!==approvals) rpc('set_approvals',{mode});
   }));
 }
 $('access').onclick=showApprovals;
-let preview, following=true, toastTimer, startupTimer, pendingText='', streamFrame, approval, activity='', stopping=false;
-let thoughtStart=null, thoughtTimer;
-const tools=operationLog(log,add,previewFile), steering=new Map();
-let pendingImages=[], reconnectImages, threadTokens=0, outcome='Ready';
+let preview: AnswerNode | null | undefined, following=true, toastTimer: number | undefined, startupTimer: number | undefined, pendingText='', streamFrame: number | null | undefined, approval: Approval | null | undefined, activity='', stopping=false;
+let thoughtStart: number | null=null, thoughtTimer: number | undefined;
+const tools=operationLog(log,add,previewFile), steering=new Map<string, Payload>();
+let pendingImages: PromptImage[]=[], reconnectImages: {session: string; images: PromptImage[]} | null | undefined, threadTokens=0, outcome='Ready';
 setupAttachments();setupSuggest();setupTerminal();setupEditor();
-function store(key,value) {
+function store(key: string, value: string) {
   try {localStorage.setItem(key,value);return;} catch {}
   forgetKept(); // Drafts and threads matter more than saved answers.
   try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.');}
@@ -122,10 +125,10 @@ function store(key,value) {
 // Answers saved between launches, so a view opens with what it last showed and
 // updates in place. Every view still asks again: these are never the final word.
 const KEPT_SIZE=1.5e6,KEPT_COUNT=200;
-const keptValues=new Map(); // Parsed once. Treat them as read-only.
-let keptIndex=[]; // [name, length], oldest first.
+const keptValues=new Map<string, any>(); // Whatever each view saved, parsed once. Treat them as read-only.
+let keptIndex: [name: string, length: number][]=[]; // [name, length], oldest first.
 try {keptIndex=JSON.parse(localStorage.getItem('kept') || '[]');} catch {}
-function kept(name) {
+function kept(name: string) {
   if(!keptValues.has(name)) {
     let value=null;
     try {value=JSON.parse(localStorage.getItem('kept:'+name) || 'null');} catch {}
@@ -133,7 +136,7 @@ function kept(name) {
   }
   return keptValues.get(name);
 }
-function keep(name,value) {
+function keep(name: string, value: unknown) {
   const text=JSON.stringify(value);
   if(text===JSON.stringify(kept(name))) return;
   if(text.length>KEPT_SIZE/2) return forgetKept(name); // Never push out everything else for one.
@@ -141,7 +144,7 @@ function keep(name,value) {
   keptIndex=[...keptIndex.filter(([other])=>other!==name),[name,text.length]];
   let size=keptIndex.reduce((sum,[,length])=>sum+length,0);
   while(size>KEPT_SIZE || keptIndex.length>KEPT_COUNT) {
-    const [old,length]=keptIndex.shift();size-=length;
+    const [old,length]=keptIndex.shift()!;size-=length;
     localStorage.removeItem('kept:'+old);keptValues.delete(old);
   }
   try {
@@ -150,7 +153,7 @@ function keep(name,value) {
   } catch {forgetKept();}
 }
 // One answer, or all of them.
-function forgetKept(name) {
+function forgetKept(name?: string) {
   for(const [other] of keptIndex) if(!name || other===name) localStorage.removeItem('kept:'+other);
   keptIndex=name?keptIndex.filter(([other])=>other!==name):[];
   if(name) keptValues.delete(name);else keptValues.clear();
@@ -158,23 +161,23 @@ function forgetKept(name) {
 }
 // What the composer and header last showed for a thread: {model, level, tokens, ring, context}.
 const keptThread=()=>current && kept('thread:'+current.session) || {};
-function keepThread(props) {if(current) keep('thread:'+current.session,{...keptThread(),...props});}
+function keepThread(props: object) {if(current) keep('thread:'+current.session,{...keptThread(),...props});}
 // The end of each recent thread. Reopening one shows it while the real history loads.
 const CHAT_ROWS=40,CHAT_SIZE=6e4,CHAT_THREADS=12,CHAT_OUTPUT=2000;
 const REPLAYED=['history','user','answer','tool','result','notice','delta','activity'];
-let chatRows=[]; // What the open thread shows, as it is saved.
-let replay=null; // The real history, held until it is whole. Null unless saved messages stand in for it.
-function noteRow(e) {
+let chatRows: ChatRow[]=[]; // What the open thread shows, as it is saved.
+let replay: BridgeEvent[] | null=null; // The real history, held until it is whole. Null unless saved messages stand in for it.
+function noteRow(e: BridgeEvent) {
   const {kind,id,body,timestamp,error}=e;
   if(kind==='user') chatRows.push({kind,body,timestamp,history:true,imageCount:e.images?.length || e.imageCount}); // Never image bytes.
   else if(kind==='answer' && (body || error)) chatRows.push({kind,body,timestamp,error,history:true});
   else if(kind==='notice') chatRows.push({kind,body});
   else if(kind==='tool') chatRows.push({kind,id,name:e.name,label:e.label,title:e.title,tasks:e.tasks});
-  else if(kind==='result') chatRows.push({kind,id,failed:e.failed,body:body?.length>CHAT_OUTPUT?body.slice(0,CHAT_OUTPUT)+'\n…':body});
+  else if(kind==='result') chatRows.push({kind,id,failed:e.failed,body:body && body.length>CHAT_OUTPUT?body.slice(0,CHAT_OUTPUT)+'\n…':body});
   if(chatRows.length>400) chatRows=chatRows.slice(-200);
 }
 function keepChat() {
-  const name='chat:'+current.session,done=new Set(chatRows.filter(e=>e.kind==='result').map(e=>e.id)),tail=[];
+  const name='chat:'+current!.session,done=new Set(chatRows.filter(e=>e.kind==='result').map(e=>e.id)),tail: ChatRow[]=[];
   let size=0;
   for(const e of chatRows.slice().reverse()) {
     if(e.kind==='tool' && !done.has(e.id)) continue; // It would look as if it were still running.
@@ -188,10 +191,10 @@ function keepChat() {
 }
 function showSavedChat() {
   chatRows=[];replay=null;
-  const saved=kept('chat:'+current.session);
+  const saved=kept('chat:'+current!.session);
   if(!Array.isArray(saved) || !saved.length) return;
   replay=[];
-  for(const e of saved) {
+  for(const e of saved as BridgeEvent[]) {
     if(e.kind==='user') add(userMessage(e));
     else if(e.kind==='tool') tools.start(e);
     else if(e.kind==='result') tools.finish(e);
@@ -205,7 +208,7 @@ function showSavedChat() {
 }
 // Replaces the saved messages in one step, so the chat never empties or flickers.
 function showReplay() {
-  const held=replay,below=following?null:scroller.scrollHeight-scroller.scrollTop;
+  const held=replay!,below=following?null:scroller.scrollHeight-scroller.scrollTop;
   replay=null;tools.reset();log.replaceChildren();
   for(const e of held) window.receive(e);
   // Someone reading further up stays where they were.
@@ -214,7 +217,7 @@ function showReplay() {
 // Android handles uiMode changes without recreating this WebView or losing drafts.
 const systemTheme=matchMedia('(prefers-color-scheme: dark)');
 let appearance=globalThis.Device?.appearance?.() || localStorage.getItem('appearance') || 'system';
-const CODE_THEMES={sonic:'Sonic',github:'GitHub',vscode:'VS Code','tokyo-night':'Tokyo Night',one:'One',catppuccin:'Catppuccin',dracula:'Dracula'};
+const CODE_THEMES: Record<string, string>={sonic:'Sonic',github:'GitHub',vscode:'VS Code','tokyo-night':'Tokyo Night',one:'One',catppuccin:'Catppuccin',dracula:'Dracula'};
 let codeTheme=localStorage.getItem('codeTheme') || 'sonic';
 if(!CODE_THEMES[codeTheme]) codeTheme='sonic';
 function applyCodeTheme() {
@@ -249,7 +252,7 @@ function appearanceOptions() {
     const mode=label.toLowerCase();
     const option=button(label,()=>{
       appearance=mode;
-      if(globalThis.Device?.setAppearance) Device.setAppearance(mode);else store('appearance',mode);
+      if(globalThis.Device?.setAppearance) Device.setAppearance!(mode);else store('appearance',mode);
       window.systemThemeChanged();
       for(const b of wrap.children) {
         b.classList.toggle('selected',b===option);b.setAttribute('aria-pressed',String(b===option));
@@ -262,19 +265,19 @@ function appearanceOptions() {
 $('theme').onclick=()=>{modal('appearance','Appearance');panel.append(appearanceOptions());};
 function persistDraft() {if(current) store('draft:'+current.session,draft.value);}
 const rootLabel=standalone()?'Projects':'~';
-const pathLabel=p=>p===home?rootLabel:p.startsWith(home+'/')?rootLabel+p.slice(home.length):p;
-const base=p=>p===home?(standalone()?'Projects':'Home'):p.split('/').pop() || '/';
-function rpc(type, props={}) {
+const pathLabel=(p: string)=>p===home?rootLabel:p.startsWith(home+'/')?rootLabel+p.slice(home.length):p;
+const base=(p: string)=>p===home?(standalone()?'Projects':'Home'):p.split('/').pop() || '/';
+function rpc(type: string, props: object={}) {
   const id=String(++seq);
   Device.send(JSON.stringify({type,epoch,id,session:current?.session,...props}));return id;
 }
-function page(id) {
+function page(id: string) {
   if(rolling) id='onboard'; // The app loads behind the first run.
   closeFamily();
   for(const item of ['setup','projects','chat','shell','editor','preferences','repo','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
 }
-function toast(text,undo) {
+function toast(text: string, undo?: ()=>unknown) {
   clearTimeout(toastTimer);
   const hide=()=>$('toast').classList.remove('show');
   $('toast').textContent=text;$('toast').classList.toggle('action',!!undo);
@@ -282,14 +285,16 @@ function toast(text,undo) {
   $('toast').classList.add('show');
   toastTimer=setTimeout(hide,undo?5000:3000);
 }
-let trigger, drag, spring;
+let trigger: HTMLElement | null | undefined;
+let drag: {id: number; height: number; start: number; last: number; time: number; velocity: number; y: number} | null | undefined;
+let spring: number | null | undefined;
 function backSheet() {
   if(sheet==='artifact' && reviewBack) reviewBack(); else if(sheet==='options' && $('threadActions').hidden) $('more').click(); else close();
 }
-function modal(id,title) {
+function modal(id: string, title: string) {
   closeFamily();
   if(sheet==='provider' && id!=='provider') endLogin();
-  if(!sheet) trigger=document.activeElement;
+  if(!sheet) trigger=document.activeElement as HTMLElement | null;
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
   $('workspaceSettings').hidden=id!=='threads';
@@ -297,13 +302,13 @@ function modal(id,title) {
   panel.replaceChildren();panel.scrollTop=0;
   veil.inert=false;veil.setAttribute('aria-hidden','false');veil.classList.add('open');
   $('close').focus({preventScroll:true});
-  for(const page of document.querySelectorAll('body > section')) page.inert=true;
+  for(const page of document.querySelectorAll<HTMLElement>('body > section')) page.inert=true;
 }
 function close() {
   if(!sheet) return;
   if(sheet==='provider') endLogin();
   const quick=sheet==='quick';sheet='';effort=null;resetDrag();veil.classList.remove('open');veil.inert=true;
-  for(const page of document.querySelectorAll('body > section')) page.inert=false;
+  for(const page of document.querySelectorAll<HTMLElement>('body > section')) page.inert=false;
   if(quick) resize();
   trigger?.focus({preventScroll:true});trigger=null;
   veil.setAttribute('aria-hidden','true');
@@ -319,7 +324,7 @@ document.addEventListener('keydown',e=>{
   if(!sheet) {if(e.key==='Escape' && closeFamily()) e.preventDefault();return;}
   if(e.key==='Escape') {e.preventDefault();backSheet();}
   if(e.key==='Tab') {
-    const items=[...drawer.querySelectorAll('button:enabled,input:enabled,summary,[tabindex="0"]')].filter(item=>!item.closest('[hidden]'));
+    const items=[...drawer.querySelectorAll<HTMLElement>('button:enabled,input:enabled,summary,[tabindex="0"]')].filter(item=>!item.closest('[hidden]'));
     const first=items[0], last=items[items.length-1];
     if(document.activeElement===(e.shiftKey?first:last)) {
       e.preventDefault();(e.shiftKey?last:first).focus();
@@ -333,7 +338,7 @@ function resetDrag() {
   drawer.style.transform='';shade.style.opacity='';
 }
 grip.onpointerdown=e=>{
-  if(!sheet || drag || e.button!==0 || !e.isPrimary || e.target.closest('button') || matchMedia('(min-width: 740px)').matches) return;
+  if(!sheet || drag || e.button!==0 || !e.isPrimary || (e.target as Element).closest('button') || matchMedia('(min-width: 740px)').matches) return;
   const rect=drawer.getBoundingClientRect();
   const offset=rect.bottom-veil.getBoundingClientRect().bottom;
   if(spring) {cancelAnimationFrame(spring);spring=null;}
@@ -362,7 +367,7 @@ grip.onpointerup=e=>{
   drag=null;
   // Critically damped return, starting with the finger's release velocity.
   const start=performance.now();
-  function settle(now) {
+  function settle(now: number) {
     const t=now-start, offset=(y+(velocity+.024*y)*t)*Math.exp(-.024*t);
     drawer.style.transform=`translateY(${offset}px)`;
     shade.style.opacity=String(1-offset/height);
@@ -383,7 +388,7 @@ window.goBack=()=>{
   if(editorOpen()){backEditor();return true;}
   if(settingsOpen()){backSettings();return true;}
   if(githubOpen()){githubBack();return true;}
-  if(!$('suggest').hidden){dismissed=suggestion.start;hideSuggest();return true;}
+  if(!$('suggest').hidden){dismissed=suggestion!.start;hideSuggest();return true;}
   if(editing){draft.blur();return true;}
   if(!$('chat').hidden){projects();return true;}
   return false;
@@ -394,14 +399,14 @@ $('install').onclick=()=>{
     block('Termux',setupCommand),
     button('Open Termux',()=>Device.termux(),'primary'));
 };
-function copied(control,label) {
+function copied(control: HTMLElement & {resetTimer?: number}, label?: string) {
   clearTimeout(control.resetTimer);
-  const image=control.querySelector('use');
+  const image=control.querySelector('use')!;
   image.setAttribute('href','#check');control.classList.add('copied');
-  if(label) control.querySelector('span').textContent='Copied';
+  if(label) control.querySelector('span')!.textContent='Copied';
   control.resetTimer=setTimeout(()=>{
     control.classList.remove('copied');image.setAttribute('href','#copy');
-    if(label) control.querySelector('span').textContent=label;
+    if(label) control.querySelector('span')!.textContent=label;
   },2200);
 }
 $('copySetup').onclick=()=>{
@@ -412,11 +417,11 @@ $('settings').onclick=()=>Device.settings();$('termux').onclick=()=>Device.termu
 function connecting() {
   $('connect').disabled=true;$('problem').hidden=true;$('report').hidden=true;
   if(standalone()) {
-    $('connect').querySelector('span').textContent='Starting Sonic…';
+    $('connect').querySelector('span')!.textContent='Starting Sonic…';
     $('settings').hidden=true;
     $('setupTitle').textContent='Getting ready';
     $('setupNote').textContent=localStorage.getItem('configured')?'Opening your projects…':'Setting up the tools included with Sonic. This may take a moment the first time.';
-  } else $('connect').querySelector('span').textContent='Connecting…';
+  } else $('connect').querySelector('span')!.textContent='Connecting…';
 }
 $('connect').onclick=()=>{connecting();Device.connect();};
 function manageProvider() {
@@ -425,7 +430,7 @@ function manageProvider() {
   if(creating) return toast('Wait for project creation to finish first.');
   persistDraft();startLogin();
 }
-function chooseRuntime(next) {
+function chooseRuntime(next: string) {
   if(next===runtimeMode()) return;
   if(busy || runs.size) return toast('Wait for all tasks to finish before changing runtime.');
   if(creating) return toast('Wait for project creation to finish first.');
@@ -433,7 +438,7 @@ function chooseRuntime(next) {
     'Your thread and project lists will be cleared, because each runtime uses its own folders. Your files stay on this phone.',
     'Switch',()=>switchRuntime(next),'primary');
 }
-function switchRuntime(next,quiet=false) {
+function switchRuntime(next: string, quiet=false) {
   Device.setRuntime(next);provider='';agentStates={};store('agents','{}');forgetKept();limits={answers:{}};usageData=null;
   // Saved threads point into the other runtime's folders, which this one can't open.
   recent=[];store('threads','[]');pinned.clear();store('projects','[]');store('inboxOpen','');current=null;
@@ -450,7 +455,7 @@ function switchRuntime(next,quiet=false) {
 function applyRuntimeUI() {
   if(!embedded) return;
   const stand=standalone();
-  document.title=$('setup').querySelector('header b').textContent='Sonic';
+  document.title=$('setup').querySelector('header b')!.textContent='Sonic';
   $('setup').classList.toggle('standalone',stand);
   for(const id of ['steps','copySetup','termux']) {const node=$(id);if(node) node.hidden=stand;}
   $('install').hidden=stand;
@@ -471,13 +476,13 @@ function applyRuntimeUI() {
   if(!stand) {
     $('setupTitle').textContent='Code from your phone';
     $('setupNote').textContent='Connect Pi to your local projects in Termux using your existing Pi login.';
-    $('connect').querySelector('span').textContent='Connect to Termux';
+    $('connect').querySelector('span')!.textContent='Connect to Termux';
   }
 }
 if(embedded) {
   const archive=row('folder','Export project ZIP','',()=>{
     if(runs.size) return toast('Wait for active tasks to finish before exporting.');
-    const cwd=current.cwd;
+    const cwd=current!.cwd;
     modal('export','Export '+base(cwd));
     panel.append(el('p','','Includes hidden files such as .env that may contain secrets. Save to a trusted location.'),
       el('p','','Excludes Git history, node_modules and symbolic links. Up to 128 MiB and 10,000 entries.'),
@@ -497,10 +502,10 @@ function ownHarness() {
 function threadStarted() {
   return !!current && !!(current.title || log.querySelector('.user'));
 }
-function harnessMark(id) {
+function harnessMark(id: string) {
   const mark=el('div','harness-icon harness-logo');mark.append(icon('harness-'+id));return mark;
 }
-function openCursorSignIn(url) {
+function openCursorSignIn(url: string) {
   if(!url) return;
   Device.copy(url);
   if(Device.openUrl) Device.openUrl(url);
@@ -512,7 +517,7 @@ function refreshCursorViews() {
   refreshSettings('cursor');
   if(pickerShows('cursor')) {if(!catalog.cursor && harnessWanted('cursor')) loadHarness('cursor');renderPicker();}
 }
-function deliverCursorEvent(e) {
+function deliverCursorEvent(e: BridgeEvent) {
   applyCursorSnapshot(e.kind==='cursor_auth'?e:e.cursor);
   const done=e.kind==='cursor_auth_start';
   // The sign-in reply is built while sign-in is still closing. Ask once more.
@@ -520,7 +525,7 @@ function deliverCursorEvent(e) {
   if(done && e.cursor?.phase==='idle' || e.kind==='cursor_auth_logout') forgetAccount('cursor');
   refreshCursorViews();
 }
-function isCursorDelivery(e) {
+function isCursorDelivery(e: BridgeEvent) {
   return e.kind==='cursor_auth' || (typeof e.kind==='string' && e.kind.startsWith('cursor_'));
 }
 function cursorAuthNote() {
@@ -543,10 +548,10 @@ function cursorAuthActions() {
   logout.hidden=!cursorAuthSnapshot?.canSignOut;
   return [start,cancel,openLink,copyLink,logout];
 }
-function applyCursorSnapshot(data) {
+function applyCursorSnapshot(data: CursorAuth | undefined) {
   if(!data) return;
   // Progress events carry only the phase, so derive the actions from it.
-  const inFlow=['starting','waiting','verifying'].includes(data.phase);
+  const inFlow=['starting','waiting','verifying'].includes(data.phase!);
   cursorAuthSnapshot={...data,inFlow,canCopyLink:data.phase==='waiting' && !!data.authorizationUrl,
     canSignIn:!!data.sdkReady && !data.signedIn && !data.usesApiKey && !inFlow};
   cursorAuthFlowId=data.flowId || null;
@@ -564,15 +569,15 @@ function applyCursorSnapshot(data) {
   else if(data.signedIn===false && data.sdkReady && data.phase==='idle') setAgent('cursor','signed_out');
 }
 // Google shows a code after sign-in. It is pasted back here.
-let agyLogin=null; // {url} while waiting for the code, {busy} between steps.
+let agyLogin: {url?: string; busy?: string} | null=null; // {url} while waiting for the code, {busy} between steps.
 function refreshAgyViews() {
   refreshSettings('antigravity');
   if(pickerShows('antigravity')) renderPicker();
 }
-function agyAuth(action,extra={}) {
+function agyAuth(action: string, extra: object={}) {
   agyLogin={...agyLogin,busy:action};rpc('agy_auth',{action,...extra});refreshAgyViews();
 }
-function agyResult(e) {
+function agyResult(e: BridgeEvent) {
   delete harnessWork.antigravity;
   if(e.error) {agyLogin=agyLogin?.url && e.action!=='code'?{url:agyLogin.url}:null;toast(e.error);}
   else if(e.url) {
@@ -585,16 +590,16 @@ function agyResult(e) {
   }
   refreshAgyViews();
 }
-let codexLogin=null; // {url} while the browser signs in, {busy} between steps.
+let codexLogin: {url?: string; busy?: string} | null=null; // {url} while the browser signs in, {busy} between steps.
 function refreshCodexViews() {
   refreshSettings('codex');
   if(pickerShows('codex')) renderPicker();
   if(rolling) drawRoll();
 }
-function codexAuth(action) {
+function codexAuth(action: string) {
   codexLogin={...codexLogin,busy:action};rpc('codex_auth',{action});refreshCodexViews();
 }
-function codexResult(e) {
+function codexResult(e: BridgeEvent) {
   delete harnessWork.codex;
   if(e.error) {codexLogin=null;toast(e.error);}
   else if(e.url) {
@@ -608,7 +613,7 @@ function codexResult(e) {
   refreshCodexViews();
 }
 function openCodexSignIn() {
-  Device.copy(codexLogin.url);if(Device.openUrl) Device.openUrl(codexLogin.url);
+  Device.copy(codexLogin!.url!);if(Device.openUrl) Device.openUrl(codexLogin!.url!);
 }
 function codexSignIn() {
   if(codexLogin?.busy && harnessWork.codex) return [progressBar('codex',harnessWork.codex),button('Cancel sign-in',()=>codexAuth('cancel'))];
@@ -626,16 +631,19 @@ function agySignIn() {
   code.autocomplete='off';
   return [el('p','','Sign in with Google, then paste the code it shows. The sign-in link is copied.'),code,
     button('Finish sign-in',()=>{if(code.value.trim()) agyAuth('code',{code:code.value.trim()});},'primary'),
-    button('Open browser',()=>{Device.copy(agyLogin.url);if(Device.openUrl) Device.openUrl(agyLogin.url);},'secondary'),
+    button('Open browser',()=>{Device.copy(agyLogin!.url!);if(Device.openUrl) Device.openUrl(agyLogin!.url!);},'secondary'),
     button('Cancel sign-in',()=>agyAuth('cancel'),'secondary')];
 }
 $('disconnect').onclick=$('workspaceSettings').onclick=()=>openSettings();
-function saveThread(title) {
-  if(!current.title && title) current.title=title.trim().replace(/\s+/g,' ').slice(0,80);
-  current.time=Date.now();recent=[current,...recent.filter(t=>t.session!==current.session)];
-  saveRecent();store('active',JSON.stringify(current));
+function saveThread(title?: string) {
+  const thread=current!;
+  if(!thread.title && title) thread.title=title.trim().replace(/\s+/g,' ').slice(0,80);
+  thread.time=Date.now();recent=[thread,...recent.filter(t=>t.session!==thread.session)];
+  saveRecent();store('active',JSON.stringify(thread));
 }
-function filterList(container,items,placeholder,render,{search=false,match,empty,onQuery}={}) {
+interface FilterOptions<T> {search?: boolean | null; match?: (value: T)=>unknown; empty?: string; onQuery?: (query: string)=>unknown}
+type FilterItem<T>={value: T; text: string};
+function filterList<T>(container: HTMLElement, items: FilterItem<T>[] | (()=>FilterItem<T>[]), placeholder: string, render: (value: T)=>Node, {search=false,match,empty,onQuery}: FilterOptions<T>={}) {
   const list=el('div');
   let query='';
   function update() {
@@ -665,7 +673,7 @@ function filterList(container,items,placeholder,render,{search=false,match,empty
 }
 // Running state is live only. A final result stays in the inbox until the
 // thread is reopened or starts a new task.
-function setRun(session,status,result=null) {
+function setRun(session: string, status?: string | null, result: string | null=null) {
   if(status) runs.set(session,status);else runs.delete(session);
   if(status!=='Review') requests.delete(session);
   const thread=recent.find(t=>t.session===session);
@@ -677,16 +685,16 @@ function setRun(session,status,result=null) {
     if(result) thread.result=result;else delete thread.result;
     store('threads',JSON.stringify(recent));
   } else if(moved) store('threads',JSON.stringify(recent));
-  if(moved) for(const list of document.querySelectorAll('.threads')) list.refreshThreads?.();
+  if(moved) for(const list of document.querySelectorAll<HTMLElement>('.threads')) list.refreshThreads?.();
   // Update in place so a background approval doesn't reset search or scroll.
-  for(const label of document.querySelectorAll('.thread-state')) {
+  for(const label of document.querySelectorAll<HTMLElement>('.thread-state')) {
     if(label.dataset.session===session) {
       label.textContent=thread?threadStatus(thread):status || '';
       label.classList.toggle('minus',thread?.result==='Failed');
-      if(thread) label.closest('.row').firstElementChild.replaceWith(threadIcon(thread));
+      if(thread) label.closest('.row')!.firstElementChild!.replaceWith(threadIcon(thread));
     }
   }
-  for(const fold of document.querySelectorAll('.fold')) fold.refreshFold?.();
+  for(const fold of document.querySelectorAll<HTMLElement>('.fold')) fold.refreshFold?.();
   updateMenu();
   if(!$('projects').hidden) updateInbox();
 }
@@ -696,7 +704,7 @@ function updateMenu() {
   $('menu').classList.toggle('waiting',waiting);
   $('menu').setAttribute('aria-label','Workspaces and threads'+(waiting?', approval needed':''));
 }
-function threadRow(t,details,marked) {
+function threadRow(t: Thread, details: Node, marked: boolean) {
   const item=row(threadIcon(t),t.title || 'New thread',details,()=>{
     // Opening a thread that woke up acknowledges it.
     if(woke(t)) {wake(t);saveRecent();}
@@ -704,12 +712,15 @@ function threadRow(t,details,marked) {
       if(!busy) setRun(t.session);
       close();page('chat');return;
     }
-    open(t);
+    openThread(t);
   },marked);
   item.oncontextmenu=e=>{e.preventDefault();showThreadMenu(t);};
   return item;
 }
-function historyRows(container,threads=activeThreads,options={}) {
+interface HistoryOptions {search?: boolean; tree?: boolean; flat?: boolean; inbox?: boolean; limit?: number}
+/** A thread, or one of the list's own rows between them. */
+type HistoryRow=Thread & {section?: string; more?: number};
+function historyRows(container: HTMLElement, threads: ()=>Thread[]=activeThreads, options: HistoryOptions={}) {
   container.replaceChildren();container.classList.add('threads');
   if(!threads().length && !options.search) {
     const empty=el('div','empty');
@@ -718,14 +729,14 @@ function historyRows(container,threads=activeThreads,options={}) {
   }
   const dates=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
   const today=new Date().toDateString();
-  let query='',folds;
+  let query='',folds: Map<Thread, any>;
   const items=()=>{
     folds=new Map();
-    return (options.tree || options.flat?threads():sectioned(threads(),query,options.limit,folds)).map(t=>
+    return ((options.tree || options.flat?threads():sectioned(threads(),query,options.limit,folds)) as HistoryRow[]).map(t=>
       ({value:t,text:t.section || t.more?'':`${t.title || ''} ${pathLabel(t.cwd)}`.toLowerCase()}));
   };
-  return container.refreshThreads=filterList(container,items,'Search threads or folders',t=>{
-    if(t.section) return sectionRow(t);
+  return container.refreshThreads=filterList<HistoryRow>(container,items,'Search threads or folders',t=>{
+    if(t.section) return sectionRow(t as unknown as Parameters<typeof sectionRow>[0]);
     if(t.more) return button(`Show all ${t.more} active`,()=>showAgents(inboxFilters.allAgents),'show-all');
     if(!t.session) return folderRow(t.cwd);
     const marked=current?.session===t.session && !options.inbox;
@@ -734,7 +745,7 @@ function historyRows(container,threads=activeThreads,options={}) {
     const status=el('b',t.result==='Failed'?'thread-state minus':'thread-state',threadStatus(t));
     status.dataset.session=t.session;
     details.append(el('span','',note),status);
-    const date=new Date(t.time);
+    const date=new Date(t.time!);
     if(!marked && !Number.isNaN(date.getTime())) details.append(el('time','',date.toDateString()===today?'Today':dates.format(date)));
     const item=threadRow(t,details,marked);
     if(options.tree) item.style.setProperty('--depth',String(t.depth || 0));
@@ -746,11 +757,11 @@ function uuid(){
   const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
   return Array.from(bytes,(b,i)=>([4,6,8,10].includes(i)?'-':'')+b.toString(16).padStart(2,'0')).join('');
 }
-let folderMode,folderRequest;
-function inProjects(path) {
+let folderMode='', folderRequest='';
+function inProjects(path: unknown) {
   return typeof path==='string' && (path===home || path.startsWith(home+'/')) && !path.split('/').includes('..');
 }
-function browse(path='~',mode='open') {
+function browse(path='~', mode='open') {
   if(standalone()) {
     if(path==='~') path=home;
     if(!inProjects(path)) return toast('Choose a folder inside Projects.');
@@ -760,7 +771,7 @@ function browse(path='~',mode='open') {
   panel.append(el('p','loading','Reading folders…'));folderRequest=rpc('browse',{path});
 }
 $('browse').onclick=()=>browse();
-function showFolders(data) {
+function showFolders(data: FolderList | null) {
   if(sheet!=='folders' || (data?.id && data.id!==folderRequest)) return;
   panel.replaceChildren();
   const line=el('div','line path-input'), field=el('input');
@@ -772,7 +783,7 @@ function showFolders(data) {
   field.spellcheck=false;field.autocapitalize='off';
   field.setAttribute('aria-label',standalone()?'Folder inside Projects':'Termux folder path');
   if(standalone()) line.append(el('small','','Projects /'));
-  const navigate=path=>browse(path,folderMode);
+  const navigate=(path: string)=>browse(path,folderMode);
   const go=()=>{
     const path=field.value.trim();
     navigate(standalone()?(path?home+'/'+path:home):path || '~');
@@ -795,21 +806,22 @@ function showFolders(data) {
   const select=button('',()=>{
     if(folderMode==='project') return pinProject(data.cwd,true);
     if(folderMode==='quick') return startQuick(data.cwd);
-    open({cwd:data.cwd,session:uuid()});
+    openThread({cwd:data.cwd,session:uuid()});
   },'primary path-open');
   select.append(icon('folder'),el('span','',(folderMode==='project'?'Add ':'Open ')+base(data.cwd)));
   panel.append(list,select);
 }
-function open(thread,resume=false,model=null) {
+function openThread(thread: Thread, resume=false, model: Model | null=null) {
   if(standalone() && !thread.harness) thread.harness='pi'; // Nothing to choose.
   const choosing=!resume && !thread.harness && !thread.title;
   unqueue();
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
   persistDraft();dropEditor();current=thread;epoch++;store('active',JSON.stringify(current));
+  const session=current.session;
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
   busy=stopping=false;followUp='';levels=level=null;switching=false;approvals='';syncThought();updateMenu();
-  draft.value=localStorage.getItem('draft:'+current.session) || '';loadPicks();loadNotes();
-  pendingText=localStorage.getItem('pending:'+current.session) || '';
+  draft.value=localStorage.getItem('draft:'+session) || '';loadPicks();loadNotes();
+  pendingText=localStorage.getItem('pending:'+session) || '';
   close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
   activity='';outcome='Ready';setTokens(keptThread().tokens || 0);ringRequest='';drawRing(keptThread().ring || 0);
@@ -830,11 +842,11 @@ function open(thread,resume=false,model=null) {
 }
 function turnedOff() {
   const id=ownHarness();
-  failed(HARNESSES[id]+' is turned off.',button('Turn on '+HARNESSES[id],()=>{switchAgent(id,true);open(current);}));
+  failed(HARNESSES[id]+' is turned off.',button('Turn on '+HARNESSES[id],()=>{switchAgent(id,true);openThread(current!);}));
 }
-function failed(error,fix) {
+function failed(error: string, fix?: Node) {
   clearTimeout(startupTimer);phase='failed';busy=false;approval=null;replay=null;unqueue();close();tools.reset();sync();
-  log.append(el('div','error',error),fix || button(standalone() || ownHarness()!=='pi'?'Try again':'Restart Pi',()=>open(current)));
+  log.append(el('div','error',error),fix || button(standalone() || ownHarness()!=='pi'?'Try again':'Restart Pi',()=>openThread(current!)));
   if(!threadStarted()) log.append(button('Choose another harness',()=>showPicker()));
   log.append(button('Choose a folder',()=>browse()));
   if(termuxRuntime()) log.append(button('Disconnect',disconnect));
@@ -849,13 +861,13 @@ function showThreadOptions(title='Thread options') {
 }
 $('more').onclick=()=>{
   showThreadOptions();
-  $('threadState').hidden=!recent.some(t=>t.session===current.session);
+  $('threadState').hidden=!recent.some(t=>t.session===current!.session);
   $('new').focus({preventScroll:true});
 };
-$('new').onclick=()=>open({cwd:current.cwd,session:uuid()});
+$('new').onclick=()=>openThread({cwd:current!.cwd,session:uuid()});
 $('menu').onclick=()=>{
   modal('threads','Workspaces');
-  const nav=el('nav','workspace-nav'),cwd=current.cwd;
+  const nav=el('nav','workspace-nav'),cwd=current!.cwd;
   const inbox=row('panel','Inbox','',projects);
   const folder=row(pinned.has(cwd)?'projectIcon':'folder',base(cwd),pathLabel(cwd),()=>showWorkspace(cwd));
   inbox.append(icon('right'));folder.append(icon('right'));
@@ -876,61 +888,61 @@ $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
 const FAVORITES_KEY='favoriteModels';
 // Models per harness: {loading}, {models} or {error}. `live` marks a request
 // answered by the open thread rather than by the picker's own listing.
-let catalog={}, pickerTab='', pickerProvider='', pickerQuery='';
-let effort=null, wantedLevel=null, quietLevel=''; // The open slider, a favorite's level to restore, and that request.
+let catalog: Record<string, Catalog>={}, pickerTab='', pickerProvider='', pickerQuery='';
+let effort: (HTMLElement & {sync(): void}) | null=null, wantedLevel: {session: string; id: string; level: string} | null=null, quietLevel=''; // The open slider, a favorite's level to restore, and that request.
 let switching=false; // A model change the thread hasn't confirmed.
-const picked=new Map(); // Session -> model to set once its harness opens.
-function favoriteHarness(f) {
+const picked=new Map<string, {provider: string; id: string}>(); // Session -> model to set once its harness opens.
+function favoriteHarness(f: Model): string {
   // Favorites saved before harnesses were recorded: infer from the id format.
-  return HARNESSES[f.harness]?f.harness:f.provider==='cursor'?'cursor':f.id.startsWith(f.provider+':')?'opencode':'pi';
+  return HARNESSES[f.harness!]?f.harness!:f.provider==='cursor'?'cursor':f.id.startsWith(f.provider+':')?'opencode':'pi';
 }
-function readFavoriteModels() {
+function readFavoriteModels(): HarnessModel[] {
   try {
     const list=JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]');
-    return Array.isArray(list)?list.filter(x=>typeof x?.provider==='string' && typeof x.id==='string').map(f=>({...f,harness:favoriteHarness(f)})):[];
+    return Array.isArray(list)?(list as Model[]).filter(x=>typeof x?.provider==='string' && typeof x.id==='string').map(f=>({...f,harness:favoriteHarness(f)})):[];
   } catch {return [];}
 }
-const sameModel=(a,b)=>a.harness===b.harness && a.provider===b.provider && a.id===b.id;
-function isFavoriteModel(m) {
+const sameModel=(a: Model, b: Model)=>a.harness===b.harness && a.provider===b.provider && a.id===b.id;
+function isFavoriteModel(m: Model) {
   return readFavoriteModels().some(f=>sameModel(f,m));
 }
-function toggleFavoriteModel(m) {
+function toggleFavoriteModel(m: HarnessModel) {
   const list=readFavoriteModels(),on=!list.some(f=>sameModel(f,m));
   const {harness,provider,id,name,vision}=m,saved=isActiveModel(m) && level || undefined;
   store(FAVORITES_KEY,JSON.stringify(on?[...list,{harness,provider,id,name,vision,level:saved}]:list.filter(f=>!sameModel(f,m))));
   return on;
 }
-function harnessTab(tabs,{id,label,iconNode}) {
+function harnessTab(tabs: HTMLElement, {id,label,iconNode}: {id: string; label: string; iconNode?: Node}) {
   const selected=pickerTab===id;
   const tab=button('',()=>showTab(id),'harness-tab'+(selected?' selected':''));
   tab.dataset.tab=id;tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(selected));
   if(iconNode) tab.append(iconNode);
   tab.append(el('span','',label));tabs.append(tab);
 }
-function effortLabel(level) {
+function effortLabel(level?: string | null) {
   return !level?'Default':level==='xhigh'?'Extra high':level.charAt(0).toUpperCase()+level.slice(1);
 }
-function providerLabel(id) {
+function providerLabel(id: string) {
   return typeof harnessLabel==='function'?harnessLabel(id):
     (id || 'model').replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 }
-function providerIcon(id) {
+function providerIcon(id: string) {
   if(HARNESSES[id]) return harnessMark(id); // Cursor and OpenCode also provide models.
   return typeof harnessIcon==='function'?harnessIcon(id):icon('layers');
 }
-const modelsKey=id=>'models:'+id+(id==='pi' && provider?':'+provider:'');
+const modelsKey=(id: string)=>'models:'+id+(id==='pi' && provider?':'+provider:'');
 // The current list, or the last one while it loads.
-const shownModels=id=>catalog[id]?.models || (catalog[id]?.error?null:kept(modelsKey(id)));
-function keepModels(id,models) {
+const shownModels=(id: string): Model[] | null | undefined=>catalog[id]?.models || (catalog[id]?.error?null:kept(modelsKey(id)));
+function keepModels(id: string, models?: Model[]) {
   if(models?.length) keep(modelsKey(id),models);else if(models) forgetKept(modelsKey(id));
 }
 // Signing in or out can change everything an account offers.
-function forgetAccount(id) {
+function forgetAccount(id: string) {
   delete catalog[id];forgetKept(modelsKey(id));
   forgetLimits(id);
 }
-const levelsKey=m=>`levels:${ownHarness()}:${m.provider}:${m.id}`;
-function loadHarness(id) {
+const levelsKey=(m: Model)=>`levels:${ownHarness()}:${m.provider}:${m.id}`;
+function loadHarness(id: string) {
   if(catalog[id] && !catalog[id].error) return;
   if(id==='pi' && standalone() && !provider || id==='cursor' && cursorAuthSnapshot?.inFlow) return;
   if(agentOff(id)) {catalog[id]={error:HARNESSES[id]+' is turned off in Settings → Agents.'};return;}
@@ -938,8 +950,8 @@ function loadHarness(id) {
 }
 const pickerOpen=()=>sheet==='models' || sheet==='quick';
 // Whether the picker is listing this harness's models, alone or among all.
-const pickerShows=id=>sheet==='models' && (pickerTab===id || pickerTab==='all') || rollShows(id);
-const harnessWanted=id=>pickerTab===id || ownHarness()===id || rollShows(id);
+const pickerShows=(id: string)=>sheet==='models' && (pickerTab===id || pickerTab==='all') || rollShows(id);
+const harnessWanted=(id: string)=>pickerTab===id || ownHarness()===id || rollShows(id);
 function refreshPicker() {
   if(sheet==='models') renderPicker();else if(sheet==='quick') renderQuick();
 }
@@ -966,16 +978,16 @@ function showPicker(tab=ownHarness()) {
   if(HARNESSES[pickerTab]) loadHarness(pickerTab);
   renderPicker();
 }
-function showTab(id) {
+function showTab(id: string) {
   pickerTab=id;pickerProvider='';
   if(HARNESSES[id]) loadHarness(id);
   renderPicker();
-  const tab=panel.querySelector('.harness-tab.selected');
+  const tab=panel.querySelector<HTMLElement>('.harness-tab.selected');
   tab?.focus({preventScroll:true});tab?.scrollIntoView?.({block:'nearest',inline:'nearest'});
 }
 const showAllModels=()=>showPicker(threadIds().length>1?'all':ownHarness());
 $('model').onclick=()=>phase==='ready'?showQuick():showPicker();
-function catalogResult(e) {
+function catalogResult(e: BridgeEvent & {harness: string}) {
   if(!HARNESSES[e.harness]) return;
   const before=JSON.stringify(shownModels(e.harness));
   delete harnessWork[e.harness];keepModels(e.harness,e.models);
@@ -986,19 +998,19 @@ function catalogResult(e) {
   else if(/not signed in/i.test(e.error || '')) setAgent(e.harness,'signed_out');
   else checkAgents(); // Listing may have just installed it.
   refreshSettings(e.harness);
-  routineCatalog(e.harness);
+  routineCatalog();
   // An unchanged list stays as it is, under the finger that may be scrolling it.
   if(pickerShows(e.harness) && (rolling || !e.models?.length || before!==JSON.stringify(e.models))) renderPicker();
 }
-function liveModels(result) {
+function liveModels(result: Catalog) {
   const id=ownHarness(),before=JSON.stringify(shownModels(id));
   catalog[id]=result;keepModels(id,result.models);
   if(pickerShows(id) && (rolling || !result.models?.length || before!==JSON.stringify(result.models))) renderPicker();
 }
 const activeModel=()=>selectedModel && {harness:ownHarness(),provider:selectedModel.provider,id:selectedModel.id};
-const isActiveModel=m=>!!selectedModel && sameModel(activeModel(),m);
+const isActiveModel=(m: Model)=>!!selectedModel && sameModel(activeModel()!,m);
 // Reasoning is saved with a favorite, so picking it later restores both.
-function commitLevel(value) {
+function commitLevel(value: string) {
   level=value;wantedLevel=null;sync();
   const own=activeModel(),list=readFavoriteModels();
   if(own && list.some(f=>sameModel(f,own))) store(FAVORITES_KEY,JSON.stringify(list.map(f=>sameModel(f,own)?{...f,level:value}:f)));
@@ -1006,11 +1018,11 @@ function commitLevel(value) {
 }
 // A favorite's level can only be set once its model is running.
 function applyWantedLevel() {
-  if(!wantedLevel || phase!=='ready' || busy || wantedLevel.session!==current.session || selectedModel?.id!==wantedLevel.id) return;
+  if(!wantedLevel || phase!=='ready' || busy || wantedLevel.session!==current!.session || selectedModel?.id!==wantedLevel.id) return;
   const value=wantedLevel.level;wantedLevel=null;
   if(value!==level) quietLevel=rpc('set_thinking_level',{level:value});
 }
-function pickModel(m) {
+function pickModel(m: HarnessModel) {
   const own=ownHarness(),model={provider:m.provider,id:m.id,name:m.name,level:m.level},started=threadStarted();
   if(isActiveModel(m) && phase==='ready') {
     if(m.level && m.level!==level && levels?.includes(m.level)) commitLevel(m.level);
@@ -1021,10 +1033,10 @@ function pickModel(m) {
     // The list stays open to adjust reasoning for the new model.
     if(sheet==='models') renderPicker();else close();
   } else if(own!==m.harness && started) {
-    close();open({cwd:current.cwd,session:uuid(),harness:m.harness},false,model);
-    toast(`New ${HARNESSES[m.harness]} thread in ${base(current.cwd)}.`);
-  } else {close();current.harness=m.harness;open(current,false,model);}
-  wantedLevel=m.level?{session:current.session,id:m.id,level:m.level}:null;
+    close();openThread({cwd:current!.cwd,session:uuid(),harness:m.harness},false,model);
+    toast(`New ${HARNESSES[m.harness]} thread in ${base(current!.cwd)}.`);
+  } else {close();current!.harness=m.harness;openThread(current!,false,model);}
+  wantedLevel=m.level?{session:current!.session,id:m.id,level:m.level}:null;
 }
 function effortPanel(note=false) {
   effort=null;
@@ -1033,9 +1045,9 @@ function effortPanel(note=false) {
     top.append(el('span','','Reasoning'),el('span','','Loading…'));wait.append(top,el('div','effort-track'));return wait;
   }
   if(levels.length<2) return note?el('p','effort-none','This model has no reasoning levels.'):null;
-  const session=current.session;
-  effort=effortControl({levels,get:()=>level,change:value=>{level=value;sync();},
-    commit:value=>{if(current?.session===session) commitLevel(value);},visible:pickerOpen});
+  const session=current!.session;
+  effort=effortControl({levels,get:()=>level,change:(value: string)=>{level=value;sync();},
+    commit:(value: string)=>{if(current?.session===session) commitLevel(value);},visible:pickerOpen}) as NonNullable<typeof effort>;
   return effort;
 }
 function renderQuick() {
@@ -1045,14 +1057,14 @@ function renderQuick() {
   for(const m of favorites) {
     const active=isActiveModel(m),name=HARNESSES[m.harness];
     const item=row(harnessMark(m.harness),m.name || m.id,started && m.harness!==own?name+' · new thread':name,()=>pickModel(m),active);
-    if(m.level) item.querySelector('span').after(el('span','quick-level',effortLabel(m.level)));
+    if(m.level) item.querySelector('span')!.after(el('span','quick-level',effortLabel(m.level)));
     list.append(item);
   }
   if(!favorites.length) list.append(el('p','picker-note','Star a model to keep it here.'));
   const all=button('All models',showAllModels,'quick-all');all.append(icon('right'));
-  panel.replaceChildren(el('div','caption','Favorites'),list,all,effortPanel(true));list.scrollTop=top;
+  panel.replaceChildren(el('div','caption','Favorites'),list,all,effortPanel(true)!);list.scrollTop=top;
 }
-function modelRow(m) {
+function modelRow(m: HarnessModel) {
   const active=isActiveModel(m);
   const item=button('',()=>pickModel(m),'model-row row'+(active?' selected':''));
   const body=el('div','model-row-body');
@@ -1067,7 +1079,7 @@ function modelRow(m) {
     const on=toggleFavoriteModel(m);
     if(pickerTab==='favorites') renderPicker();else paint(on);
   },'model-fav icon-btn');
-  function paint(on) {
+  function paint(on: boolean) {
     fav.setAttribute('aria-label',on?'Remove favorite':'Add favorite');
     fav.replaceChildren(icon(on?'starOn':'star'));
   }
@@ -1094,9 +1106,9 @@ function harnessList() {
   return list;
 }
 // Whatever stands between the user and this harness's models, or null.
-function harnessSetup(id) {
+function harnessSetup(id: string) {
   const box=el('div','picker-setup'),entry=catalog[id],name=HARNESSES[id],state=agentState(id);
-  const fix=text=>{box.append(el('p','',text),button('Open Settings',()=>openAgentSettings(id),'primary'));return box;};
+  const fix=(text: string)=>{box.append(el('p','',text),button('Open Settings',()=>openAgentSettings(id),'primary'));return box;};
   if(state==='missing' || id==='claude' && claudeSteps()) return fix(`${name} isn’t set up yet.`);
   if(state==='signed_out' || /not signed in|sign in to/i.test(entry?.error || '')) return fix(`Sign in to ${name} to use it.`);
   if(entry?.error) {
@@ -1110,7 +1122,7 @@ function harnessSetup(id) {
   if(!models.length) return fix(`${name} returned no models.`);
   return null;
 }
-function harnessHeading(id) {
+function harnessHeading(id: string) {
   const heading=el('div','harness-heading');
   heading.append(harnessMark(id),el('b','',HARNESSES[id]));
   if(threadStarted()) heading.append(el('small','',id===ownHarness()?'This thread':'Starts a new thread'));
@@ -1120,8 +1132,8 @@ function renderPicker() {
   if(rolling?.at==='pick') drawRoll();
   if(sheet!=='models') return;
   const own=ownHarness(),tab=pickerTab,all=tab==='all',favorites=tab==='favorites',ids=pickerIds();
-  const old=panel.querySelector('.model-list'),top=old?.dataset.tab===tab?old.scrollTop:0;
-  const chipsLeft=panel.querySelector('.harness-tabs')?.scrollLeft || 0,typing=document.activeElement?.type==='search';
+  const old=panel.querySelector<HTMLElement>('.model-list'),top=old?.dataset.tab===tab?old.scrollTop:0;
+  const chipsLeft=panel.querySelector('.harness-tabs')?.scrollLeft || 0,typing=(document.activeElement as HTMLInputElement | null)?.type==='search';
   const tabs=el('div','harness-tabs'),list=el('div','model-list');list.dataset.tab=tab;
   tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Harnesses');
   if(own && ids.length>1) harnessTab(tabs,{id:'all',label:'All'});
@@ -1135,12 +1147,12 @@ function renderPicker() {
   if(setup) list.append(harnessHeading(all?own:tab),setup);
   if(setup && !all) return;
   const order=all?[own,...ids.filter(id=>id!==own)]:[tab];
-  const models=favorites?readFavoriteModels().filter(m=>ids.includes(m.harness)):
+  const models: HarnessModel[]=favorites?readFavoriteModels().filter(m=>ids.includes(m.harness)):
     order.flatMap(id=>(shownModels(id) || []).map(m=>({...m,harness:id})));
   const providers=all || favorites?[]:[...new Set(models.map(m=>m.provider))].sort((a,b)=>providerLabel(a).localeCompare(providerLabel(b)));
   if(models.length || favorites) {
     const box=el('div');let group='';
-    const update=filterList(box,()=>{
+    const update=filterList<HarnessModel>(box,()=>{
       group='';
       return models.filter(m=>pickerQuery || !pickerProvider || m.provider===pickerProvider)
         .map(m=>({value:m,text:`${m.name || ''} ${m.id} ${m.provider} ${providerLabel(m.provider)} ${HARNESSES[m.harness]}`.toLowerCase()}));
@@ -1150,9 +1162,9 @@ function renderPicker() {
       group=m.harness;
       const start=document.createDocumentFragment();start.append(harnessHeading(group),item);return start;
     },{search:true,onQuery:value=>{pickerQuery=value;},empty:'No favorite models yet. Star a model to keep it here.'});
-    const [search,rows]=box.children,field=search.querySelector('input');
+    const [search,rows]=box.children,field=search.querySelector('input')!;
     panel.prepend(search);list.append(rows);
-    if(pickerQuery) {field.value=pickerQuery;field.oninput();}
+    if(pickerQuery) {field.value=pickerQuery;(field.oninput as ()=>void)();}
     if(typing) field.focus({preventScroll:true});
     if(providers.length>1) {
       const chips=el('div','provider-chips');
@@ -1178,7 +1190,7 @@ function renderPicker() {
 }
 $('changes').onclick=()=>reviewRequest('changes','Git changes');
 $('github').onclick=showGithub;
-function setTokens(count) {
+function setTokens(count: number) {
   threadTokens=count;
   if(count) keepThread({tokens:count});
   const usage=$('usage');
@@ -1189,7 +1201,7 @@ function setTokens(count) {
   usage.setAttribute('aria-label',`${count.toLocaleString()} tokens in this thread. Show context usage`);
 }
 function thoughtDuration() {
-  const seconds=Math.floor((Date.now()-thoughtStart)/1000);
+  const seconds=Math.floor((Date.now()-thoughtStart!)/1000);
   return seconds<1?'<1s':seconds+'s';
 }
 function syncThought(thinking=false) {
@@ -1205,7 +1217,7 @@ function syncThought(thinking=false) {
   };
   tick();
 }
-function updateActivity(next,thinking=false) {
+function updateActivity(next?: string, thinking=false) {
   // A state refresh isn't a new activity. Preserve the current clock, but
   // never infer thinking from a busy task, model choice or replayed history.
   if(next===undefined) thinking=thoughtStart!==null;
@@ -1226,19 +1238,19 @@ function updateActivity(next,thinking=false) {
 function paintJump() {
   const state=!busy || approval?'':stopping?'Stopping':thoughtStart!==null?'Thinking '+thoughtDuration():
     tools.describe()?'Working':activity==='Writing a reply…'?'Writing':'Working';
-  const label=$('latest').querySelector('span');
+  const label=$('latest').querySelector('span')!;
   if(label.textContent!==state) label.textContent=state;
 }
 // Approvals sit above the composer, so the conversation stays readable.
-let docked=null;
+let docked: Approval | null | undefined=null;
 const draftState=()=>images.length+':'+notes.map(note=>`${note.id}\x1f${note.body}`).join('\x1e')+':'+draft.value;
 // Text already in the editor when the question arrived isn't a reason to deny it.
 const hasReason=()=>!!approval && !$('steer').hidden && draftState()!==approval.draft;
-function decide(request,value) {
+function decide(request: Approval, value: string) {
   if(request!==approval) return;
   // The agent is still blocked, so it reads the reason with the denial.
   if(value==='Deny' && hasReason() && !steer()) return;
-  rpc('decision',{request:request.id,value});setRun(current.session,'Running');approval=null;
+  rpc('decision',{request:request.id,value});setRun(current!.session,'Running');approval=null;
   updateActivity(value==='Deny'?(request.action?'Denied':'Command denied'):request.action?'Working…':'Running command…');
 }
 function syncApproval() {
@@ -1246,7 +1258,7 @@ function syncApproval() {
   // A running tool's row, a streaming reply and the approval card already show
   // what's happening, so the status line is only read aloud.
   const shown=!!approval || !stopping && (!!tools.describe() || !!preview && activity==='Writing a reply…');
-  document.querySelector('.activity-line').classList.toggle('quiet',shown);
+  document.querySelector('.activity-line')!.classList.toggle('quiet',shown);
   if(docked!==approval) {
     docked=approval;dock.hidden=!approval;dock.replaceChildren();
     if(approval) approvalCard(dock,approval);
@@ -1254,7 +1266,7 @@ function syncApproval() {
   }
   if(approval) $('deny').textContent=hasReason()?'Deny and send':'Deny';
 }
-function requestBody({body,action}) {
+function requestBody({body='',action}: Approval) {
   const command=tools.commandBox(body,!action);
   if(body.length<=150 && body.split('\n').length<=3) return [command];
   // Never cut a command short without saying so.
@@ -1266,7 +1278,7 @@ function requestBody({body,action}) {
   },'approval-more');
   more.setAttribute('aria-expanded','false');return [command,more];
 }
-function approvalCard(dock,request) {
+function approvalCard(dock: HTMLElement, request: Approval) {
   const {title,action,grant='commands'}=request;
   request.draft=draftState();
   const question=action?'Allow this action?':'Run this command?';
@@ -1279,8 +1291,8 @@ function approvalCard(dock,request) {
   dock.append(actions,button(`Allow all ${grant} for this task`,()=>decide(request,'Allow for task'),'approval-all'));
 }
 // Keep the keyboard open until the tap lands, or the buttons move under it.
-$('approval').onmousedown=e=>{if(document.activeElement===draft && e.target.closest('button')) e.preventDefault();};
-let opening={}; // Stands in for the model's name until the thread reports it.
+$('approval').onmousedown=e=>{if(document.activeElement===draft && (e.target as Element).closest('button')) e.preventDefault();};
+let opening: {model?: Model; level?: string | null}={}; // Stands in for the model's name until the thread reports it.
 function sync() {
   const ready=phase==='ready',choosing=phase==='choose',harness=ownHarness();
   const model=selectedModel || opening.model,effortNow=selectedModel?level:opening.level;
@@ -1347,7 +1359,7 @@ $('collapse').onclick=()=>draft.blur();
 draft.oninput=()=>{resize();persistDraft();updateSuggest()};
 // Keep the insertion point and IME when tapping inline actions. Keyboard
 // navigation can still move focus to the buttons normally.
-for(const id of ['send','steer','ring','access','attachMenu','model','dictate','collapse','accept']) $(id).onmousedown=e=>{
+for(const id of ['send' as const,'steer','ring','access','attachMenu','model','dictate','collapse','accept']) $(id).onmousedown=e=>{
   if(document.activeElement===draft) e.preventDefault();
 };
 draft.onkeydown=e=>{
@@ -1386,27 +1398,27 @@ window.imeDismissed=()=>{
   else if(editorOpen()) {
     let at=document.activeElement;
     while(at?.shadowRoot?.activeElement) at=at.shadowRoot.activeElement; // The code editor types inside one.
-    at?.blur();
+    (at as HTMLElement | null)?.blur();
   }
   else if(!sheet) (editing?draft:$('quickDraft')).blur();
 };
 // Follow the latest message through the composer transition, unless the user scrolled up.
 if(window.ResizeObserver) new window.ResizeObserver(scroll).observe(scroller);
 else window.addEventListener('resize',()=>{if(!$('chat').hidden) scroll()});
-function add(node){$('welcome').hidden=true;log.append(node);scroll();return node;}
-function copyButton(label,value) {
+function add<T extends Node>(node: T): T{$('welcome').hidden=true;log.append(node);scroll();return node;}
+function copyButton(label: string, value: ()=>string) {
   const copy=button('',()=>{Device.copy(value());copied(copy);toast('Copied to clipboard')},'');
   copy.setAttribute('aria-label',label);copy.append(icon('copy'));return copy;
 }
-function block(title,value,allowPreview=false) {
+function block(title: string, value: unknown, allowPreview=false) {
   const text=typeof value==='function' ? value() : String(value ?? '');
   const box=el('div','block'),bar=el('div','line'),pre=el('pre','code');
   paintCode(pre,text,languageFromTitle(title));
-  bar.append(el('small','',title),copyButton('Copy code',()=>codeText(pre)));
+  bar.append(el('small','',title),copyButton('Copy code',()=>codeText(pre)!));
   if(allowPreview && /^(html?|md|markdown)$/i.test(title)) bar.append(button('Preview',()=>previewSnippet(title,text),'preview-link'));
   box.append(bar,pre);return box;
 }
-function messageTime({timestamp,history}) {
+function messageTime({timestamp,history}: Pick<ChatRow, 'timestamp' | 'history'>) {
   const time=el('time');
   const date=new Date(timestamp ?? (history?NaN:Date.now()));
   if(!Number.isFinite(date.getTime())) {time.hidden=true;return time;}
@@ -1420,38 +1432,39 @@ function messageTime({timestamp,history}) {
 }
 function answer() {
   if(thoughtStart!==null) add(el('div','thought-line','Thought '+thoughtDuration()));
-  const node=el('div','answer');node.append(el('div'));return add(node);
+  const node: AnswerNode=el('div','answer');node.append(el('div'));return add(node);
 }
 // Markdown is rendered from tokens; model text never becomes application HTML.
 // A reply is formatted as it arrives, at most once a frame.
-function stream(answerNode,text) {
+function stream(answerNode: AnswerNode, text: string) {
   const waiting=answerNode.written!=null;
   answerNode.text=(answerNode.text || '')+text;answerNode.written=answerNode.text;
   if(!waiting) requestAnimationFrame(()=>{
     // The whole reply may have been drawn meanwhile.
     if(answerNode.written==null) return;
-    markdown(answerNode.firstElementChild,answerNode.written,false,true);answerNode.written=null;scroll();
+    markdown(answerNode.firstElementChild as HTMLElement,answerNode.written,false,true);answerNode.written=null;scroll();
   });
 }
-function renderAnswer(answerNode,event) {
+function renderAnswer(answerNode: AnswerNode, event: ChatRow) {
   answerNode.written=null;
   const author=el('div','author');
-  markdown(answerNode.firstElementChild,event.body,true);
-  author.append(copyButton('Copy reply',()=>event.body),messageTime(event));
+  markdown(answerNode.firstElementChild as HTMLElement,event.body,true);
+  author.append(copyButton('Copy reply',()=>event.body!),messageTime(event));
   answerNode.append(author);
 }
-function clearPending() {pendingText='';pendingImages=[];store('pending:'+current.session,'');}
-function recover(text,photos=[]) {
+function clearPending() {pendingText='';pendingImages=[];store('pending:'+current!.session,'');}
+function recover(text?: string, photos: PromptImage[]=[]) {
   if(!text && !photos.length) return;
   draft.value=[text,draft.value].filter(Boolean).join('\n');persistDraft();setImages([...photos,...images]);
 }
 // A new thread takes its first message before its agent is ready, and sends it then.
-let queued=null; // {session, payload, node}. The node stands in until the agent repeats the message.
-let echo=null; // That node, once the message is sent.
+let queued: {session: string; payload: Payload; node: HTMLElement} | null=null; // {session, payload, node}. The node stands in until the agent repeats the message.
+let echo: HTMLElement | null=null; // That node, once the message is sent.
 const canQueue=()=>phase==='starting' && !threadStarted() && !queued && !pendingText;
-function queue(payload) {
-  pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
-  queued={session:current.session,payload,node:add(userMessage({body:payload.message,images:payload.images}))};
+function queue(payload: Payload) {
+  const {session}=current!;
+  pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+session,pendingText);following=true;
+  queued={session,payload,node:add(userMessage({body:payload.message,images:payload.images}))};
   sync();
 }
 // The thread didn't open, or was left first. Nothing was sent, so it is a draft again.
@@ -1459,19 +1472,20 @@ function unqueue() {
   const waiting=queued;queued=null;
   if(!waiting || current?.session!==waiting.session) return;
   waiting.node.remove();clearPending();recover(waiting.payload.message,waiting.payload.images);
-  if(!recent.some(t=>t.session===current.session)) saveThread(); // Listed, so the draft can be found.
+  if(!recent.some(t=>t.session===waiting.session)) saveThread(); // Listed, so the draft can be found.
 }
-function submit(payload) {
-  pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+current.session,pendingText);following=true;
-  busy=true;outcome='Ready';activity='Sending task…';reactivate(current.session);setRun(current.session,'Running');saveThread(pendingText || 'Image');
-  $('projectTitle').textContent=current.title;sync();rpc('prompt',payload);
+function submit(payload: Payload) {
+  const thread=current!;
+  pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+thread.session,pendingText);following=true;
+  busy=true;outcome='Ready';activity='Sending task…';reactivate(thread.session);setRun(thread.session,'Running');saveThread(pendingText || 'Image');
+  $('projectTitle').textContent=thread.title!;sync();rpc('prompt',payload);
 }
-function takeDraft() {
+function takeDraft(): Payload | undefined {
   const typed=draft.value.trim(),message=withNotes(typed);
   if(importing || phase!=='ready' && !canQueue() || !hasMessage() || needsProvider()) return;
-  if(message.length>64000) return toast('Message would exceed 64,000 characters.');
-  if(images.length>imageLimit) return toast('Remove images to send up to three at once.');
-  if(images.length && selectedModel?.vision===false) return toast('Choose a model that supports images.');
+  if(message.length>64000) return void toast('Message would exceed 64,000 characters.');
+  if(images.length>imageLimit) return void toast('Remove images to send up to three at once.');
+  if(images.length && selectedModel?.vision===false) return void toast('Choose a model that supports images.');
   const payload={message,...(images.length?{images}:{}),...messageExtras(typed)};
   // A submitted draft is finished: release focus/IME and return to the bottom bar.
   // Only collapse after validation so rejected drafts remain editable.
@@ -1480,7 +1494,7 @@ function takeDraft() {
 $('send').onclick=()=>{
   if(!busy && runCommand()) return;
   if(phase==='choose') return showPicker(); // The draft stays in the editor.
-  if(busy){stopping=true;approval=null;setRun(current.session,'Stopping');rpc('abort');sync();return;}
+  if(busy){stopping=true;approval=null;setRun(current!.session,'Stopping');rpc('abort');sync();return;}
   const payload=takeDraft();if(!payload) return;
   if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
   if(phase==='starting') queue(payload);else submit(payload);
@@ -1488,16 +1502,17 @@ $('send').onclick=()=>{
 function steer() {
   if(!busy || stopping || runCommand()) return;
   const payload=takeDraft();if(!payload) return;
-  reactivate(current.session);saveRecent();steering.set(rpc('steer',payload),payload);
+  reactivate(current!.session);saveRecent();steering.set(rpc('steer',payload),payload);
   return true;
 }
 $('steer').onclick=steer;
-function problem(e) {
-  if(e.command==='subagent') {toast(e.error);return;}
-  if(e.command==='browse'){if(sheet==='folders' && (!e.id || e.id===folderRequest)){showFolders(null);panel.append(el('p','error',e.error));}return;}
-  if(['open','get_messages','get_state'].includes(e.command)){failed(e.error);return;}
+function problem(e: BridgeEvent) {
+  const error=e.error!;
+  if(e.command==='subagent') {toast(error);return;}
+  if(e.command==='browse'){if(sheet==='folders' && (!e.id || e.id===folderRequest)){showFolders(null);panel.append(el('p','error',error));}return;}
+  if(['open','get_messages','get_state'].includes(e.command!)){failed(error);return;}
   if(e.command==='artifact' && markdownImageResult(e)) return;
-  if(['changes','artifacts','artifact'].includes(e.command)) return reviewResult(e);
+  if(['changes','artifacts','artifact'].includes(e.command!)) return reviewResult(e);
   if(e.command==='file') return fileResult(e);
   if(e.command==='save_file') return saveResult(e);
   if(e.command==='context') return contextResult(e);
@@ -1511,24 +1526,24 @@ function problem(e) {
   if(e.command==='get_available_models') return liveModels({error:e.error});
   if(e.command==='get_available_thinking_levels') {levels=[];refreshPicker();return;}
   if(e.command==='set_thinking_level') {
-    if(e.id!==quietLevel) toast(e.error);
+    if(e.id!==quietLevel) toast(error);
     rpc('get_state');return;
   }
   if(e.command==='set_model') {wantedLevel=null;switching=false;if(pickerOpen()) rpc('get_available_thinking_levels');}
   if(e.command==='steer') {
-    const payload=steering.get(e.id);steering.delete(e.id);
+    const payload=steering.get(e.id!);steering.delete(e.id!);
     if(payload) recover(payload.message,payload.images);
   }
   if(e.command==='prompt') {
     echo?.remove();echo=null;
-    busy=stopping=false;setRun(current.session,null,'Failed');outcome='Failed';recover(pendingText,pendingImages);clearPending();sync();
+    busy=stopping=false;setRun(current!.session,null,'Failed');outcome='Failed';recover(pendingText,pendingImages);clearPending();sync();
   }
-  add(el('div','error',e.error));
+  add(el('div','error',error));
 }
 // Only lifecycle events cross views. Never render another thread's command,
 // message, or tool output in this transcript, even during a rapid switch.
-function background(e) {
-  const {session}=e;
+function background(e: BridgeEvent) {
+  const session=e.session!;
   const title=recent.find(t=>t.session===session)?.title || 'Another thread';
   if(e.kind==='ready' && e.busy) setRun(session,'Running');
   if(e.kind==='approval') {
@@ -1540,9 +1555,9 @@ function background(e) {
     toast((e.aborted?'Stopped':e.failed || e.error?'Failed':'Done')+': '+title);
   }
   if(e.kind==='error' && e.command==='decision') toast(`${title}: ${e.error}`);
-  if(e.kind==='steered') steering.delete(e.id);
+  if(e.kind==='steered') steering.delete(e.id!);
   if(e.kind==='error' && e.command==='steer') {
-    const payload=steering.get(e.id);steering.delete(e.id);
+    const payload=steering.get(e.id!);steering.delete(e.id!);
     const key='draft:'+session;
     if(payload?.message) store(key,[payload.message,localStorage.getItem(key)].filter(Boolean).join('\n'));
     toast('Direction not queued: '+title);
@@ -1551,7 +1566,7 @@ function background(e) {
 window.receive=e=>{
   if(standalone() && e.kind==='provider') return loginEvent(e);
   if(e.kind==='subagent') {
-    const t=e.thread;
+    const t=e.thread!;
     rememberAgents([t]);
     if(e.busy && !runs.has(t.session)) setRun(t.session,'Running');
     if(e.busy) toast(`${HARNESSES[agentHarness(t)]} subagent: ${t.title}`);
@@ -1560,23 +1575,23 @@ window.receive=e=>{
   if(e.kind==='routines') return routinesChanged();
   if(e.kind==='render' || e.kind==='error' && e.command==='render') return visualResult(e);
   if(e.kind==='attachment' && e.epoch===TERMINAL_PASTE) return pasteTerminal(e);
-  if(e.kind==='attachment' && e.epoch<0) return inboxDictation(e);
+  if(e.kind==='attachment' && e.epoch!<0) return inboxDictation(e);
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
   if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
   if(e.kind==='codex_auth' || e.kind==='error' && e.command==='codex_auth') return codexResult(e);
   if(e.kind==='claude_setup' || e.kind==='error' && e.command==='claude_setup') return claudeResult(e);
-  if(/^github/.test(e.kind) || e.kind==='error' && /^github/.test(e.command)) return githubResult(e);
+  if(/^github/.test(e.kind) || e.kind==='error' && /^github/.test(e.command!)) return githubResult(e);
   if(e.kind==='usage' || e.kind==='error' && e.command==='usage') return usageResult(e);
   if(e.kind==='limits' || e.kind==='error' && e.command==='limits') return limitsResult(e);
   if(e.kind==='terminal' || e.kind==='terminal_exit' || e.kind==='error' && e.command?.startsWith('terminal_')) return terminalEvent(e);
   if(e.kind==='termux_access') return rollAccess(e);
   if(e.kind==='termux_setup') return rollSetup(e);
   if(e.kind==='harness_progress') return harnessProgress(e);
-  if(e.kind==='harness_status') return setAgent(e.harness,e.state);
+  if(e.kind==='harness_status') return setAgent(e.harness!,e.state!);
   if(e.kind==='error' && e.command?.startsWith('cursor_')) {problem(e);return;}
   // Model lists belong to the harness, not to the thread that asked.
-  if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e);
+  if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e as BridgeEvent & {harness: string});
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
   if(replay && phase==='starting' && REPLAYED.includes(e.kind)) {replay.push(e);return;}
@@ -1599,15 +1614,15 @@ window.receive=e=>{
         $('settings').hidden=false;
       } else if(embedded) applyRuntimeUI();
       $('connect').disabled=false;
-      $('connect').querySelector('span').textContent=e.retrying?'Try now':standalone()?'Try again':'Connect to Termux';
+      $('connect').querySelector('span')!.textContent=e.retrying?'Try now':standalone()?'Try again':'Connect to Termux';
       $('report').hidden=!e.error;
-      $('problem').textContent=e.error+(e.retrying && !standalone()?` Trying again in ${e.retrying} seconds.`:'');$('problem').hidden=!e.error;
+      $('problem').textContent=e.error!+(e.retrying && !standalone()?` Trying again in ${e.retrying} seconds.`:'');$('problem').hidden=!e.error;
       if(e.error) $('problem').scrollIntoView({block:'nearest'});
       dropGithub();claudeWork=null; // Installs ran in the bridge that just stopped.
       for(const id of Object.keys(harnessWork)) delete harnessWork[id];
       rollLink(e);break;
     case 'connected': {
-      home=e.home;phase='connected';store('configured','1');
+      home=e.home!;phase='connected';store('configured','1');
       if(e.cursor) applyCursorSnapshot(e.cursor);
       if(!suggestionsOn()) rpc('suggestions',{on:false});
       catalog={}; // Providers may have changed with the runtime.
@@ -1633,7 +1648,7 @@ window.receive=e=>{
       const target=last && (recent.find(t=>t.session===last.session) || {cwd:last.cwd,session:last.session,harness:last.harness});
       if(e.live?.epoch) epoch=e.live.epoch;
       if(target && !localStorage.getItem('inboxOpen')) {
-        open(target,!!e.live && !waiting);
+        openThread(target,!!e.live && !waiting);
         if(reconnectImages && reconnectImages.session===target.session) setImages(reconnectImages.images);
       } else {
         projects();
@@ -1642,7 +1657,7 @@ window.receive=e=>{
       }
       reconnectImages=null;rollLink(e);break;
     }
-    case 'folders':showFolders(e);break;
+    case 'folders':showFolders(e as unknown as FolderList);break;
     case 'changes':case 'artifacts':case 'artifact':
       if(!markdownImageResult(e)) reviewResult(e);break;
     case 'file':fileResult(e);break;
@@ -1650,12 +1665,12 @@ window.receive=e=>{
     case 'context':contextResult(e);break;
     case 'commands':offersResult(e);break;
     case 'files':filesResult(e);break;
-    case 'closed':setRun(current.session,null,'Failed');failed(e.error);break;
+    case 'closed':setRun(current!.session,null,'Failed');failed(e.error!);break;
     case 'error':problem(e);break;
     case 'state':
       if(e.lineage) rememberAgents([e.lineage.self,...e.lineage.children].filter(Boolean));
-      if(e.harness) current.harness=e.harness;
-      if(current.parent && e.model) current.model={id:e.model.id,name:e.model.name};
+      if(e.harness) current!.harness=e.harness;
+      if(current!.parent && e.model) current!.model={id:e.model.id,name:e.model.name};
       {
         const moved=selectedModel?.id!==e.model?.id || selectedModel?.provider!==e.model?.provider;
         selectedModel=e.model;level=e.level;opening={};
@@ -1664,7 +1679,7 @@ window.receive=e=>{
           keepThread({model:{provider:e.model.provider,id:e.model.id,name:e.model.name},level:e.level});
           if(moved) levels=levels || kept(levelsKey(e.model));
         }
-        approvals=APPROVALS[e.approvals]?e.approvals:'';sync();
+        approvals=APPROVALS[e.approvals!]?e.approvals!:'';sync();
         if(moved) {refreshPicker();if(phase==='ready') requestRing();}else effort?.sync();
         applyWantedLevel();
       }
@@ -1672,7 +1687,7 @@ window.receive=e=>{
     case 'changed':rpc('get_state');if(!levels && pickerOpen()) rpc('get_available_thinking_levels');break;
     case 'models':liveModels({models:e.models});break;
     case 'levels': {
-      const same=levels && levels.join()===e.levels.join();
+      const same=levels && levels.join()===e.levels!.join();
       levels=e.levels;
       // Mid-switch, these could belong to either model.
       if(selectedModel && !switching) keep(levelsKey(selectedModel),levels);
@@ -1684,9 +1699,9 @@ window.receive=e=>{
     case 'ready': {
       const reading=!!replay && !following,first=queued;
       if(replay) showReplay();
-      clearTimeout(startupTimer);phase='ready';picked.delete(current.session);busy=!!e.busy;stopping=busy && !!e.stopping;
+      clearTimeout(startupTimer);phase='ready';picked.delete(current!.session);busy=!!e.busy;stopping=busy && !!e.stopping;
       if(busy) followUp='';
-      setRun(current.session,stopping?'Stopping':busy?'Running':null);
+      setRun(current!.session,stopping?'Stopping':busy?'Running':null);
       if(!busy) {
         tools.reset();
         if(!first && pendingText && !Array.from(log.querySelectorAll('.user')).some(user=>user.textContent===pendingText)) {
@@ -1707,19 +1722,19 @@ window.receive=e=>{
     }
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
-      approval=e;requests.set(current.session,e);setRun(current.session,'Review');updateActivity();
+      approval=e;requests.set(current!.session,e);setRun(current!.session,'Review');updateActivity();
       if(editorOpen()) toast('Approval needed. Go back to the thread to answer.');break;
-    case 'steered':steering.delete(e.id);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
+    case 'steered':steering.delete(e.id!);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'attachment':attachmentResult(e);break;
     case 'user':followUp='';echo?.remove();echo=null;add(userMessage(e));updateActivity('Waiting for the model…');resize();break;
-    case 'suggestion':followUp=e.body;resize();break;
+    case 'suggestion':followUp=e.body!;resize();break;
     case 'delta':
       if(!preview || thoughtStart!==null) {
         if(!preview) preview=answer();
         updateActivity('Writing a reply…');
       }
-      stream(preview,e.body);break;
+      stream(preview!,e.body!);break;
     case 'answer':
       if(!e.history) {
         if(e.tokens) setTokens(threadTokens+e.tokens);
@@ -1734,7 +1749,7 @@ window.receive=e=>{
     case 'result':tools.finish(e);updateActivity('Reviewing results…');scroll();break;
     case 'idle':
       busy=stopping=false;
-      setRun(current.session,null,e.aborted?null:e.failed || outcome==='Failed'?'Failed':$('chat').hidden?'Finished':null);
+      setRun(current!.session,null,e.aborted?null:e.failed || outcome==='Failed'?'Failed':$('chat').hidden?'Finished':null);
       preview=approval=null;tools.reset();clearPending();
       if(!replay) keepChat();
       requestRing();
@@ -1753,7 +1768,7 @@ if(canOnboard() && (localStorage.getItem('onboarding')==='1' || standalone() && 
   startRolling(standalone()?'hello':rollNext());
 try { setupInbox();setupRoutines(); }
 catch(err) {
-  $('problem').textContent=err?.message || String(err);
+  $('problem').textContent=(err as Error | undefined)?.message || String(err);
   $('problem').hidden=false;
 }
 function startBridge() {

@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // @pierre/words turns Markdown into HTML, raw HTML in it included. The page's security
 // policy keeps scripts and event handlers in it from running.

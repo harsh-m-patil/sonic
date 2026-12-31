@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // One transient sheet, separate from chat, drafts, and the task RPC.
 let loginSheet,loginComplete=false;

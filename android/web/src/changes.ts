@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // What changed, seen as a whole: folder trees for Files and Git changes, and every
 // change in one list. That list is a mode of the editor's page, so comments, wrap

@@ -1,6 +1,7 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // Keep image bytes out of WebView localStorage and scoped to the open thread.
-let images=[], importing=false;
+let images: PromptImage[]=[], importing=false;
 const imageLimit=3;
 function photo(image,index,removable) {
   const box=el('div','photo'),thumb=el('img'),label=`Image ${index+1}`;
@@ -16,7 +17,7 @@ function photo(image,index,removable) {
   }
   return box;
 }
-function userMessage({body,images,imageCount,timestamp,history}) {
+function userMessage({body,images,imageCount,timestamp,history}: Partial<ChatRow>) {
   const wrap=el('div','user-turn');
   const time=messageTime({timestamp,history});
   const node=el('div','user');
@@ -30,7 +31,7 @@ function userMessage({body,images,imageCount,timestamp,history}) {
   return wrap;
 }
 // Comments on lines of code, made in the editor and sent with the next message.
-let notes=[]; // {id, path, old, side, line, end, quote, body}. side 'old' is a removed line.
+let notes: {id: string; path: string; body: string; [field: string]: any}[]=[]; // {id, path, old, side, line, end, quote, body}. side 'old' is a removed line.
 function loadNotes() {
   try {notes=JSON.parse(localStorage.getItem('notes:'+current.session) || '[]');} catch {notes=[];}
 }

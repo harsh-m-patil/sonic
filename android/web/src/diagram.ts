@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // Runs only in Review's separate, network-blocked WebView, with NO Device bridge.
 window.renderDiagram=async(source,dark)=>{

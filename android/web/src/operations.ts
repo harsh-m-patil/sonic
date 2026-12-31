@@ -1,3 +1,4 @@
+// @ts-nocheck: not yet typed.
 'use strict';
 // Keep groups tied to transcript positions, not execution order. Parallel results
 // can arrive after another group starts, or in a different order on replay.
@@ -63,7 +64,7 @@ function operationLog(log, add, previewFile) {
   function agentCard(task) {
     const thread=childrenOf(current).find(t=>t.title===task.title);
     const agent=thread || {parent:true,harness:task.harness || ownHarness()};
-    const card=row(agentMark(agent),task.title,agentLabel(agent),()=>open(thread));
+    const card=row(agentMark(agent),task.title,agentLabel(agent),()=>openThread(thread));
     card.classList.add('agent-card');card.disabled=!thread;
     if(thread) card.append(icon('right'));
     return card;
