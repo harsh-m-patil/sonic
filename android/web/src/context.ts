@@ -1,21 +1,21 @@
 'use strict';
 // Context usage sheet. Claude and Cursor report what fills the window. Pi and
 // OpenCode only measure the total, so the bridge sends estimated `sizes` instead.
-const CONTEXT_PARTS={
+const CONTEXT_PARTS: Record<string, string>={
   system:'System prompt',tools:'Tool definitions',summary:'Summarized conversation',
   user:'Your messages',assistant:'Replies',results:'Tool calls and results'
 };
 let contextRequest='', ringRequest='', ringAt=0;
-function contextTokens(count) {
-  const [value,unit]=count>=999950?[count/1e6,'M']:count>=1000?[count/1000,'k']:[count,''];
+function contextTokens(count: number) {
+  const [value,unit]=count>=999950?[count/1e6,'M'] as const:count>=1000?[count/1000,'k'] as const:[count,''] as const;
   return (unit?value.toFixed(1).replace(/\.0$/,''):String(value))+unit;
 }
-function contextRows({used,rows,sizes,rest}) {
+function contextRows({used,rows,sizes,rest}: ContextUsage): ContextRow[] {
   if(rows) {
-    const list=rows.filter(r=>r.tokens>0),other=used-list.reduce((sum,r)=>sum+r.tokens,0);
+    const list=rows.filter(r=>r.tokens>0),other=used!-list.reduce((sum,r)=>sum+r.tokens,0);
     return list.length && other>0?[...list,{name:'Other',tokens:other}]:list;
   }
-  const list=Object.keys(CONTEXT_PARTS).filter(id=>sizes[id]>0).map(id=>({name:CONTEXT_PARTS[id],tokens:sizes[id]}));
+  const list=Object.keys(CONTEXT_PARTS).filter(id=>sizes![id]!>0).map(id=>({name:CONTEXT_PARTS[id]!,tokens:sizes![id]!}));
   const sum=list.reduce((total,r)=>total+r.tokens,0);
   if(!used) return list;
   if(rest && used>sum) return [{name:rest,tokens:used-sum},...list];
@@ -34,18 +34,18 @@ function showContext() {
 function requestRing() {ringAt=Date.now();ringRequest=rpc('context',{passive:true});}
 // Measuring can read the whole conversation. During a run, now and then is enough.
 function requestRingMidRun() {if(Date.now()-ringAt>=10000) requestRing();}
-function paintRing(e) {
+function paintRing(e: ContextUsage) {
   const rows=contextRows(e),used=e.used || rows.reduce((sum,r)=>sum+r.tokens,0),max=e.max || 0;
   const percent=max && used?Math.min(100,Math.max(1,Math.round(used/max*100))):0;
   keepThread({ring:percent});drawRing(percent);
 }
-function drawRing(percent) {
+function drawRing(percent: number) {
   const ring=$('ring');
   $('ringFill').setAttribute('stroke-dasharray',percent+' 100');
   ring.dataset.level=percent>=90?'full':percent>=75?'high':'';
   ring.setAttribute('aria-label',percent?`Context ${percent}% full. Show context usage`:'Show context usage');
 }
-function contextResult(e) {
+function contextResult(e: BridgeEvent) {
   if(!e.error && (e.id===ringRequest || e.id===contextRequest)) paintRing(e);
   if(sheet!=='context' || e.id!==contextRequest) return;
   if(e.error) {
@@ -55,7 +55,7 @@ function contextResult(e) {
   keepThread({context:{used,max,reserve,rows,sizes,rest}});drawContext(e);
 }
 // `waiting` marks the last answer while a new one is on its way.
-function drawContext(e,waiting=false) {
+function drawContext(e: ContextUsage,waiting=false) {
   const rows=contextRows(e),max=e.max || 0,reserve=max && e.reserve || 0;
   const used=e.used || rows.reduce((sum,r)=>sum+r.tokens,0);
   if(!used) {
@@ -69,7 +69,7 @@ function drawContext(e,waiting=false) {
   if(waiting) total.setAttribute('aria-busy','true');
   const bar=el('div','context-bar'),list=el('ul','context-rows');
   bar.setAttribute('aria-hidden','true'); // The list below has the same values.
-  function part(name,tokens,slot) {
+  function part(name: string,tokens: number,slot: string) {
     if(!tokens) return;
     const fill=el('span'),item=el('li'),swatch=el('i');
     fill.dataset.slot=swatch.dataset.slot=slot;fill.style.flexGrow=String(tokens);
@@ -79,7 +79,7 @@ function drawContext(e,waiting=false) {
   // Slots follow list order: that keeps neighboring colors distinguishable.
   (rows.length?rows:[{name:'Used',tokens:used}]).forEach((r,i)=>part(r.name || 'Other',r.tokens,i<8?String(i+1):'other'));
   part('Free space',free,'free');part('Reserved for compaction',reserve,'reserve');
-  const notes=[];
+  const notes: string[]=[];
   if(e.sizes) notes.push(e.used?`${HARNESSES[ownHarness()]} reports the total only. The breakdown is estimated.`:'Estimated until the next reply.');
   else if(!rows.length) notes.push(`${HARNESSES[ownHarness()]} did not report a breakdown.`);
   if(!max) notes.push('The size of this model’s context window is unknown.');

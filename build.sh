@@ -7,8 +7,8 @@ TOOLS=${TOOLS:-$ROOT/build/tools}
 ANDROID_JAR=${ANDROID_JAR:-$ROOT/build/android.jar}
 APP=$ROOT/android
 OUT=$ROOT/Sonic.apk
-VERSION=0.8.0
-CODE=13
+VERSION=0.8.2
+CODE=15
 MANIFEST=$APP/AndroidManifest.xml
 STAGE=$(mktemp -d "$ROOT/build/apk.XXXXXX")
 trap 'rm -rf -- "$STAGE"' EXIT
@@ -24,10 +24,13 @@ node "$APP/runtime/node_modules/typescript/bin/tsc" -p "$APP/runtime"
 node "$APP/runtime/build.mjs" "$PWD/bundle/runtime.cjs"
 node --check bundle/runtime.cjs
 cp "$APP/runtime/node_modules/effect/LICENSE" bundle/effect-LICENSE.txt
+node "$APP/runtime/node_modules/typescript/bin/tsc" -p "$APP/web"
 # Pinned WebView libraries (Marked, Highlight.js, Mermaid), generated into build/web-assets.
 bun install --cwd "$ROOT/tools/markdown" --frozen-lockfile --ignore-scripts
 node "$ROOT/tools/markdown/vendor.cjs"
-for script in "$APP"/assets/*.js "$ROOT"/build/web-assets/vendor/*.js; do node --check "$script"; done
+# The page's scripts are TypeScript in android/web.
+node "$APP/web/build.mjs"
+for script in "$ROOT"/build/web-assets/*.js "$ROOT"/build/web-assets/vendor/*.js; do node --check "$script"; done
 for script in "$APP"/assets/*.cjs; do node --check "$script"; done
 "$TOOLS/bin/aapt" package -f -M "$MANIFEST" --custom-package dev.pipocket.app -S "$APP/res" -A "$APP/assets" -A "$ROOT/build/web-assets" -A bundle -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code "$CODE" --version-name "$VERSION" -J classes -m -F unsigned.apk
 javac --release 17 -cp "$ANDROID_JAR" -d classes classes/dev/pipocket/app/R.java "$APP"/src/*.java

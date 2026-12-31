@@ -1,33 +1,33 @@
 'use strict';
 // One transient sheet, separate from chat, drafts, and the task RPC.
-let loginSheet,loginComplete=false;
-function loginAction(action,item='',value='') {
+let loginSheet: LoginSheet | null | undefined,loginComplete=false;
+function loginAction(action: string,item='',value: string | undefined='') {
   if(loginSheet) Device.providerAction(loginSheet.id,action,item,value);
 }
 function endLogin() {
   loginAction('cancel');loginSheet=null;
   panel.replaceChildren();
 }
-function loginPage(title,...children) {
+function loginPage(title: string,...children: Node[]) {
   modal('provider',title);panel.append(...children);
 }
-function loginStatus(message) {
+function loginStatus(message: string) {
   const status=el('p','login-status',message);status.setAttribute('role','status');
-  status.prepend(icon('workingIcon'));loginPage(loginSheet.title,status);
+  status.prepend(icon('workingIcon'));loginPage(loginSheet!.title,status);
 }
 function startLogin() {
   loginSheet={id:uuid(),title:'Model providers',items:[]};
-  loginStatus('Loading sign-in options…');Device.manageProvider(loginSheet.id);
+  loginStatus('Loading sign-in options…');Device.manageProvider(loginSheet!.id);
 }
-function loginRow(name,note,action,active=false) {
+function loginRow(name: string,note: string,action: ()=>unknown,active=false) {
   const item=row('layers',name,note,action,active);
   const badge=el('b','login-icon',name.replace(/^Sign in with /,'').slice(0,1).toUpperCase());
-  badge.setAttribute('aria-hidden','true');item.firstChild.replaceWith(badge);
+  badge.setAttribute('aria-hidden','true');item.firstChild!.replaceWith(badge);
   if(!active) item.append(icon('right'));
   return item;
 }
 function loginCatalog(keys=false) {
-  const {items,active}=loginSheet;
+  const {items,active}=loginSheet!;
   loginPage('Model providers');
   const connected=items.filter(p=>p.connected);
   if(connected.length) {
@@ -36,30 +36,30 @@ function loginCatalog(keys=false) {
       (p.connected==='oauth'?'Account':'API key'),()=>loginAccount(p),p.id===active));
   }
   const tabs=el('div','line levels appearance');
-  for(const [label,useKey] of [['Sign in',false],['API key',true]]) {
+  for(const [label,useKey] of [['Sign in',false],['API key',true]] as const) {
     const tab=button(label,()=>loginCatalog(useKey),keys===useKey?'selected':'');
     tab.setAttribute('aria-pressed',String(keys===useKey));tabs.append(tab);
   }
   panel.append(el('div','caption','Add a connection'),tabs);
   const providers=items.filter(p=>keys?p.apiKey:p.oauth);
-  const rank=p=>p.id==='openai'?0:p.id==='openai-codex'?1:2;
+  const rank=(p: LoginProvider)=>p.id==='openai'?0:p.id==='openai-codex'?1:2;
   if(!keys) providers.sort((a,b)=>rank(a)-rank(b));
   filterList(panel,providers.map(p=>({value:p,text:`${p.name} ${p.id} ${keys?p.apiKey:p.oauth} ${p.id==='openai-codex'?'ChatGPT':''}`.toLowerCase()})),
     'Find a provider…',p=>{
       const codex=p.id==='openai-codex';
       const title=keys?p.name:codex?'ChatGPT via Codex':p.oauth;
       const note=p.connected?'Replace saved connection':keys?p.apiKey:codex?'Codex models · Browser or device code':p.id==='openai'?'OpenAI models · Browser sign-in':'';
-      return loginRow(title,note,()=>loginBegin(p,keys?'api_key':'oauth'));
+      return loginRow(title!,note!,()=>loginBegin(p,keys?'api_key':'oauth'));
     });
 }
-function loginAccount(p) {
+function loginAccount(p: LoginProvider) {
   loginPage(p.name,el('p','','Switching providers sends future tasks and relevant chat history to the selected provider. Signing out removes this connection from Sonic only.'));
-  if(p.id!==loginSheet.active) panel.append(button('Use provider',()=>loginBegin(p,'','use'),'primary'));
+  if(p.id!==loginSheet!.active) panel.append(button('Use provider',()=>loginBegin(p,'','use'),'primary'));
   panel.append(button('Sign out',()=>loginBegin(p,'','logout'),'secondary danger'),button('Back to providers',()=>loginCatalog()));
 }
-function loginBegin(p,method,action='login') {
+function loginBegin(p: LoginProvider,method?: string,action='login') {
   const begin=()=>{
-    Object.assign(loginSheet,{selected:p,method,action,title:p.name,host:''});
+    Object.assign(loginSheet!,{selected:p,method,action,title:p.name,host:''});
     loginStatus(action==='login'?'Connecting…':'Updating connection…');loginAction(action,p.id,method);
   };
   if(action!=='login' || !p.connected) return begin();
@@ -68,15 +68,15 @@ function loginBegin(p,method,action='login') {
 }
 function loginBrowser() {
   loginStatus('Waiting for browser sign-in…');
-  panel.append(el('p','',`Finish signing in${loginSheet.host?' on '+loginSheet.host:''} and return here. Sonic will check and save the connection.`),
+  panel.append(el('p','',`Finish signing in${loginSheet!.host?' on '+loginSheet!.host:''} and return here. Sonic will check and save the connection.`),
     button('Open browser',()=>loginAction('visit'),'primary'));
 }
-function loginPrompt({id,prompt,link}) {
+function loginPrompt({id,prompt,link}: LoginPrompt) {
   const {type,message,options}=prompt;
-  const answer=value=>{loginStatus('Finishing sign-in…');loginAction('answer',id,value);};
+  const answer=(value: string)=>{loginStatus('Finishing sign-in…');loginAction('answer',id,value);};
   if(type==='select') {
-    loginPage(loginSheet.title,el('p','',message));
-    for(const {label,id} of options) panel.append(row('right',label,'',()=>answer(id)));
+    loginPage(loginSheet!.title,el('p','',message));
+    for(const {label,id} of options!) panel.append(row('right',label,'',()=>answer(id)));
     return;
   }
   const manual=type==='manual_code',secret=type==='secret';
@@ -95,13 +95,13 @@ function loginPrompt({id,prompt,link}) {
     loginBrowser();
     const fallback=el('details');fallback.append(el('summary','','Having trouble? Paste the redirect manually'),...fields);panel.append(fallback);
   } else {
-    loginPage(loginSheet.title,...fields);
+    loginPage(loginSheet!.title,...fields);
     if(secret) panel.append(el('p','notice','API usage may be billed separately from your subscription.'));
     if(link) panel.append(button(secret?'Get an API key':'Open browser',()=>loginAction('visit')));
   }
 }
-function loginError({reason,status}) {
-  const {selected,method,action,items}=loginSheet;
+function loginError({reason,status}: {reason: string; status?: number}) {
+  const {selected,method,action,items}=loginSheet!;
   const detail={
     startup:'The local runtime is unavailable. Close this sheet and reconnect to Sonic.',
     busy:'Wait for all tasks to finish before changing providers.',
@@ -114,24 +114,24 @@ function loginError({reason,status}) {
     network:'Sonic couldn’t reach the provider. Check your connection and try again.',
     port:'Another login is using port 1455. Close any pending Pi or Codex logins and try again.',
     timeout:'Sign-in expired. Start again with a new browser tab.'
-  }[reason] || 'The provider didn’t complete sign-in. Try again or choose a different method.';
+  }[reason] ||  'The provider didn’t complete sign-in. Try again or choose a different method.';
   loginPage(selected?.name || 'Model providers',el('p','error',detail));
-  if(action==='login') panel.append(button('Try again',()=>loginBegin(selected,method),'primary'));
+  if(action==='login') panel.append(button('Try again',()=>loginBegin(selected!,method),'primary'));
   const codex=items.find(p=>p.id==='openai-codex' && p.oauth);
   if(selected?.id==='openai' && method==='oauth' && codex && reason!=='storage')
     panel.append(button('Try ChatGPT via Codex',()=>loginBegin(codex,'oauth')));
   panel.append(button('Back to providers',startLogin));
 }
-function loginEvent(data) {
+function loginEvent(data: any) {
   if(sheet!=='provider' || data.flow!==loginSheet?.id) return;
   switch(data.action) {
-    case 'catalog':loginSheet.items=data.providers;loginSheet.active=data.active;loginCatalog();break;
+    case 'catalog':loginSheet!.items=data.providers;loginSheet!.active=data.active;loginCatalog();break;
     case 'prompt':loginPrompt(data);break;
     case 'notify': {
       const event=data.event;
-      if(event.type==='auth_url') {loginSheet.host=event.host;loginBrowser();}
+      if(event.type==='auth_url') {loginSheet!.host=event.host;loginBrowser();}
       else if(event.type==='device_code') {
-        loginPage(loginSheet.title,el('p','',`Enter this code on ${event.host} and return to Sonic. Only approve a request you started.`),
+        loginPage(loginSheet!.title,el('p','',`Enter this code on ${event.host} and return to Sonic. Only approve a request you started.`),
           el('div','login-code',event.userCode),button('Open browser',()=>loginAction('visit'),'primary'));
         if(event.copyCodeOnConfirm!==false) panel.append(button('Copy code',()=>{Device.copy(event.userCode);toast('Code copied');}));
       } else loginStatus(event.message || 'Finishing sign-in…');

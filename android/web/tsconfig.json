@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "auto",
+    "strict": true,
+    "noEmit": true,
+    "types": [],
+    "paths": {"effect": ["../runtime/node_modules/effect/dist/index.d.ts"]},
+    "skipLibCheck": false
+  },
+  "include": ["src", "types"]
+}

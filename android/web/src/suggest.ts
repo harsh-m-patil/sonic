@@ -12,41 +12,41 @@ const APP_COMMANDS=[
   {name:'threads',description:'Switch threads or folders',symbol:'bubble',button:'menu'}
 ];
 const COMPACTING=['pi','claude','opencode']; // The others have no way to ask for it.
-let offers={skills:[],commands:[]}; // Of the open thread: {epoch, state, skills, commands}.
-let picks=new Map(); // Chosen token -> its kind, so pills survive before the lists load.
-let suggestion=null; // {sigil, query, start, end, index, items}
-let dismissed=-1, fileSearch={};
+let offers: Offers={skills:[],commands:[]}; // Of the open thread: {epoch, state, skills, commands}.
+let picks=new Map<string, string>(); // Chosen token -> its kind, so pills survive before the lists load.
+let suggestion: (TokenAtCaret & {index: number; items?: Suggestion[]}) | null=null; // {sigil, query, start, end, index, items}
+let dismissed=-1, fileSearch: FileSearch={};
 
 const appCommands=()=>APP_COMMANDS.filter(c=>(c.name!=='compact' || COMPACTING.includes(ownHarness())));
 // Skills belong to a harness and a folder. The last list stands in until this thread's loads.
-const offersKey=()=>`offers:${ownHarness()}:${current.cwd}`;
-function keptOffers() {
+const offersKey=()=>`offers:${ownHarness()}:${current!.cwd}`;
+function keptOffers(): Offers {
   const last=kept(offersKey());
   return last?{...last,kept:true}:{skills:[],commands:[]};
 }
 function loadPicks() {
   offers=keptOffers();fileSearch={};dismissed=-1;
-  try {picks=new Map(JSON.parse(localStorage.getItem('picks:'+current.session) || '[]'));} catch {picks=new Map();}
+  try {picks=new Map(JSON.parse(localStorage.getItem('picks:'+current!.session) || '[]'));} catch {picks=new Map();}
 }
 function loadOffers() {
   if(phase!=='ready' || offers.epoch===epoch) return;
   offers={...keptOffers(),epoch,state:'loading',id:rpc('commands')};
 }
-function tokenKind(raw) {
-  const name=raw.slice(1),has=list=>list.some(item=>item.name===name);
+function tokenKind(raw: string) {
+  const name=raw.slice(1),has=(list: {name: string}[])=>list.some(item=>item.name===name);
   if(raw[0]==='/' && has(appCommands())) return 'app';
   if(raw[0]!=='@' && has(offers.skills)) return 'skill';
   if(raw[0]==='/' && has(offers.commands)) return 'command';
   const kind=picks.get(raw);
   return kind==='app'?undefined:kind; // Not offered by this harness.
 }
-function draftTokens(text) {
-  const found=[];
+function draftTokens(text: string) {
+  const found: Token[]=[];
   for(const match of text.matchAll(/(^|\s)([/$@](?:"[^"\n]+"|[^\s"]+))/g)) {
-    const start=match.index+match[1].length;
-    if(match[2][0]==='/' && start) continue;
+    const start=match.index+match[1]!.length;
+    if(match[2]![0]==='/' && start) continue;
     // A sentence can end right after a token.
-    for(const raw of [match[2],match[2].replace(/[.,;:!?)]+$/,'')]) {
+    for(const raw of [match[2]!,match[2]!.replace(/[.,;:!?)]+$/,'')]) {
       const kind=raw.length>1 && tokenKind(raw);
       if(kind) {found.push({raw,kind,start,end:start+raw.length});break;}
     }
@@ -65,8 +65,8 @@ function paintPills() {
   mirror.scrollTop=draft.scrollTop;
 }
 // What the bridge needs besides the text.
-function messageExtras(message) {
-  const tokens=draftTokens(message),[first]=tokens,extras={};
+function messageExtras(message: string) {
+  const tokens=draftTokens(message),[first]=tokens,extras: {skills?: string[]; command?: string; compact?: boolean}={};
   const skills=[...new Set(tokens.filter(t=>t.kind==='skill').map(t=>t.raw.slice(1)))];
   if(skills.length) extras.skills=skills;
   if(first && !first.start && first.kind==='command') extras.command=first.raw.slice(1);
@@ -77,18 +77,18 @@ function messageExtras(message) {
 function runCommand() {
   const message=draft.value.trim(),[first]=draftTokens(message);
   if(!first || first.start || first.kind!=='app') return false;
-  const {name,button:id}=APP_COMMANDS.find(c=>'/'+c.name===first.raw),rest=message.slice(first.end).trim();
-  const refuse=text=>{toast(text);return true;};
+  const {name,button:id}=APP_COMMANDS.find(c=>'/'+c.name===first.raw)!,rest=message.slice(first.end).trim();
+  const refuse=(text: string)=>{toast(text);return true;};
   if(name==='compact') {
     if(busy) return refuse('Wait for the task to finish, then compact.');
     if(!threadStarted()) return refuse('Nothing to compact yet.');
     return images.length || notes.length?refuse(`Remove the ${images.length?'images':'comments'} to compact.`):false;
   }
-  const target=$(id);
+  const target=$(id!) as HTMLButtonElement;
   if(target.disabled) return refuse(`${first.raw} isn’t available right now.`);
   draft.value=name==='new'?'':rest; // Nothing typed after a command is lost.
   persistDraft();editing=false;draft.blur();resize();
-  target.onclick();
+  (target.onclick as ()=>unknown)();
   if(name==='new' && rest) {draft.value=rest;persistDraft();resize();}
   return true;
 }
@@ -99,16 +99,16 @@ function tokenAtCaret() {
   const before=draft.value.slice(0,end),match=/^\/\S*$/.exec(before) || /(?:^|\s)([$@][^\s"]*)$/.exec(before);
   if(!match) return null;
   const raw=match[1] ?? match[0];
-  return {sigil:raw[0],query:raw.slice(1),start:end-raw.length,end};
+  return {sigil:raw[0]!,query:raw.slice(1),start:end-raw.length,end};
 }
-function offered(sigil,query) {
+function offered(sigil: string,query: string): Suggestion[] {
   if(sigil==='@') return (fileSearch.files || []).map(path=>({path}));
   const skills=offers.skills.map(s=>({...s,skill:true,symbol:'starOn'}));
   if(sigil==='$') return fuzzyFilter(query,skills,item=>item.name);
   const own=appCommands(),taken=new Set(APP_COMMANDS.map(c=>c.name));
   return fuzzyFilter(query,[...own,...[...offers.commands.map(c=>({...c,symbol:'terminal'})),...skills].filter(c=>!taken.has(c.name))],item=>item.name);
 }
-function suggestNote(sigil,query) {
+function suggestNote(sigil: string,query: string) {
   const files=sigil==='@';
   if(phase==='choose') return files?'Choose a harness first to search files.':sigil==='$'?'Choose a harness first to see its skills.':'';
   const {state,error}=files?fileSearch:offers;
@@ -129,8 +129,8 @@ function updateSuggest() {
   }
   const same=suggestion && suggestion.sigil===token.sigil && suggestion.query===token.query;
   // Each key fires both input and selectionchange. Paint once.
-  if(same && suggestion.start===token.start && suggestion.end===token.end && lists===offers && search===fileSearch) return;
-  suggestion={...token,index:same?suggestion.index:0};
+  if(same && suggestion!.start===token.start && suggestion!.end===token.end && lists===offers && search===fileSearch) return;
+  suggestion={...token,index:same?suggestion!.index:0};
   renderSuggest();
 }
 function hideSuggest() {
@@ -140,12 +140,12 @@ function hideSuggest() {
   draft.removeAttribute('aria-activedescendant');
 }
 function renderSuggest() {
-  const {sigil,query}=suggestion,list=$('suggest'),items=suggestion.items=offered(sigil,query),note=suggestNote(sigil,query);
-  suggestion.index=Math.min(suggestion.index,Math.max(0,items.length-1));
+  const {sigil,query}=suggestion!,list=$('suggest'),items=suggestion!.items=offered(sigil,query),note=suggestNote(sigil,query);
+  suggestion!.index=Math.min(suggestion!.index,Math.max(0,items.length-1));
   list.replaceChildren(...items.map((item,i)=>{
     const folder=item.path?.endsWith('/'),parts=item.path?.replace(/\/$/,'').split('/');
-    const title=parts?parts.pop():item.name,note=parts?parts.join('/'):item.description;
-    const option=row(parts?(folder?'folder':'file'):item.symbol,title,note,()=>pickSuggestion(item));
+    const title=parts?parts.pop()!:item.name!,note=parts?parts.join('/'):item.description;
+    const option=row(parts?(folder?'folder':'file'):item.symbol!,title,note!,()=>pickSuggestion(item));
     if(item.skill && sigil==='/') option.append(el('em','','Skill'));
     option.id='suggest-'+i;option.tabIndex=-1;option.setAttribute('role','option');
     option.onmousedown=e=>e.preventDefault(); // Keep the keyboard open.
@@ -157,35 +157,35 @@ function renderSuggest() {
 }
 function markSuggestion() {
   const options=$('suggest').querySelectorAll('button');
-  options.forEach((option,i)=>option.setAttribute('aria-selected',String(i===suggestion.index)));
-  const active=options[suggestion.index];
+  options.forEach((option,i)=>option.setAttribute('aria-selected',String(i===suggestion!.index)));
+  const active=options[suggestion!.index];
   if(active) draft.setAttribute('aria-activedescendant',active.id);else draft.removeAttribute('aria-activedescendant');
   return active;
 }
-function pickSuggestion(item) {
-  const {sigil,start,end}=suggestion,name=item.path ?? item.name,text=draft.value;
+function pickSuggestion(item: Suggestion) {
+  const {sigil,start,end}=suggestion!,name=(item.path ?? item.name)!,text=draft.value;
   const raw=sigil+(/\s/.test(name)?`"${name}"`:name);
   const after=/\s/.test(text[end] || '')?text[end]:' ';
   if(text.length-(end-start)+raw.length+1>64000) return toast('Message would exceed 64,000 characters.');
   picks.set(raw,item.path?'file':item.skill?'skill':item.button || item.name==='compact'?'app':'command');
-  store('picks:'+current.session,JSON.stringify([...picks]));
+  store('picks:'+current!.session,JSON.stringify([...picks]));
   draft.setRangeText(raw+after,start,after===text[end]?end+1:end,'end');
-  draft.focus();draft.oninput();
+  draft.focus();(draft.oninput as ()=>unknown)();
 }
 // Hardware keyboards. Returns whether the picker used the key.
-function suggestKey(e) {
+function suggestKey(e: KeyboardEvent) {
   if(!suggestion || $('suggest').hidden || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return false;
-  const {items,index}=suggestion,step={ArrowDown:1,ArrowUp:-1}[e.key];
+  const {items,index}=suggestion as TokenAtCaret & {index: number; items: Suggestion[]},step={ArrowDown:1,ArrowUp:-1}[e.key as 'ArrowUp'];
   if(e.key==='Escape') {dismissed=suggestion.start;hideSuggest();}
   else if(!items.length) return false;
   else if(step) {
     suggestion.index=(index+step+items.length)%items.length;
     markSuggestion()?.scrollIntoView?.({block:'nearest'});
-  } else if((e.key==='Enter' || e.key==='Tab') && !e.shiftKey) pickSuggestion(items[index]);
+  } else if((e.key==='Enter' || e.key==='Tab') && !e.shiftKey) pickSuggestion(items[index]!);
   else return false;
   e.preventDefault();return true;
 }
-function offersResult(e) {
+function offersResult(e: BridgeEvent) {
   if(e.id!==offers.id) return;
   const lists=JSON.stringify([offers.skills,offers.commands]),known=offers.kept;
   offers={...offers,state:e.error?'error':'ready',error:e.error};
@@ -198,9 +198,9 @@ function offersResult(e) {
   paintPills();
   if(suggestion && suggestion.sigil!=='@') {const top=$('suggest').scrollTop;renderSuggest();$('suggest').scrollTop=top;}
 }
-function filesResult(e) {
+function filesResult(e: BridgeEvent) {
   if(e.id!==fileSearch.id) return;
-  fileSearch={...fileSearch,state:e.error?'error':'ready',error:e.error,files:e.files || []};
+  fileSearch={...fileSearch,state:e.error?'error':'ready',error:e.error,files:(e.files || []) as unknown as string[]};
   if(suggestion?.sigil==='@') renderSuggest();
 }
 function setupSuggest() {

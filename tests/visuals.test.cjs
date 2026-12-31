@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const {read} = require('../android/runtime/source.cjs');
-const asset = name => fs.readFileSync(path.join(__dirname, '../android/assets', name), 'utf8');
+const {asset} = require('../android/web/source.cjs');
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
 // The render tools with the parts of the bridge they use.

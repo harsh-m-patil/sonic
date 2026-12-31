@@ -1,34 +1,55 @@
 'use strict';
 // GitHub for the open thread's project, on its own page: the branch, pull requests and issues.
 // Browsing happens on the page. Anything that changes GitHub is written or confirmed in a sheet.
-let githubState=null; // {account} or {error}, for Settings.
-let githubFrom=null,githubTimer,githubStack=[],githubTabs={};
-const githubCalls=new Map(); // Request -> what to do with its answer.
+let githubState: GitHubState | null=null; // {account} or {error}, for Settings.
+let githubFrom: PageMark | null=null,githubTimer: number | undefined,githubStack: GhScreen[]=[],githubTabs: GhTabs={};
+// Each call says what its own answer looks like.
+const githubCalls=new Map<string, {done(e: any): unknown; fail(error: string, e: BridgeEvent): unknown}>(); // Request -> what to do with its answer.
 const githubOpen=()=>!$('repo').hidden;
-function githubCall(type,props,done,fail) {githubCalls.set(rpc(type,props),{done,fail});}
-function githubResult(e) {
-  const call=githubCalls.get(e.id);
-  if(!e.stale) githubCalls.delete(e.id); // Saved data comes first, and the refreshed answer follows.
-  if(call) {if(e.kind==='error') call.fail(e.error,e);else call.done(e);}
+function githubCall<T=GhData>(type: string,props: object,done: (e: T)=>unknown,fail: (error: string, e: BridgeEvent)=>unknown) {githubCalls.set(rpc(type,props),{done,fail});}
+function githubResult(e: BridgeEvent) {
+  const call=githubCalls.get(e.id!);
+  if(!e.stale) githubCalls.delete(e.id!); // Saved data comes first, and the refreshed answer follows.
+  if(call) {if(e.kind==='error') call.fail(e.error!,e);else call.done(e);}
 }
 // Requests from a runtime that stopped are never answered.
-function dropGithub() {clearTimeout(githubTimer);dropGithubDiffs();githubCalls.clear();githubState=null;githubStack=[];githubTabs={};}
+// Reads are only for what is on screen, so they are dropped with it, and give up if no answer comes.
+// Changes use githubCall: GitHub makes them either way, so their outcome is always reported.
+const GITHUB_WAIT='200 seconds'; // Longer than the runtime gives Git.
+const githubReads=new Set<()=>unknown>();
+// `done` gets every answer: saved data comes first, and the wait goes on for the fresh one.
+function githubRead<T=GhData>(type: string,props: object,done: (e: T)=>unknown,fail: (error: string)=>unknown) {
+  const answer=Effect.callback<void>(resume=>{
+    const id=rpc(type,props);
+    githubCalls.set(id,{
+      done:(e: T & GhData)=>{if(!e.stale) resume(Effect.void);done(e);},
+      fail:error=>{resume(Effect.void);fail(error);}
+    });
+    return Effect.sync(()=>githubCalls.delete(id));
+  });
+  const fiber=Effect.runFork(answer.pipe(Effect.timeoutOrElse({duration:GITHUB_WAIT,
+    orElse:()=>Effect.sync(()=>fail('GitHub took too long to answer.'))})));
+  const drop=()=>fiber.interruptUnsafe();
+  githubReads.add(drop);fiber.addObserver(()=>githubReads.delete(drop));
+}
+function dropGithubReads() {for(const drop of githubReads) drop();}
+function dropGithub() {dropGithubReads();clearTimeout(githubTimer);dropGithubDiffs();githubCalls.clear();githubState=null;githubStack=[];githubTabs={};}
 
 // A screen is {props, render}. It keeps its last answer and place, so going back is instant.
 const githubTop=()=>githubStack.at(-1);
-function githubShow(screen,replace) {
-  if(githubTop()) githubTop().top=$('repo').scrollTop;
+function githubShow(screen: GhScreen,replace?: boolean) {
+  if(githubTop()) githubTop()!.top=$('repo').scrollTop;
   if(replace) githubStack.pop();
   githubStack.push(screen);githubPaint();githubLoad(screen);
 }
 // `fresh` asks GitHub again even for data that is seconds old. `quiet` is a refresh nobody asked for.
-function githubLoad(screen=githubTop(),{fresh=false,quiet=false}={}) {
+function githubLoad(screen: GhScreen=githubTop()!,{fresh=false,quiet=false}={}) {
   screen.error='';screen.waiting=true;githubProgress();
   const turn=screen.turn=(screen.turn || 0)+1;
-  const settle=(data,error)=>{
+  const settle=(data: GhData | null,error: string)=>{
     const kept=Object.values(githubTabs).includes(screen);
     if(screen.turn!==turn || !kept && !githubStack.includes(screen)) return;
-    const plain=value=>JSON.stringify({...value,id:0,stale:0,asOf:0}),old=screen.saved;
+    const plain=(value: object)=>JSON.stringify({...value,id:0,stale:0,asOf:0}),old=screen.saved;
     const same=data && plain(data)===plain(screen.data),before=screen.data;
     if(data) {screen.data=data;screen.asOf=data.stale?data.asOf:Date.now();}
     // Say so when what is shown couldn't be refreshed.
@@ -38,34 +59,34 @@ function githubLoad(screen=githubTop(),{fresh=false,quiet=false}={}) {
     if(data?.repo) {
       // The name and counts belong to every tab, also one opened meanwhile.
       Object.assign(githubTabs,{repo:data.repo,url:data.url,counts:data.counts});
-      if(githubTop()?.tabId && screen!==githubTop()) {githubTop().top=$('repo').scrollTop;githubPaint();}
+      if(githubTop()?.tabId && screen!==githubTop()) {githubTop()!.top=$('repo').scrollTop;githubPaint();}
     }
     if(screen!==githubTop() || (same || error && screen.data) && old===screen.saved) return;
     if(error && screen.data && !quiet) toast(error);
     if(data && githubOpen() && old===screen.saved && githubKeepFiles(screen,before)) return;
     screen.top=githubOpen()?$('repo').scrollTop:screen.top;githubPaint();
   };
-  githubCall('github',{...screen.props,...(fresh && {fresh}),...(quiet && {quiet})},e=>settle(e,''),error=>settle(null,error));
+  githubRead('github',{...screen.props,...(fresh && {fresh}),...(quiet && {quiet})},e=>settle(e,''),error=>settle(null,error));
 }
-function githubProgress() {$('repo').classList.toggle('updating',!!githubTop()?.waiting && !!githubTop().data);}
+function githubProgress() {$('repo').classList.toggle('updating',!!githubTop()?.waiting && !!githubTop()!.data);}
 // Keeps the page current while it is on screen, more often while something runs. Nothing polls otherwise.
 function githubWatch() {
   clearTimeout(githubTimer);
   const data=githubTop()?.data;if(!data) return;
-  const {pull}=data,running=pull?.checks==='running' || Array.isArray(pull?.checks) && pull.checks.some(c=>c.state==='running') || data.items?.some(item=>item.checks==='running');
+  const {pull}=data,running=pull?.checks==='running' || Array.isArray(pull?.checks) && pull.checks.some((c: GhCheck)=>c.state==='running') || data.items?.some((item: GhRow)=>item.checks==='running');
   githubTimer=setTimeout(()=>{
     if(!githubOpen()) return;
-    if(document.visibilityState==='hidden' || sheet || githubTop().waiting || githubTop().pick || githubTop().reply) return githubWatch();
+    if(document.visibilityState==='hidden' || sheet || githubTop()!.waiting || githubTop()!.pick || githubTop()!.reply) return githubWatch();
     githubLoad(githubTop(),{quiet:true});
   },running?15000:60000);
 }
 function githubPaint() {
-  const screen=githubTop(),root=$('repo').querySelector('.page'),body=el('div','gh-body');
+  const screen=githubTop()!,root=$('repo').querySelector('.page')!,body=el('div','gh-body');
   dropGithubDiffs();
   root.replaceChildren(githubBar(screen),body);
   if(screen.tabId && githubTabs.repo) body.append(githubRootTabs(screen.tabId));
   githubProgress();
-  if(screen.saved) body.append(el('p','gh-hint',`Couldn’t refresh. Showing what was saved ${githubAgo(screen.asOf)}.`));
+  if(screen.saved) body.append(el('p','gh-hint',`Couldn’t refresh. Showing what was saved ${githubAgo(screen.asOf!)}.`));
   if(screen.data) screen.render(body,screen.data,screen);
   else if(screen.error) {
     body.append(githubBlank('warningIcon','Couldn’t load this',screen.error),button('Try again',()=>{githubLoad(screen);githubPaint();}));
@@ -78,7 +99,7 @@ function githubPaint() {
   drawGithubDiffs();
   $('repo').scrollTop=screen.top || 0;
 }
-function githubBar(screen) {
+function githubBar(screen: GhScreen) {
   const bar=el('header'),back=button('',githubBack,'settings-back'),title=el('div','gh-heading');
   back.setAttribute('aria-label','Back');back.append(icon('right'));bar.append(back,title);
   const [owner,name]=(githubTabs.repo || '').split('/'),url=screen.link?.(screen.data) || !screen.link && githubTabs.url;
@@ -87,14 +108,14 @@ function githubBar(screen) {
   else if(name) title.append(el('small','',screen.title?`${owner}/${name}`:owner),el('b','',screen.title || name));
   else title.append(el('b','','GitHub'));
   if(url) {
-    const out=button('',()=>Device.openUrl(url),'icon-btn');out.setAttribute('aria-label','Open on GitHub');out.append(icon('external'));bar.append(out);
+    const out=button('',()=>Device.openUrl!(url),'icon-btn');out.setAttribute('aria-label','Open on GitHub');out.append(icon('external'));bar.append(out);
   }
   return bar;
 }
 function showGithub() {
   githubFrom=leavingPage();close();githubStack=[];githubTabs={};page('repo');githubTab('branch');
 }
-function closeGithub() {clearTimeout(githubTimer);dropGithubDiffs();githubStack=[];returnToPage(githubFrom);}
+function closeGithub() {dropGithubReads();clearTimeout(githubTimer);dropGithubDiffs();githubStack=[];returnToPage(githubFrom!);}
 function githubBack() {
   if(githubStack.length<2) return closeGithub();
   githubStack.pop();githubPaint();githubLoad();
@@ -104,62 +125,62 @@ function githubSettings() {closeGithub();openSettings();showSettings('github');}
 function githubReload() {close();if(githubOpen()) githubLoad();}
 
 // Sheets.
-function githubSheet(title,...nodes) {modal('github',title);panel.append(...nodes.filter(Boolean));}
+function githubSheet(title: string,...nodes: (Node | false | null | undefined | '')[]) {modal('github',title);panel.append(...nodes.filter(Boolean) as Node[]);}
 // Runs one action from its button. What was typed stays if it fails.
-function githubDo(control,waiting,props,done) {
+function githubDo<T=GhData>(control: HTMLButtonElement,waiting: string,props: object,done: (e: T)=>unknown) {
   const label=control.textContent,here=()=>sheet==='github' && panel.contains(control);
   if(control.nextElementSibling?.classList.contains('error')) control.nextElementSibling.remove();
-  const enable=on=>{for(const other of panel.querySelectorAll('button')) other.disabled=!on;};
+  const enable=(on: boolean)=>{for(const other of panel.querySelectorAll('button')) other.disabled=!on;};
   enable(false);control.textContent=waiting;
-  githubCall('github',props,e=>{if(here()) {enable(true);done(e);} else if(githubOpen()) githubLoad();},error=>{
+  githubCall<T>('github',props,e=>{if(here()) {enable(true);done(e);} else if(githubOpen()) githubLoad();},error=>{
     if(!here()) return toast(error);
     enable(true);control.textContent=label;
     const problem=el('p','error',error);problem.setAttribute('role','alert');control.after(problem);
   });
 }
-const githubField=(tag,label,value='')=>{
-  const field=el(tag);field.value=value;field.placeholder=label;field.setAttribute('aria-label',label);
+const githubField=<K extends 'input' | 'textarea'>(tag: K,label: string,value: string | undefined='')=>{
+  const field=el(tag) as HTMLElementTagNameMap[K] & {rows: number};field.value=value;field.placeholder=label;field.setAttribute('aria-label',label);
   if(tag==='textarea') {field.rows=5;field.className='gh-text';}
   return field;
 };
-function githubChoice(label,options,chosen,pick) {
+function githubChoice<T>(label: string,options: [value: T, text: string][],chosen: T,pick: (value: T)=>unknown) {
   const group=el('div','line appearance-segments');
   group.setAttribute('role','group');group.setAttribute('aria-label',label);
   for(const [value,text] of options) {
-    const option=button(text,()=>{for(const b of group.children) press(b,b===option);pick(value);},'');
+    const option=button(text,()=>{for(const b of Array.from(group.children)) press(b,b===option);pick(value);},'');
     press(option,value===chosen);group.append(option);
   }
   return group;
 }
 
 // Parts.
-const PULL_STATES={open:['Open','ghPull'],draft:['Draft','ghDraft'],merged:['Merged','ghMerged'],closed:['Closed','ghClosedPull']};
-const ISSUE_STATES={open:['Open','ghIssue'],completed:['Closed','doneIcon'],skipped:['Not planned','ghSkipped']};
-const CHECK_STATES={passed:['Passed','doneIcon'],failed:['Failed','ghFailed'],running:['Running','ghRunning']};
-const githubStateOf=(kind,state)=>(kind==='pull'?PULL_STATES:ISSUE_STATES)[state] || PULL_STATES.closed;
+const PULL_STATES: Record<string, [name: string, symbol: string]>={open:['Open','ghPull'],draft:['Draft','ghDraft'],merged:['Merged','ghMerged'],closed:['Closed','ghClosedPull']};
+const ISSUE_STATES: Record<string, [name: string, symbol: string]>={open:['Open','ghIssue'],completed:['Closed','doneIcon'],skipped:['Not planned','ghSkipped']};
+const CHECK_STATES: Record<CheckState, [name: string, symbol: string]>={passed:['Passed','doneIcon'],failed:['Failed','ghFailed'],running:['Running','ghRunning']};
+const githubStateOf=(kind: string,state: string)=>(kind==='pull'?PULL_STATES:ISSUE_STATES)[state] || PULL_STATES.closed!;
 // An icon in its state's color. The words beside it say the same.
-function githubMark(symbol,tone) {const mark=el('span','gh-mark');mark.dataset.tone=tone;mark.append(icon(symbol));return mark;}
-function githubPill(kind,state) {
+function githubMark(symbol: string,tone: string) {const mark=el('span','gh-mark');mark.dataset.tone=tone;mark.append(icon(symbol));return mark;}
+function githubPill(kind: string,state: string) {
   const [name,symbol]=githubStateOf(kind,state),pill=el('span','gh-pill');
   pill.dataset.tone=state;pill.append(icon(symbol),name);return pill;
 }
-function githubAgo(time) {
+function githubAgo(time: number) {
   const minutes=Math.floor((Date.now()-time)/60000);
   if(minutes<1) return 'now';
   if(minutes<60) return minutes+'m ago';
   if(minutes<1440) return Math.floor(minutes/60)+'h ago';
   if(minutes<43200) return Math.floor(minutes/1440)+'d ago';
   const at=new Date(time);
-  return new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',...(at.getFullYear()!==new Date().getFullYear() && {year:'numeric'})}).format(at);
+  return new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',...(at.getFullYear()!==new Date().getFullYear() && {year:'numeric' as const})}).format(at);
 }
-function githubAvatar(name) {
+function githubAvatar(name: string) {
   const face=el('span','gh-avatar',name.slice(0,1).toUpperCase());face.setAttribute('aria-hidden','true');
-  face.dataset.slot=[...name].reduce((sum,c)=>sum+c.codePointAt(0),0)%8+1;
+  face.dataset.slot=[...name].reduce((sum,c)=>sum+c.codePointAt(0)!,0)%8+1+'';
   // The letter stays until the photo arrives, and for good if it never does.
   const photo=el('img');photo.alt='';photo.onload=()=>face.classList.add('photo');photo.onerror=()=>photo.remove();
   photo.src='https://github.com/'+encodeURIComponent(name)+'.png?size=64';face.append(photo);return face;
 }
-function githubLabels(labels) {
+function githubLabels(labels: GhLabel[]) {
   const wrap=el('span','gh-labels');
   for(const {name,color} of labels) {
     const label=el('span','gh-label',name);
@@ -168,14 +189,14 @@ function githubLabels(labels) {
   }
   return wrap;
 }
-function githubBlank(symbol,title,note) {
+function githubBlank(symbol: string,title: string,note?: string) {
   const box=el('div','empty');box.append(icon(symbol),el('b','',title));if(note) box.append(el('p','',note));return box;
 }
-function githubMarkdown(body) {
+function githubMarkdown(body: string) {
   const article=el('article','answer');markdown(article,body.replace(/<!--[\s\S]*?-->/g,'').trim());return article;
 }
-const githubCard=(...nodes)=>{const card=el('section','gh-card');card.append(...nodes.filter(Boolean));return card;};
-function githubRow(item,kind) {
+const githubCard=(...nodes: (Node | false)[])=>{const card=el('section','gh-card');card.append(...nodes.filter(Boolean) as Node[]);return card;};
+function githubRow(item: GhRow,kind: 'pull' | 'issue') {
   const [state,symbol]=githubStateOf(kind,item.state);
   const link=button('',()=>githubItem(kind,item.number),'gh-row'),text=el('span','gh-row-text'),meta=el('span','gh-meta');
   meta.append(el('span','',`#${item.number} · ${item.author} · ${githubAgo(item.updated)}`));
@@ -194,7 +215,7 @@ function githubRow(item,kind) {
   const mark=githubMark(symbol,item.state);mark.setAttribute('role','img');mark.setAttribute('aria-label',state);
   link.append(mark,text,side);return link;
 }
-function githubTabBar(label,tabs,chosen,pick) {
+function githubTabBar<T>(label: string,tabs: [id: T, name: string, count?: number | null][],chosen: T,pick: (id: T)=>unknown) {
   const bar=el('div','gh-tabs');bar.setAttribute('role','group');bar.setAttribute('aria-label',label);
   for(const [id,name,count] of tabs) {
     const tab=button(name,()=>pick(id),'');
@@ -205,23 +226,23 @@ function githubTabBar(label,tabs,chosen,pick) {
 }
 
 // The three pages under the repository's name.
-function githubTab(id) {
+function githubTab(id: GhTabId) {
   if(githubTop()?.tabId===id && githubTop()===githubTabs[id]) return githubLoad(githubTop(),{fresh:true}); // Tapping the open tab refreshes it.
   githubShow(githubTabs[id] ||= id==='branch'?{tabId:id,props:{action:'overview'},render:githubBranch}:
     {tabId:id,props:{action:id,state:'open'},render:githubList},true);
 }
-function githubRootTabs(chosen) {
+function githubRootTabs(chosen: GhTabId) {
   const {counts}=githubTabs;
-  return githubTabBar('GitHub',[['branch','Branch'],['pulls','Pull requests',counts?.pulls],['issues','Issues',counts?.issues]],chosen,githubTab);
+  return githubTabBar<GhTabId>('GitHub',[['branch','Branch'],['pulls','Pull requests',counts?.pulls],['issues','Issues',counts?.issues]],chosen,githubTab);
 }
 // One line of the branch's progress towards being merged.
-function githubStep(tone,symbol,title,note,action) {
+function githubStep(tone: string,symbol: string,title: string,note?: string,action?: (()=>unknown) | '') {
   const step=action?button('',action,'gh-step'):el('div','gh-step'),text=el('span','gh-row-text');
   text.append(el('b','',title));if(note) text.append(el('span','gh-meta',note));
   step.append(githubMark(symbol,tone),text);if(action) step.append(icon('right'));
   return step;
 }
-function githubBranch(body,e) {
+function githubBranch(body: HTMLElement,e: GhBranch) {
   if(e.setup) return githubSetup(body,e);
   const {pull}=e,merged=pull?.state==='merged',main=e.branch===e.defaultBranch;
   const title=el('div','gh-branch'),name=el('b','',e.branch || 'No branch checked out');
@@ -234,11 +255,11 @@ function githubBranch(body,e) {
     githubStep(e.unpushed?'running':'draft','up',e.unpushed?plural(e.unpushed,'commit')+' to push':'Not on GitHub yet'));
   if(pull) {
     const [state,symbol]=PULL_STATES[pull.state];
-    const note={passed:'Checks passed',failed:'Checks failed',running:'Checks running'}[pull.checks];
-    steps.append(githubStep(pull.state,symbol,pull.title,[`#${pull.number} ${state.toLowerCase()} ${githubAgo(pull.updated)}`,pull.state==='open' && note].filter(Boolean).join(' · '),()=>githubItem('pull',pull.number)));
+    const note={passed:'Checks passed',failed:'Checks failed',running:'Checks running'}[pull.checks!];
+    steps.append(githubStep(pull.state,symbol!,pull.title,[`#${pull.number} ${state.toLowerCase()} ${githubAgo(pull.updated)}`,pull.state==='open' && note].filter(Boolean).join(' · '),()=>githubItem('pull',pull.number)));
   } else if(e.own) steps.append(githubStep('draft','ghPull','No pull request yet',e.ahead===0?`No commits that aren’t in ${e.defaultBranch}`:''));
   body.append(githubCard(title,steps));
-  const push=(text,action)=>{
+  const push=(text: string,action: string)=>{
     const go=button(text,()=>{
       const send=button('Push',()=>githubDo(send,'Pushing…',{action},githubReload),'gh-go');
       githubSheet('Push '+e.branch+'?',el('p','',`This sends your commits to ${e.repo}.`),send);
@@ -252,8 +273,8 @@ function githubBranch(body,e) {
   if(merged) body.append(el('p','gh-hint','This branch is already merged. Start a new one for further work.'));
   else if(main && !e.empty) body.append(el('p','gh-hint','Switch to another branch to create a pull request.'));
 }
-function githubSetup(body,{setup,name}) {
-  const blank=(title,note)=>body.append(githubBlank('provider-github',title,note));
+function githubSetup(body: HTMLElement,{setup,name}: GhBranch) {
+  const blank=(title: string,note: string)=>body.append(githubBlank('provider-github',title,note));
   if(setup==='account') {blank('Connect GitHub','See pull requests, checks and issues for this project.');body.append(button('Connect GitHub',githubSettings,'primary'));return;}
   if(setup==='git') return blank('Not a Git repository','GitHub needs a project that uses Git.');
   if(setup==='elsewhere') return blank('Not on github.com','This project’s remote is somewhere else.');
@@ -265,23 +286,23 @@ function githubSetup(body,{setup,name}) {
     githubSheet('Publish to GitHub',field,githubChoice('Who can see it',[[false,'Private'],[true,'Public']],open,value=>{open=value;}),send);
   },'gh-go'));
 }
-function githubCreate(e) {
+function githubCreate(e: GhBranch) {
   const title=githubField('input','Title',e.title),body=githubField('textarea','Description',e.body),target=githubField('input','Base branch',e.defaultBranch);
   target.autocapitalize='off';target.spellcheck=false;
   let draftPull=false;
-  const send=button(e.unpushed===0?'Create pull request':'Push and create',()=>githubDo(send,'Creating…',{action:'create',title:title.value,body:body.value,base:target.value,draft:draftPull},
+  const send=button(e.unpushed===0?'Create pull request':'Push and create',()=>githubDo<{number: number}>(send,'Creating…',{action:'create',title:title.value,body:body.value,base:target.value,draft:draftPull},
     ({number})=>{close();githubItem('pull',number);}),'gh-go');
   const into=el('label','gh-into');into.append(el('span','',`${e.branch} into`),target);
   githubSheet('New pull request',title,body,into,githubChoice('Status',[[false,'Ready for review'],[true,'Draft']],draftPull,value=>{draftPull=value;}),
     el('p','settings-note','Opens in '+e.repo+'.'),send);
 }
-function githubList(body,e,screen) {
+function githubList(body: HTMLElement,e: GhList,screen: GhScreen) {
   const {action,state}=screen.props,kind=action==='pulls'?'pull':'issue',what=kind==='pull'?'pull requests':'issues';
   const bar=el('div','gh-filter');
-  for(const [id,name,count] of [['open','Open',e.open],['closed','Closed',e.closed]]) {
+  for(const [id,name,count] of [['open','Open',e.open],['closed','Closed',e.closed]] as const) {
     const option=button(`${name} `,()=>{
       if(id===state) return;
-      githubTabs[action]={tabId:action,props:{action,state:id},render:githubList};githubTab(action);
+      const tab=action as 'pulls' | 'issues';githubTabs[tab]={tabId:tab,props:{action,state:id},render:githubList};githubTab(tab);
     },'');
     option.append(el('span','gh-count',String(count)));press(option,id===state);bar.append(option);
   }
@@ -295,23 +316,23 @@ function githubList(body,e,screen) {
 }
 function githubNewIssue() {
   const title=githubField('input','Title'),body=githubField('textarea','Description');
-  const send=button('Create issue',()=>githubDo(send,'Creating…',{action:'create_issue',title:title.value,body:body.value},({number})=>{close();githubItem('issue',number);}),'gh-go');
+  const send=button('Create issue',()=>githubDo<{number: number}>(send,'Creating…',{action:'create_issue',title:title.value,body:body.value},({number})=>{close();githubItem('issue',number);}),'gh-go');
   githubSheet('New issue',title,body,send);
 }
 
 // One pull request or issue.
-function githubItem(kind,number) {
+function githubItem(kind: 'pull' | 'issue',number: number) {
   githubShow({props:{action:kind,number},title:'#'+number,tab:'talk',link:data=>data?.[kind].url,
     render:(body,e,screen)=>kind==='pull'?githubPull(body,e.pull,screen):githubIssue(body,e.issue)});
 }
-function githubHead(body,item,kind,detail) {
+function githubHead(body: HTMLElement,item: GhItem,kind: string,detail: Node) {
   const head=el('div','gh-head'),line=el('div','gh-status');
   line.append(githubPill(kind,item.state),detail);
   head.append(el('h1','',item.title),line);
   if(item.labels.length) head.append(githubLabels(item.labels));
   body.append(head);
 }
-function githubComment(entry,note='') {
+function githubComment(entry: GhEntry,note='') {
   const box=el('section','gh-comment'),top=el('div','gh-comment-top');
   top.append(githubAvatar(entry.author),el('b','',entry.author),el('small','',[note,githubAgo(entry.time)].filter(Boolean).join(' · ')));
   box.append(top);
@@ -321,25 +342,25 @@ function githubComment(entry,note='') {
   }
   return box;
 }
-const REVIEWS={APPROVED:['approved these changes','doneIcon','passed'],CHANGES_REQUESTED:['requested changes','ghFailed','failed'],
+const REVIEWS: Record<string, [words: string, symbol: string, tone: string]>={APPROVED:['approved these changes','doneIcon','passed'],CHANGES_REQUESTED:['requested changes','ghFailed','failed'],
   DISMISSED:['had a review dismissed','ghSkipped','draft'],COMMENTED:['reviewed','eye','draft']};
-function githubTalk(body,item) {
+function githubTalk(body: HTMLElement,item: GhItem) {
   const talk=el('div','gh-timeline');
   talk.append(githubComment({author:item.author,time:item.created,body:item.body.replace(/<!--[\s\S]*?-->/g,'').trim() || '*No description.*'},'opened this'));
-  if(item.earlier) talk.append(button(plural(item.earlier,'earlier comment')+' on GitHub',()=>Device.openUrl(item.url),'preview-link'));
+  if(item.earlier) talk.append(button(plural(item.earlier,'earlier comment')+' on GitHub',()=>Device.openUrl!(item.url),'preview-link'));
   for(const entry of item.talk) {
     if(entry.review) {
-      const [words,symbol,tone]=REVIEWS[entry.review] || REVIEWS.COMMENTED,line=el('div','gh-event'),text=el('span');
+      const [words,symbol,tone]=REVIEWS[entry.review] || REVIEWS.COMMENTED!,line=el('div','gh-event'),text=el('span');
       text.append(el('b','',entry.author),` ${words} `,el('small','',githubAgo(entry.time)));
       line.append(githubMark(symbol,tone),text);talk.append(line);
-      if(!entry.body.trim() && !entry.lines.length) continue;
+      if(!entry.body.trim() && !entry.lines!.length) continue;
     }
     talk.append(githubComment(entry));
   }
   body.append(talk);
 }
 // Always in reach: write something, and the less common actions.
-function githubDock(body,item,kind,more) {
+function githubDock(body: HTMLElement,item: GhItem,kind: string,more: SheetAction[]) {
   const dock=el('div','gh-dock'),write=button(kind==='pull' && ['open','draft'].includes(item.state)?'Comment or review…':'Add a comment…',()=>githubWrite(item,kind),'gh-write');
   dock.append(write);
   if(more.length) {
@@ -349,7 +370,7 @@ function githubDock(body,item,kind,more) {
   }
   body.append(dock);
 }
-function githubToggle(item,kind) {
+function githubToggle(item: GhItem,kind: string): SheetAction[] {
   if(!item.viewerCanUpdate || item.state==='merged') return [];
   const open=['open','draft'].includes(item.state),name=kind==='pull'?'pull request':'issue',verb=open?'Close':'Reopen';
   return [[open?kind==='pull'?'ghClosedPull':'doneIcon':'undoIcon',`${verb} ${name}`,'',()=>{
@@ -357,21 +378,21 @@ function githubToggle(item,kind) {
     githubSheet(`${verb} #${item.number}?`,el('p','',item.title),go);
   },open?'danger':'']];
 }
-function githubIssue(body,issue) {
+function githubIssue(body: HTMLElement,issue: GhItem) {
   githubHead(body,issue,'issue',el('small','',`${issue.author} opened this ${githubAgo(issue.created)}`));
   githubTalk(body,issue);
   githubDock(body,issue,'issue',githubToggle(issue,'issue'));
 }
-const githubPullTabs=(pull,screen)=>githubTabBar('Pull request',[['talk','Conversation',pull.talk.length+pull.earlier || null],['checks','Checks',pull.checks.length+pull.hiddenChecks],['files','Files',pull.changedFiles]],
+const githubPullTabs=(pull: GhPull,screen: GhScreen)=>githubTabBar('Pull request',[['talk','Conversation',pull.talk.length+pull.earlier! || null],['checks','Checks',pull.checks.length+pull.hiddenChecks],['files','Files',pull.changedFiles]],
   screen.tab,id=>{if(screen.tab!==id) {screen.tab=id;screen.top=id==='files'?0:$('repo').scrollTop;githubPaint();}});
 // New comments and checks leave the open diffs alone. Only the tabs show them.
-function githubKeepFiles(screen,before) {
-  const now=screen.data?.pull,tabs=$('repo').querySelector('.gh-tabs');
+function githubKeepFiles(screen: GhScreen,before: any) {
+  const now: any=screen.data?.pull,tabs=$('repo').querySelector('.gh-tabs');
   if(screen.tab!=='files' || !screen.files?.list || !tabs || !before?.pull || !now) return false;
   if(['headRefOid','baseRefName','title','state','changedFiles','additions','deletions'].some(key=>now[key]!==before.pull[key])) return false;
   tabs.replaceWith(githubPullTabs(now,screen));return true;
 }
-function githubPull(body,pull,screen) {
+function githubPull(body: HTMLElement,pull: GhPull,screen: GhScreen) {
   if(screen.tab!=='files') { // There, the title is in the bar and the room goes to the code.
     const refs=el('small','gh-refs');
     refs.append(el('code','',pull.baseRefName),' ← ',el('code','',pull.headRefName));
@@ -382,32 +403,32 @@ function githubPull(body,pull,screen) {
   if(screen.tab==='talk') {githubTalk(body,pull);body.append(githubMergeBox(pull,()=>{screen.tab='checks';githubPaint();}));}
   else if(screen.tab==='checks') githubChecks(body,pull);
   else githubFiles(body,pull,screen);
-  githubDock(body,pull,'pull',[...(live?[['branch','Check out',`Switch this project to ${pull.headRefName}`,()=>githubCheckout(pull)]]:[]),...githubToggle(pull,'pull')]);
+  githubDock(body,pull,'pull',[...(live?[['branch','Check out',`Switch this project to ${pull.headRefName}`,()=>githubCheckout(pull)] as SheetAction]:[]),...githubToggle(pull,'pull')]);
   githubWriteBar(screen);
 }
-function githubCheckout(pull) {
-  const go=button('Check out',()=>githubDo(go,'Checking out…',{action:'checkout',number:pull.number},({branch})=>{toast('Switched to '+branch);githubReload();}),'primary');
+function githubCheckout(pull: GhPull) {
+  const go=button('Check out',()=>githubDo<{branch: string}>(go,'Checking out…',{action:'checkout',number:pull.number},({branch})=>{toast('Switched to '+branch);githubReload();}),'primary');
   githubSheet('Check out #'+pull.number,el('p','',(pull.isCrossRepository?'This code comes from a fork. Agents and project hooks can run it, so only continue if you trust it. ':'')+
     'This switches the project’s folder to the pull request’s branch, for every thread that uses it.'),go);
 }
-const MERGE_STATES={CLEAN:['passed','doneIcon','No conflicts with the base branch'],HAS_HOOKS:['passed','doneIcon','No conflicts with the base branch'],
+const MERGE_STATES: Record<string, [tone: string, symbol: string, title: string, note?: string]>={CLEAN:['passed','doneIcon','No conflicts with the base branch'],HAS_HOOKS:['passed','doneIcon','No conflicts with the base branch'],
   UNSTABLE:['running','warningIcon','Can be merged, but some checks haven’t passed'],BEHIND:['running','warningIcon','Behind the base branch'],
   BLOCKED:['failed','ghFailed','Merging is blocked','Reviews or required checks are missing'],DIRTY:['failed','ghFailed','Conflicts with the base branch','Resolve them before merging'],
   DRAFT:['draft','ghDraft','Still a draft','Drafts can’t be merged'],UNKNOWN:['running','ghRunning','Checking for conflicts…']};
-const MERGE_METHODS={SQUASH:['Squash and merge','One commit with all the changes'],MERGE:['Create a merge commit','Keeps every commit'],REBASE:['Rebase and merge','Every commit, without a merge commit']};
-function githubMergeBox(pull,showChecks) {
-  const box=el('section','gh-merge'),line=([tone,symbol,title,note],action)=>box.append(githubStep(tone,symbol,title,note,action));
+const MERGE_METHODS: Record<string, [title: string, note: string]>={SQUASH:['Squash and merge','One commit with all the changes'],MERGE:['Create a merge commit','Keeps every commit'],REBASE:['Rebase and merge','Every commit, without a merge commit']};
+function githubMergeBox(pull: GhPull,showChecks: ()=>unknown) {
+  const box=el('section','gh-merge'),line=([tone,symbol,title,note]: [string, string, string, string?],action?: ()=>unknown)=>box.append(githubStep(tone,symbol,title,note,action));
   box.dataset.tone=pull.state;
-  if(pull.state==='merged') {line(['merged','ghMerged',`Merged${pull.mergedBy?' by '+pull.mergedBy:''}`,`${plural(pull.commits,'commit')} into ${pull.baseRefName} · ${githubAgo(pull.ended)}`]);return box;}
+  if(pull.state==='merged') {line(['merged','ghMerged',`Merged${pull.mergedBy?' by '+pull.mergedBy:''}`,`${plural(pull.commits,'commit')} into ${pull.baseRefName} · ${githubAgo(pull.ended!)}`]);return box;}
   if(pull.state==='closed') {line(['closed','ghClosedPull','Closed without merging',pull.ended?githubAgo(pull.ended):'']);return box;}
-  const review={APPROVED:['passed','doneIcon','Approved'],CHANGES_REQUESTED:['failed','ghFailed','Changes requested'],REVIEW_REQUIRED:['running','eye','Review required']}[pull.reviewDecision];
+  const review=({APPROVED:['passed','doneIcon','Approved'],CHANGES_REQUESTED:['failed','ghFailed','Changes requested'],REVIEW_REQUIRED:['running','eye','Review required']} as Record<string, [string, string, string]>)[pull.reviewDecision!];
   if(review) line(review);
   if(pull.checks.length) {
-    const count=state=>pull.checks.filter(c=>c.state===state).length,failed=count('failed'),running=count('running');
+    const count=(state: CheckState)=>pull.checks.filter(c=>c.state===state).length,failed=count('failed'),running=count('running');
     line([failed?'failed':running?'running':'passed',failed?'ghFailed':running?'ghRunning':'doneIcon',failed?plural(failed,'failing check'):running?plural(running,'check')+' running':'All checks have passed',
       `${count('passed')} of ${pull.checks.length} passed`],showChecks);
   }
-  line(MERGE_STATES[pull.mergeStateStatus] || MERGE_STATES.UNKNOWN);
+  line(MERGE_STATES[pull.mergeStateStatus] || MERGE_STATES.UNKNOWN!);
   if(!pull.canMerge) return box;
   const actions=el('div','gh-merge-actions');box.append(actions);
   if(pull.state==='draft') {
@@ -425,14 +446,14 @@ function githubMergeBox(pull,showChecks) {
   if(!['BLOCKED','DIRTY'].includes(pull.mergeStateStatus)) actions.append(button('Merge pull request',()=>githubMerge(pull),pull.viewerCanEnableAutoMerge?'secondary':'gh-go'));
   return box;
 }
-function githubMerge(pull,later=false) {
+function githubMerge(pull: GhPull,later=false) {
   let method=pull.method;
   const go=button('',()=>githubDo(go,'Merging…',{action:later?'auto_merge':'merge',number:pull.number,method,sha:pull.headRefOid},
     ()=>{toast(later?'Auto-merge is on':'Merged');githubReload();}),'gh-go');
   const options=pull.methods.map(id=>{
-    const option=row('ghMerged',...MERGE_METHODS[id],()=>{method=id;paint();});option.dataset.method=id;return option;});
+    const option=row('ghMerged',...MERGE_METHODS[id]!,()=>{method=id;paint();});option.dataset.method=id;return option;});
   const paint=()=>{
-    go.textContent=later?'Merge when ready':MERGE_METHODS[method][0];
+    go.textContent=later?'Merge when ready':MERGE_METHODS[method]![0];
     for(const option of options) press(option,option.dataset.method===method);
   };
   paint();
@@ -440,7 +461,7 @@ function githubMerge(pull,later=false) {
   githubSheet(later?'Merge when ready':'Merge #'+pull.number,el('p','',`${pull.title}, into ${pull.baseRefName}.`),...options,
     state && state[0]!=='passed' && el('p','settings-note',state[2]+'.'),go);
 }
-function githubWrite(item,kind) {
+function githubWrite(item: GhItem,kind: string) {
   const review=kind==='pull' && ['open','draft'].includes(item.state),body=githubField('textarea','Write in Markdown');
   let event='';
   const send=button('Send',()=>githubDo(send,'Sending…',event?{action:'review',event,number:item.number,sha:item.headRefOid,body:body.value}:
@@ -450,12 +471,12 @@ function githubWrite(item,kind) {
     review && !item.viewerDidAuthor && githubChoice('Kind',[['','Comment'],['APPROVE','Approve'],['REQUEST_CHANGES','Request changes']],event,value=>{event=value;}),send);
   body.focus();
 }
-function githubChecks(body,pull) {
+function githubChecks(body: HTMLElement,pull: GhPull) {
   if(!pull.checks.length) return void body.append(githubBlank('doneIcon','No checks','Nothing has run for the latest commit.'));
   const order={failed:0,running:1,passed:2},card=githubCard();
   for(const check of [...pull.checks].sort((a,b)=>order[a.state]-order[b.state])) {
     const [name,symbol]=CHECK_STATES[check.state];
-    card.append(githubStep(check.state,symbol,check.name,name,check.url && (()=>Device.openUrl(check.url))));
+    card.append(githubStep(check.state,symbol,check.name,name,check.url && (()=>Device.openUrl!(check.url!))));
   }
   body.append(card);
   if(pull.hiddenChecks) body.append(el('p','gh-hint',`${pull.hiddenChecks} more on GitHub.`));
@@ -463,7 +484,7 @@ function githubChecks(body,pull) {
 // Settings → GitHub.
 function githubAccount(action='status',value='') {
   if(action!=='status') {githubState=null;forgetKept('github');}
-  githubCall('github_account',{action,value},e=>{
+  githubCall<GitHubState>('github_account',{action,value},e=>{
     // The same answer again must not redraw a page where a token is being typed.
     const next={account:e.account},same=JSON.stringify(githubKnown())===JSON.stringify(next);
     githubState=next;keep('github',next);if(!same) refreshSettings('github');
@@ -472,7 +493,7 @@ function githubAccount(action='status',value='') {
   if(action!=='status') refreshSettings('github');
 }
 // This launch's answer, or the last one until it arrives.
-const githubKnown=()=>githubState || kept('github');
+const githubKnown=(): GitHubState | null | undefined=>githubState || kept('github');
 const githubStatus=()=>{const known=githubKnown();return !known?'':known.error?'Needs attention':known.account?.login || 'Not connected';};
 function githubPage() {
   const known=githubKnown();
@@ -480,7 +501,7 @@ function githubPage() {
   const {account,error}=known,source=account?.source || known.source,termux=termuxRuntime(),nodes=[];
   if(error) nodes.push(el('p','error',error),button('Check again',()=>{githubState=null;refreshSettings('github');githubAccount();}));
   if(account) nodes.push(settingsGroup(plainRow('provider-github',account.login,
-    {sonic:'Token saved in Sonic',env:'Uses GH_TOKEN',gh:'Uses your GitHub CLI sign-in'}[source])));
+    {sonic:'Token saved in Sonic',env:'Uses GH_TOKEN',gh:'Uses your GitHub CLI sign-in'}[source as GitHubAccount['source']])));
   if(source==='sonic') nodes.push(button('Remove token',()=>settingsConfirm('Remove this token?','Sonic forgets it. To revoke it, delete it on GitHub too.','Remove',
     ()=>githubAccount('remove'),'secondary danger'),'secondary danger'));
   const field=el('input');field.type='password';field.autocomplete='off';field.autocapitalize='off';field.spellcheck=false;field.maxLength=2048;
@@ -488,7 +509,7 @@ function githubPage() {
   const save=()=>{const value=field.value.trim();if(!value) return field.focus();field.value='';githubAccount('save',value);};
   field.onkeydown=e=>{if(e.key==='Enter') {e.preventDefault();save();}};
   nodes.push(settingsCaption(source==='sonic'?'Replace token':account?'Use a token instead':'Connect with a token'),field,button('Save token',save,'primary'),
-    button('Create a token on GitHub',()=>Device.openUrl('https://github.com/settings/personal-access-tokens/new')),
+    button('Create a token on GitHub',()=>Device.openUrl!('https://github.com/settings/personal-access-tokens/new')),
     settingsNote('Read/write: Contents, Pull requests, Issues. Read: Checks, Commit statuses, Metadata. Publishing: Administration.'));
   if(termux && !account) nodes.push(settingsNote('Or run gh auth login in Termux.'));
   nodes.push(settingsNote('Token is stored unencrypted. Agents’ commands could read it.'));

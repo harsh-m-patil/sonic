@@ -1,9 +1,12 @@
 // Copies the Android app's styles, icons and some of its code so the site matches the app.
 // Run `npm run sync-app` after the app's UI changes.
 import { readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 const assets = new URL('../android/assets/', import.meta.url)
 const out = new URL('./app/', import.meta.url)
-const read = name => readFileSync(new URL(name, assets), 'utf8').replace(/\r\n/g, '\n')
+// Scripts are written in android/web, and copied here without their types.
+const { asset } = createRequire(import.meta.url)('../android/web/source.cjs')
+const read = name => (name.endsWith('.js') ? asset(name) : readFileSync(new URL(name, assets), 'utf8')).replace(/\r\n/g, '\n')
 const write = (name, text) => writeFileSync(new URL(name, out), text)
 const css = (read('style.css') + read('terminal.css') + read('editor.css'))
   .replace(/@font-face\s*\{[^}]*\}\s*/g, '') // The site already loads the same fonts.

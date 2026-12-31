@@ -1,26 +1,26 @@
 'use strict';
 // @pierre/words turns Markdown into HTML, raw HTML in it included. The page's security
 // policy keeps scripts and event handlers in it from running.
-const pendingMarkdownImages=new Map();
+const pendingMarkdownImages=new Map<string, HTMLImageElement>();
 // The only pictures loaded over the network. index.html and MainActivity allow the same hosts.
 const GITHUB_IMAGE=/^https:\/\/(?:github\.com|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.githubusercontent\.com)\//i;
-function localImageRef(href) {
+function localImageRef(href: string) {
   if(GITHUB_IMAGE.test(href)) return 'github';
   if(!href || /^javascript:/i.test(href) || /^https?:\/\//i.test(href)) return '';
   if(/^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(href)) return 'data';
   if(/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) return '';
   return 'file';
 }
-function queueMarkdownImage(img,href) {
+function queueMarkdownImage(img: HTMLImageElement,href: string) {
   if(phase!=='ready' || !current) {
     img.replaceWith(el('span','markdown-image',`[Image: ${img.alt || 'image'}]`));return;
   }
   pendingMarkdownImages.set(rpc('artifact',{path:href}),img);
 }
-function markdownImageResult(e) {
-  const img=pendingMarkdownImages.get(e.id);
+function markdownImageResult(e: BridgeEvent) {
+  const img=pendingMarkdownImages.get(e.id!);
   if(!img) return false;
-  pendingMarkdownImages.delete(e.id);
+  pendingMarkdownImages.delete(e.id!);
   if(e.error || e.kind==='error') {
     img.replaceWith(el('span','markdown-image',`[Image: ${img.alt || 'image'}]`));return true;
   }
@@ -32,9 +32,9 @@ function markdownImageResult(e) {
 }
 // Fits the parsed HTML to the app: code gets its copy button and colors, links are
 // copied rather than followed, and pictures in the workspace are read from it.
-function dressMarkdown(root,allowPreview,streaming) {
+function dressMarkdown(root: ParentNode,allowPreview: boolean,streaming: boolean) {
   for(const pre of root.querySelectorAll('pre')) {
-    const code=pre.querySelector('code'),text=(code || pre).textContent.replace(/\n$/,'');
+    const code=pre.querySelector('code'),text=(code || pre).textContent!.replace(/\n$/,'');
     const language=/(?:^|\s)language-(\S+)/.exec(code?.getAttribute('class') || '')?.[1] || 'CODE';
     const box=block(language,text,allowPreview);
     if(language.toLowerCase()==='mermaid') {
@@ -44,7 +44,7 @@ function dressMarkdown(root,allowPreview,streaming) {
         render.title='Diagram exceeds the 32,000 character limit';
         box.append(el('p','notice','Diagram too large to preview (32,000 character limit).'));
       }
-      box.firstElementChild.append(render);
+      box.firstElementChild!.append(render);
     }
     pre.replaceWith(box);
   }
@@ -68,26 +68,26 @@ function dressMarkdown(root,allowPreview,streaming) {
     else {image.removeAttribute('src');image.alt=alt;queueMarkdownImage(image,src);}
   }
   for(const check of root.querySelectorAll('li>input[type=checkbox], li>p>input[type=checkbox]')) {
-    check.closest('li').setAttribute('class','task-item');
+    check.closest('li')!.setAttribute('class','task-item');
     check.setAttribute('aria-label',check.hasAttribute('checked')?'Completed':'Not completed');
   }
   for(const table of root.querySelectorAll('table')) {
     const wrap=el('div','markdown-table');table.replaceWith(wrap);wrap.append(table);
   }
-  for(const cell of root.querySelectorAll('th[align],td[align]')) cell.style.textAlign=cell.getAttribute('align');
+  for(const cell of root.querySelectorAll<HTMLElement>('th[align],td[align]')) cell.style.textAlign=cell.getAttribute('align')!;
 }
 // `streaming` is a reply still being written.
-function markdown(node, body, allowPreview=false, streaming=false) {
+function markdown(node: HTMLElement, body: string | undefined,  allowPreview=false, streaming=false) {
   node.classList.add('markdown');
   try {
     // Nothing loads or runs inside a template, so it is fitted to the app before it shows.
-    const parsed=el('template');parsed.innerHTML=SonicWords.html(body,streaming);
+    const parsed=el('template');parsed.innerHTML=SonicWords.html(body!,streaming);
     const root=parsed.content || parsed;
     dressMarkdown(root,allowPreview,streaming);
     // Paragraphs keep their own line breaks, so the newlines of the HTML itself would show twice.
     for(const br of root.querySelectorAll('br')) {
-      const next=br.nextSibling;if(next?.nodeType===3) next.textContent=next.textContent.replace(/^\n/,'');
+      const next=br.nextSibling;if(next?.nodeType===3) next.textContent=next.textContent!.replace(/^\n/,'');
     }
-    node.replaceChildren(...[...root.childNodes].filter(child=>child.nodeType!==3 || child.textContent.trim()));
+    node.replaceChildren(...[...root.childNodes].filter(child=>child.nodeType!==3 || child.textContent!.trim()));
   } catch {node.replaceChildren(el('p','',body));}
 }

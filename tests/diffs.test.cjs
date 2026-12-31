@@ -37,7 +37,7 @@ test('only complete conflicts count', () => {
 });
 test('every language the app names is coloured by the bundled highlighter', async () => {
   const syntax = vm.createContext({window: {}});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../android/assets/syntax.js'), 'utf8')+';globalThis.names=[...new Set(Object.values(LANG_EXT))];globalThis.named=normalizeLanguage', syntax);
+  vm.runInContext(['effect.js','syntax.js'].map(require('../android/web/source.cjs').asset).join('\n')+';globalThis.names=[...new Set(Object.values(LANG_EXT))];globalThis.named=normalizeLanguage', syntax);
   await context.SonicDiffs.prepare();
   const coloured = (code, lang) => context.SonicDiffs.tokens(code, lang).some(line => line.some(token => token.color.includes('--hl-')));
   assert.equal(syntax.named('JS'), 'javascript');assert.equal(syntax.named('Output'), '');

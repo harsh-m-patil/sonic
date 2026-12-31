@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
-const asset = name => fs.readFileSync(path.join(__dirname, name.startsWith('vendor/') ? '../build/web-assets' : '../android/assets', name), 'utf8');
+const {asset} = require('../android/web/source.cjs');
 const html = asset('index.html');
-const source = ['vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -2596,6 +2596,34 @@ test('saved GitHub data shows at once, then refreshes, and says when it could no
   tap('Issues');assert.equal(last().fresh,true,'tapping the open tab refreshes');
   answer({...list('Refreshed'),stale:true,asOf:Date.now()-7200000});emit('error',{command:'github',id:last().id,error:'No connection'});
   assert.match(text(),/Couldn’t refresh. Showing what was saved 2h ago.*Refreshed/);
+});
+
+// Timers the test fires itself, so it can let a request go unanswered.
+function slowGithub() {
+  const timers=new Map();let next=0;
+  const ui=app([],false,undefined,{setTimeout:(run,ms)=>{timers.set(++next,{run,ms});return next;},clearTimeout:id=>timers.delete(id)});
+  ui.start();ui.$('more').click();ui.$('github').click();
+  const waits=()=>[...timers.values()].filter(timer=>timer.ms===200000);
+  return {...ui,waits,late:()=>{for(const [id,timer] of [...timers]) if(timer.ms===200000) {timers.delete(id);timer.run();}},
+    answer:data=>ui.emit('github',{id:said(ui.sent,'github').id,...data}),text:()=>ui.$('repo').textContent,toasted:()=>ui.$('toast').textContent};
+}
+
+test('a GitHub page that never answers says so, and can be tried again',()=>{
+  const {$,sent,answer,text,waits,late}=slowGithub();
+  const first=said(sent,'github');assert.equal(waits().length,1);
+  late();
+  assert.match(text(),/GitHub took too long to answer/);assert(!$('repo').classList.contains('updating'));
+  [...$('repo').querySelectorAll('button')].find(b=>b.textContent==='Try again').click();
+  assert.notEqual(said(sent,'github').id,first.id);
+  answer(branchPage({}));assert.match(text(),/No pull request yet/);assert.equal(waits().length,0,'an answer ends the wait');
+});
+
+test('saved GitHub data keeps waiting for the fresh answer, and closing the page drops the wait',()=>{
+  const {$,answer,text,waits}=slowGithub();
+  answer(branchPage({stale:true,asOf:1}));assert.equal(waits().length,1);
+  $('repo').querySelector('.settings-back').click();
+  assert($('repo').hidden);assert.equal(waits().length,0);
+  answer(branchPage({branch:'later'}));assert.doesNotMatch(text(),/later/);
 });
 
 const pullFile=props=>({path:'src/a.js',status:'modified',additions:2,deletions:1,patch:'@@ -10,2 +10,3 @@ run()\n same\n-old\n+new\n+more',...props});

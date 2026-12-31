@@ -57,6 +57,8 @@ test-deps:
 	bun install --cwd $(ROOT)/android/runtime --frozen-lockfile --ignore-scripts
 	node $(ROOT)/android/runtime/node_modules/typescript/bin/tsc -p $(ROOT)/android/runtime
 	node $(ROOT)/android/runtime/build.mjs
+	node $(ROOT)/android/runtime/node_modules/typescript/bin/tsc -p $(ROOT)/android/web
+	node $(ROOT)/android/web/build.mjs
 	bash $(ROOT)/tools/npm-cached.sh $(ROOT)/build/test-deps install --ignore-scripts linkedom@0.18.15
 	bash $(ROOT)/tools/npm-cached.sh $(ROOT)/build/durable install --ignore-scripts --save-exact \
 		@earendil-works/pi-coding-agent@1.11.0 \

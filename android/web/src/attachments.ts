@@ -1,8 +1,8 @@
 'use strict';
 // Keep image bytes out of WebView localStorage and scoped to the open thread.
-let images=[], importing=false;
+let images: PromptImage[]=[], importing=false;
 const imageLimit=3;
-function photo(image,index,removable) {
+function photo(image: PromptImage,index: number,removable: boolean) {
   const box=el('div','photo'),thumb=el('img'),label=`Image ${index+1}`;
   thumb.alt=label;thumb.loading='lazy';thumb.src=`data:${image.mimeType};base64,${image.data}`;
   const view=button('',()=>{
@@ -16,7 +16,7 @@ function photo(image,index,removable) {
   }
   return box;
 }
-function userMessage({body,images,imageCount,timestamp,history}) {
+function userMessage({body,images,imageCount,timestamp,history}: Partial<ChatRow>) {
   const wrap=el('div','user-turn');
   const time=messageTime({timestamp,history});
   const node=el('div','user');
@@ -30,16 +30,16 @@ function userMessage({body,images,imageCount,timestamp,history}) {
   return wrap;
 }
 // Comments on lines of code, made in the editor and sent with the next message.
-let notes=[]; // {id, path, old, side, line, end, quote, body}. side 'old' is a removed line.
+let notes: Note[]=[]; // {id, path, old, side, line, end, quote, body}. side 'old' is a removed line.
 function loadNotes() {
-  try {notes=JSON.parse(localStorage.getItem('notes:'+current.session) || '[]');} catch {notes=[];}
+  try {notes=JSON.parse(localStorage.getItem('notes:'+current!.session) || '[]');} catch {notes=[];}
 }
-function setNotes(next) {
+function setNotes(next: Note[]) {
   notes=next;if(current) store('notes:'+current.session,notes.length?JSON.stringify(notes):'');
   setImages(images);
 }
-const notePlace=({path,line,end})=>`${path}:${line}${end>line?'-'+end:''}`;
-function noteChip(note) {
+const notePlace=({path,line,end}: Note)=>`${path}:${line}${end>line?'-'+end:''}`;
+function noteChip(note: Note) {
   const box=el('div','note-chip'),place=base(notePlace(note));
   const view=button('',()=>openEditor({path:note.path,old:note.old,line:note.line,diff:note.side==='old'}),'');
   view.setAttribute('aria-label',`Comment on ${place}: ${note.body}`);
@@ -48,16 +48,16 @@ function noteChip(note) {
   remove.setAttribute('aria-label','Remove comment on '+place);remove.append(icon('cross'));
   box.append(view,remove);return box;
 }
-function withNotes(message) {
+function withNotes(message: string) {
   if(!notes.length) return message;
   const list=notes.map((note,i)=>{
-    const lines=note.quote.split('\n'),shown=lines.slice(0,8).map(line=>'> '+line.slice(0,200));
+    const lines=note.quote.split('\n'),shown=lines.slice(0,8).map((line: string)=>'> '+line.slice(0,200));
     if(lines.length>8) shown.push('> …');
     return `${i+1}. ${notePlace(note)}${note.side==='old'?' (removed, numbered as in the last commit)':''}\n${shown.join('\n')}\n${note.body}`;
   });
   return [message,'Address these review comments:',...list].filter(Boolean).join('\n\n');
 }
-function setImages(next) {
+function setImages(next: PromptImage[]) {
   images=next;
   const tray=$('attachments');tray.replaceChildren(...images.map((image,i)=>photo(image,i,true)),...notes.map(noteChip));
   if(importing) tray.append(el('small','','Loading…'));
@@ -68,7 +68,7 @@ function beginImport() {
   importing=true;setImages(images);return true;
 }
 function pasteClipboard() {if(beginImport()) Device.paste(epoch);}
-function attachmentResult(e) {
+function attachmentResult(e: Partial<BridgeEvent>) {
   if(!importing || e.epoch!==epoch) return;
   importing=false;
   if(e.error) toast(e.error);
@@ -123,7 +123,7 @@ function setupAttachments() {
       bitmap=await createImageBitmap(file);
       const canvas=el('canvas'),scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
       canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-      const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+      const ctx=canvas.getContext('2d')!;ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
       ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
       for(const quality of [.9,.75,.55]) {
         const data=canvas.toDataURL('image/jpeg',quality).split(',')[1];
