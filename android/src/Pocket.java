@@ -42,7 +42,9 @@ public final class Pocket extends Application {
     private final HashMap<String,String> results=new HashMap<>();
     private final HashMap<String,JSONObject> newThreads=new HashMap<>();
     boolean running() {return !runs.isEmpty();}
+    java.util.Map<String,Boolean> runs() {return runs;}
     Routines routines;
+    Widgets widgets; // On the home screen.
     private final HashMap<String,String> routineRuns=new HashMap<>(); // Session -> routine.
     private final ArrayList<String> due=new ArrayList<>(); // Waiting for the runtime.
     private boolean signingIn;
@@ -90,8 +92,14 @@ public final class Pocket extends Application {
         notifications.createNotificationChannel(new NotificationChannel("tasks","Agent activity",NotificationManager.IMPORTANCE_LOW));
         notifications.createNotificationChannel(new NotificationChannel("alerts","Results and approvals",NotificationManager.IMPORTANCE_DEFAULT));
         routines=new Routines(this);
+        widgets=new Widgets(this);
         routines.interrupted();
         routines.rearm(false);
+        widgets.draw(); // They may still show a task from before Android ended Sonic.
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        widgets.draw();
     }
     Notification notification(String title,String message,boolean ongoing) {
         Intent intent=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -106,7 +114,7 @@ public final class Pocket extends Application {
     }
     void visible(boolean yes) {
         if(yes) {
-            notifications.cancel(2);notifications.cancel(3);notifications.cancel(4);
+            notifications.cancel(2);notifications.cancel(3);notifications.cancel(4);widgets.seen();
             // Try again here if Android refused while Sonic was in the background.
             if(running() || signingIn) startTaskService();
         }
@@ -116,6 +124,7 @@ public final class Pocket extends Application {
     private void begin(String session) {
         boolean first=!running();
         runs.putIfAbsent(session,false);
+        widgets.begin(session);
         updateWakeLock();
         if(first) startTaskService();
     }
@@ -156,13 +165,16 @@ public final class Pocket extends Application {
         } catch(JSONException e) {return;}
         routines.record(r,session,"running","");
         routineRuns.put(session,id);
+        try {widgets.name(session,new JSONObject().put("title",r.optString("name")).put("harness",r.optString("harness"))
+            .put("project",new File(r.optString("cwd")).getName()).put("time",System.currentTimeMillis()));}
+        catch(JSONException ignored) { /* Names and values are never null. */ }
         routinesChanged();
         begin(session);
         if(current==null) {main.removeCallbacks(retry);retries=0;start();}
         if(connected!=null) send(request);
         else due.add(request);
     }
-    void routinesChanged() {if(ui!=null) ui.emit("{\"kind\":\"routines\"}");}
+    void routinesChanged() {widgets.draw();if(ui!=null) ui.emit("{\"kind\":\"routines\"}");}
     private void routineAlert(JSONObject r,String title,String message) {
         if(ui!=null && ui.visible || !notifications.areNotificationsEnabled()) return;
         notifications.notify(r.optString("id"),5,notification(title+": "+r.optString("name"),message,false));
@@ -179,6 +191,7 @@ public final class Pocket extends Application {
     private void end(String session,boolean error,boolean stopped) {end(session,error,stopped,"");}
     private void end(String session,boolean error,boolean stopped,String note) {
         if(runs.remove(session)==null) return;
+        widgets.end(session,error,stopped,ui!=null && ui.visible);
         String routine=routineRuns.remove(session);
         if(routine!=null) finishRoutine(routine,session,error,stopped,note);
         updateWakeLock();
@@ -241,7 +254,7 @@ public final class Pocket extends Application {
         for(String session:new ArrayList<>(routineRuns.keySet()))
             finishRoutine(routineRuns.remove(session),session,true,reason.isEmpty(),reason);
         if(running()) {
-            runs.clear();updateWakeLock();stopService(new Intent(this,TaskService.class));notifications.cancel(3);
+            runs.clear();widgets.lost();updateWakeLock();stopService(new Intent(this,TaskService.class));notifications.cancel(3);
             if(!reason.isEmpty()) alert(2,"Connection lost",reason);
         }
         if(ui!=null) {
@@ -269,11 +282,12 @@ public final class Pocket extends Application {
                     JSONObject child=e.getJSONObject("thread");
                     String id=child.getString("session");
                     if(ui==null) newThreads.put(id,child);
+                    widgets.name(id,child);
                     if(e.optBoolean("busy")) begin(id);
                     break;
                 case "ready": if(e.optBoolean("busy")) begin(session);break;
                 case "approval":
-                    runs.replace(session,true);updateWakeLock();
+                    runs.replace(session,true);updateWakeLock();widgets.ask(session,e);
                     JSONObject waiting=routines.find(routineRuns.get(session));
                     if(waiting!=null) routineAlert(waiting,"Approval needed","The routine is paused until you answer.");
                     else approvalAlert();
@@ -397,7 +411,7 @@ public final class Pocket extends Application {
                 case "prompt": begin(request.getString("session"));break;
                 case "decision": case "abort":
                     runs.replace(request.getString("session"),false);
-                    updateWakeLock();
+                    updateWakeLock();widgets.draw();
                     if(!runs.containsValue(true)) notifications.cancel(3);
                     break;
             }

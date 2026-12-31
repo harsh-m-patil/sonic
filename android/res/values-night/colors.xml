@@ -2,4 +2,26 @@
   <color name="background">#141414</color>
   <color name="ink">#F2F0EB</color>
   <color name="accent">#94B9F6</color>
+  <color name="widget">#202020</color>
+  <color name="widget_ink">#F4F4F4</color>
+  <color name="widget_dim">#BCBCBC</color>
+  <color name="widget_raised">#303030</color>
+  <color name="widget_press">#24FFFFFF</color>
+  <color name="widget_primary">#89B4FF</color>
+  <color name="widget_on_primary">#0C1424</color>
+  <color name="widget_working">#6FB0FF</color>
+  <color name="widget_waiting">#C79BFF</color>
+  <color name="widget_finished">#6FCF97</color>
+  <color name="widget_failed">#F58A83</color>
+  <color name="widget_dots">#5C5C5C</color>
+  <color name="widget_on_tone">#141414</color>
+  <color name="widget_usage">#338CED</color>
+  <color name="widget_limit">#E76624</color>
+  <color name="widget_limit_two">#9887EF</color>
+  <color name="widget_low">#F0AD3D</color>
+  <color name="cursor_logo">#EDECEC</color>
+  <color name="codex_logo">#EDECEC</color>
+  <color name="opencode_ground">#131010</color>
+  <color name="opencode_fill">#5A5858</color>
+  <color name="opencode_logo">#FFFFFF</color>
 </resources>

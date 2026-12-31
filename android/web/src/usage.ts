@@ -26,7 +26,7 @@ function usageResult(e: BridgeEvent) {
   if(e.error) usageError=e.error;
   else {
     usageData=e as unknown as UsageData;usageError='';
-    keep('usage',{starts:usageStarts,rows:usageData.rows,sessions:usageData.sessions,priced:usageData.priced,skipped:usageData.skipped});
+    keep('usage',{starts:usageStarts,rows:usageData.rows,sessions:usageData.sessions,priced:usageData.priced,skipped:usageData.skipped});tellWidgets();
   }
   if(settingsOpen() && settingsView==='usage') usageFill!();
 }
@@ -139,7 +139,7 @@ function limitsResult(e: BridgeEvent) {
 function keepLimits() {
   if(!limits.agents) return;
   keep('limits',{agents:limits.agents,silent:limits.silent,answers:Object.fromEntries(Object.entries(limits.answers)
-    .filter(([,answer])=>!answer.error).map(([id,{plan,limits:list}])=>[id,{plan,limits:list}]))});
+    .filter(([,answer])=>!answer.error).map(([id,{plan,limits:list}])=>[id,{plan,limits:list}]))});tellWidgets();
 }
 // Another account has its own limits, and its own numbers.
 function forgetLimits(id: string) {

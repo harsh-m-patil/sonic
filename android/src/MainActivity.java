@@ -38,11 +38,14 @@ public final class MainActivity extends Activity {
     private Dictation dictation;
     private boolean imeVisible;
     boolean visible;
+    private String widgetTap; // Waits here until the page is ready for it.
+    private boolean keyboardWanted;
     volatile boolean terminalInput; // Read on the WebView's input thread.
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         pocket=(Pocket)getApplication();
+        if(saved==null) heed(getIntent());
         providers=new ProviderLogin(this,pocket);
         preferences=getPreferences(MODE_PRIVATE);
         dictation=new Dictation(this);
@@ -94,7 +97,7 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
                 if(url.equals(Render.FRAME)) return Render.frame(MainActivity.this);
-                for(String asset:new String[]{"index.html","device.js","effect.js","visuals.js","vendor/words.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","github.js","pull-files.js","attachments.js","inbox.js","login.js","routines.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","changes.js","vendor/diffs.js","vendor/trees.js","onboarding.js","toast.js","dictation.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                for(String asset:new String[]{"index.html","device.js","effect.js","visuals.js","vendor/words.js","vendor/ghostty.js","syntax.js","markdown.js","operations.js","review.js","github.js","pull-files.js","attachments.js","inbox.js","login.js","routines.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","changes.js","vendor/diffs.js","vendor/trees.js","onboarding.js","toast.js","dictation.js","widget.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -112,6 +115,26 @@ public final class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Native(),"Native");
         loadInterface();
+    }
+    // Reopening Sonic from Recents repeats the intent that first started it. That isn't a tap.
+    private void heed(Intent intent) {
+        if((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)!=0) return;
+        String tap=pocket.widgets.tapped(intent);
+        if(tap!=null) synchronized(this) {widgetTap=tap;}
+    }
+    // Comes before onResume, where the page looks for the tap.
+    @Override protected void onNewIntent(Intent intent) {super.onNewIntent(intent);heed(intent);}
+    private synchronized String takeTap() {String tap=widgetTap;widgetTap=null;return tap;}
+    // Android only shows the keyboard for the window in front, and a tap on the widget is still bringing it there.
+    private void showKeyboard() {
+        keyboardWanted=web!=null && !web.hasWindowFocus();
+        if(web==null || keyboardWanted) return;
+        web.requestFocus();
+        web.post(()->{if(web!=null) getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(web,0);});
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if(focused && keyboardWanted) showKeyboard();
     }
     private void loadInterface() {
         try(InputStream in=getAssets().open("index.html")) {
@@ -324,6 +347,13 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void runRoutine(String id) {runOnUiThread(()->pocket.routineDue(id,true));}
         @JavascriptInterface public void connect() {runOnUiThread(()->startLink());}
         @JavascriptInterface public void disconnect() {runOnUiThread(()->pocket.offline(""));}
+        // The home screen widgets: what the page tells them, and the tap that brought you here.
+        @JavascriptInterface public void widgets(String state) {
+            if(state!=null) runOnUiThread(()->pocket.widgets.page(state,visible));
+        }
+        @JavascriptInterface public boolean widgetsShowUsage() {return pocket.widgets.showUsage();}
+        @JavascriptInterface public String widgetTap() {return takeTap();}
+        @JavascriptInterface public void keyboard() {runOnUiThread(()->showKeyboard());}
         @JavascriptInterface public void notifications() {
             runOnUiThread(()->{
                 if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
@@ -382,7 +412,7 @@ public final class MainActivity extends Activity {
         if(web!=null) web.evaluateJavascript("window.resumed?.()",null);
     }
     // Out of sight, the microphone goes off. What was said still reaches the draft.
-    @Override protected void onStop() {visible=false;dictation.stop();pocket.visible(false);super.onStop();}
+    @Override protected void onStop() {visible=keyboardWanted=false;dictation.stop();pocket.visible(false);super.onStop();}
     @Override public void onBackPressed() {
         web.evaluateJavascript("window.goBack && window.goBack()",result->{if(!"true".equals(result)) moveTaskToBack(true);});
     }

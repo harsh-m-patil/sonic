@@ -1,0 +1,19 @@
+<resources>
+  <string name="widget_pill_name" translatable="false">Prompt</string>
+  <string name="widget_pill_about" translatable="false">Start a prompt, and follow what your agents are doing.</string>
+  <string name="widget_inbox_name" translatable="false">Inbox</string>
+  <string name="widget_inbox_about" translatable="false">Your agents, and what waits for you.</string>
+  <string name="widget_status_name" translatable="false">Status</string>
+  <string name="widget_status_about" translatable="false">How many agents are working, or need you.</string>
+  <string name="widget_limits_name" translatable="false">Plan limits</string>
+  <string name="widget_limits_about" translatable="false">How much of your plan is left.</string>
+  <string name="widget_calendar_name" translatable="false">Usage</string>
+  <string name="widget_calendar_about" translatable="false">Tokens per day, over three months.</string>
+  <string name="widget_camp_name" translatable="false">Camp</string>
+  <string name="widget_camp_about" translatable="false">A tent for each agent. The sun sets as your plan runs out.</string>
+  <string name="widget_hint" translatable="false">Ask an agent</string>
+  <string name="widget_dictate" translatable="false">Dictate a prompt</string>
+  <string name="widget_new" translatable="false">New thread</string>
+  <string name="widget_quiet" translatable="false">Nothing running</string>
+  <string name="widget_review" translatable="false">Review</string>
+</resources>

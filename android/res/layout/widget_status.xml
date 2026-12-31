@@ -1,0 +1,11 @@
+<!-- Text in a circle is sized in dp: any larger and it would cross the edge. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent">
+  <ImageView android:id="@+id/widget_dot" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_circle" android:importantForAccessibility="no" />
+  <ImageView android:id="@+id/widget_logo" android:layout_width="58dp" android:layout_height="58dp" android:layout_gravity="center" android:src="@drawable/widget_mark" android:importantForAccessibility="no" />
+  <LinearLayout android:id="@+id/widget_task" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:orientation="vertical" android:gravity="center_horizontal" android:visibility="gone">
+    <TextView android:id="@+id/widget_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false"
+      android:textColor="@color/widget_on_tone" android:textSize="52dp" android:fontFamily="sans-serif-medium" android:letterSpacing="-0.04" />
+    <TextView android:id="@+id/widget_note" android:layout_width="wrap_content" android:layout_height="wrap_content"
+      android:textColor="@color/widget_on_tone" android:textSize="14dp" android:fontFamily="sans-serif-medium" />
+  </LinearLayout>
+</FrameLayout>

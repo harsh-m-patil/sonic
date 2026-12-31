@@ -1,0 +1,5 @@
+<!-- Tinted with the state's color. The size only keeps it round. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+  <size android:width="200dp" android:height="200dp" />
+  <solid android:color="#FFFFFF" />
+</shape>

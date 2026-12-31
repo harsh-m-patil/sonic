@@ -51,6 +51,10 @@ declare global {
     connect(): void;
     disconnect(): void;
     notifications(): void;
+    widgets?(state: string): void;
+    widgetsShowUsage?(): boolean;
+    widgetTap?(): string | undefined;
+    keyboard?(): void;
     termuxState(): string;
     allowTermux(): void;
     setupTermux(): void;

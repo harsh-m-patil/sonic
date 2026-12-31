@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const {asset} = require('../android/web/source.cjs');
 const html = asset('index.html');
-const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','toast.js','dictation.js','app.js','context.js'].map(asset).join('\n');
+const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','toast.js','dictation.js','widget.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -2931,4 +2931,92 @@ test('Settings downloads a speech language, switches to it, and falls back to An
   prefs($,'Delete').click();$('content').querySelector('.danger').click();assert.deepEqual(calls.at(-1),['deleteSpeech','hi-mr-ur']);
   ready.pop();emit('speech_model',{id:'hi-mr-ur',done:true,error:''});
   assert.equal(local.get('dictation'),'');assert(!prefs($,'Delete'));
+});
+
+function widgeted(threads,{tap=null,device={},storage}={}) {
+  const native={tap,told:[],keyboards:0};
+  const ui=app(threads,true,storage,{},{
+    widgets:state=>native.told.push(JSON.parse(state)),keyboard:()=>native.keyboards++,
+    widgetTap:()=>{const {tap}=native;native.tap=null;return tap?JSON.stringify(tap):undefined;},...device});
+  return {...ui,native,told:()=>native.told.at(-1),press(action,session='') {native.tap={action,session};ui.window.resumed();}};
+}
+const widgetThreads=()=>[
+  {cwd:home+'/sonic',session:'kid',title:'Worker',harness:'pi',parent:'fix',time:Date.now()},
+  {cwd:home+'/sonic',session:'fix',title:'Fix login',harness:'claude',time:Date.now()},
+  {cwd:home+'/ledger',session:'csv',title:'Add CSV export',harness:'codex',time:Date.now()-1000}];
+
+test('the widget learns thread names, the open thread and where a prompt would go',()=>{
+  const {told,emit,press,native}=widgeted(widgetThreads());
+  emit('connected',{home});
+  assert.equal(told().hint,'Ask Claude in sonic');assert.equal(told().open,'');
+  assert.equal(told().threads.fix.project,'sonic');assert.equal(told().threads.fix.harness,'claude');assert.equal(told().threads.kid.parent,'fix');
+  press('open','csv');assert.equal(told().open,'csv');
+  const count=native.told.length;press('open','csv');assert.equal(native.told.length,count,'nothing new to tell');
+});
+
+test('a tap on the widget opens its thread, also when it starts Sonic',()=>{
+  const {sent,emit,press,$}=widgeted(widgetThreads(),{tap:{action:'open',session:'csv'}});
+  assert(!sent.some(r=>r.type==='open'),'waits for the runtime');
+  emit('connected',{home});
+  assert.equal(sent.at(-1).type,'open');assert.equal(sent.at(-1).session,'csv');
+  press('open','gone');assert(!$('projects').hidden,'a deleted thread leads to the Inbox');
+});
+
+test('Changes on the widget shows them once the thread is ready',()=>{
+  const {sent,emit,press}=widgeted(widgetThreads());
+  emit('connected',{home});press('changes','fix');
+  assert.equal(sent.at(-1).type,'open');
+  emit('ready');assert.equal(sent.filter(r=>r.type==='changes').length,1);
+  emit('ready');assert.equal(sent.filter(r=>r.type==='changes').length,1);
+});
+
+test('the widget starts a prompt with the last agent and folder',()=>{
+  const {sent,emit,press,native}=widgeted(widgetThreads());
+  emit('connected',{home});press('new');
+  const opened=sent.at(-1);
+  assert.equal(opened.type,'open');assert.equal(opened.cwd,home+'/sonic');assert.equal(opened.harness,'claude');assert.equal(native.keyboards,1);
+  press('new');assert.equal(sent.filter(r=>r.type==='open').length,1,'an unused thread is used again');
+  press('dictate');assert(!sent.some(r=>r.type==='dictate'));
+  emit('ready');assert.equal(sent.filter(r=>r.type==='dictate').length,1);
+});
+
+test('the widget leaves the choice of agent to you if the last one can’t start',()=>{
+  const storage=new Map([['threads',JSON.stringify(widgetThreads())],['agents',JSON.stringify({claude:'signed_out',pi:'ready'})]]);
+  const {sent,emit,press,document}=widgeted([],{storage});
+  emit('connected',{home});press('new');
+  assert(!sent.some(r=>r.type==='open'));assert(document.querySelector('[data-tab=pi]'));
+});
+
+test('without threads the widget starts in the Inbox',()=>{
+  const {told,emit,press,$,native}=widgeted([]);
+  emit('connected',{home});assert.equal(told().hint,'');
+  press('new');assert(!$('projects').hidden);assert.equal(native.keyboards,1);
+});
+
+test('widgets that show usage get it, without asking agents too often',()=>{
+  let shown=false;
+  const threads=widgetThreads(),{told,emit,sent,window}=widgeted(threads,{device:{widgetsShowUsage:()=>shown}});
+  const asked=()=>sent.filter(r=>r.type==='limits' || r.type==='usage');
+  emit('connected',{home});window.resumed();assert.equal(asked().length,0,'no such widget');
+  shown=true;window.resumed();window.resumed();assert.deepEqual(asked().map(r=>r.type),['usage','limits']);
+  const [usage,limits]=asked(),days=usage.starts.length;
+  emit('usage',{id:usage.id,sessions:{},rows:[{day:days-1,harness:'claude',model:'m',input:1,output:2,cacheRead:3,cacheWrite:4,cost:0,unpriced:0}]});
+  assert.equal(told().usage.start,usage.starts[0]);assert.equal(told().usage.days.length,days);assert.equal(told().usage.days.at(-1),10);
+  emit('limits',{id:limits.id,agents:['codex','claude','antigravity','opencode'],silent:[]});
+  emit('limits',{id:limits.id,harness:'codex',limits:[{name:'5 hours',used:5,resets:9}]});
+  emit('limits',{id:limits.id,harness:'opencode',limits:[]});
+  emit('limits',{id:limits.id,harness:'antigravity',error:'No reply'});
+  assert.equal(told().limits.first,'codex','the first that has limits');
+  emit('limits',{id:limits.id,harness:'claude',limits:[{name:'5 hours',used:38,resets:7},{name:'7 days',used:1},{name:'7 days, Opus',used:2}]});
+  assert.equal(told().limits.first,'claude','better the agent you use');
+  assert.deepEqual(told().limits.agents.map(a=>[a.harness,a.windows.map(w=>w.used)]),[['codex',[5]],['claude',[38,1]],['antigravity',[]]]);
+});
+
+test('the other widgets lead to the Inbox, Usage and a routine',()=>{
+  const {emit,press,$}=widgeted(widgetThreads());
+  emit('connected',{home});press('open','csv');assert($('projects').hidden);
+  press('inbox');assert(!$('projects').hidden);
+  press('limits');assert(!$('preferences').hidden);assert.match($('preferences').textContent,/Checking limits/);
+  press('usage');assert(!$('preferences').hidden);assert.match($('preferences').textContent,/Adding up usage/);
+  press('routine','gone');assert(!$('projects').hidden);assert.equal($('sheetTitle').textContent,'Routines');
 });

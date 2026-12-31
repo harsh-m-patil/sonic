@@ -1,0 +1,5 @@
+<!-- Same icon as #mic in assets/index.html. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+  <path android:fillColor="@color/widget_on_primary" android:pathData="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1 -6 0Z" />
+  <path android:strokeColor="@color/widget_on_primary" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4" />
+</vector>

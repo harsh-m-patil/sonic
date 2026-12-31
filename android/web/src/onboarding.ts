@@ -46,6 +46,7 @@ window.resumed=()=>{
   if(!rolling) {
     // You may be back from signing in inside Termux.
     if(settingsOpen()) checkAgents();
+    if(phase!=='offline') {followWidget();refreshWidgets();} // Otherwise once connected.
     return;
   }
   const {at}=rolling;
