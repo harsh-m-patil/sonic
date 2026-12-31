@@ -96,7 +96,6 @@ window.keyboardImage=()=>{
 };
 function setupAttachments() {
   $('attach').onclick=()=>{if(images.length<imageLimit && beginImport()) Device.pickImage(epoch)};
-  $('dictate').onclick=()=>{if(Device.dictate && beginImport()) Device.dictate(epoch)};
   $('attachMenu').onclick=()=>{
     modal('attach','Add');
     const pick=row('photo','Choose image','',()=>{close();$('attach').click()});

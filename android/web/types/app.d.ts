@@ -44,6 +44,8 @@ interface BridgeEvent extends ChatRow, CursorAuth {
   replay?: boolean; skills?: Offer[]; commands?: Offer[];
   // Setting up Termux and Claude.
   stage?: string; line?: string; silent?: boolean; lost?: string; done?: boolean; ok?: boolean; label?: string; status?: ClaudeStatus;
+  // Dictation. `text` won't change any more, `tail` still can; `quiet` is seconds since the last word.
+  tail?: string; quiet?: number; loud?: number; reason?: string; cancelled?: boolean;
   // Usage and plan limits.
   plan?: string; limits?: Limit[]; agents?: string[];
   // GitHub.

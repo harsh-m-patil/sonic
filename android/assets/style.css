@@ -279,7 +279,7 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 [aria-checked=true]>.switch {background:var(--accent);box-shadow:none}
 [aria-checked=true]>.switch::after {transform:translateX(14px);background:var(--bg)}
 .settings-group .row>.setting-value {flex:0 1 auto;max-width:50%;text-align:right;font-size:.875rem;font-weight:400;color:var(--dim)}
-.settings-group .danger,.settings-group .danger>svg {color:var(--red)}
+.settings-group .danger,.settings-group .danger>svg,.settings-group .row>.setting-value.danger {color:var(--red)}
 .agent-row {display:flex;align-items:stretch}
 .agent-row+.agent-row {border-top:1px solid var(--line)}
 .agent-row>.row {flex:1;min-width:0}
@@ -587,6 +587,37 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #activity {padding:12px 0 0;flex:1;font-size:.9375rem;color:var(--dim)}
 #activity i {animation:pulse 900ms ease-in-out infinite alternate}
 @keyframes pulse {to {opacity:.35}}
+
+/* Dictation on this phone: the composer records until it stops. */
+#composer.dictating,#quickComposer.dictating {display:block;background:var(--bg-elevated)}
+.dictating>:not(.dictation) {display:none!important}
+/* The microphone stays laid out but unseen, or it would lose the finger that holds it. */
+.dictating>:is(#dictate,#quickMic) {display:block!important;position:absolute;right:6px;bottom:6px;opacity:0;pointer-events:none}
+#dictate,#quickMic {touch-action:none}
+.dictation-words {min-height:52px;max-height:144px;padding:6px 10px;overflow:auto;overflow-wrap:break-word;line-height:24px;scrollbar-width:none}
+.dictation-tail {color:var(--soft)}
+.dictation-strip {display:flex;align-items:center;gap:8px}
+:is(#composer,#quickComposer) .dictation .icon-btn {background:none;color:var(--dim)}
+.dictation-wave {display:flex;align-items:center;gap:2px;flex:1;height:28px;overflow:hidden}
+.dictation-wave i {flex:1;width:auto;height:100%;max-width:4px;border-radius:2px;background:var(--accent);transform:scaleY(.08);transition:transform 100ms linear}
+.dictation-time {flex:none;font-size:.8125rem;color:var(--dim);font-variant-numeric:tabular-nums}
+/* The ring fills while nobody speaks. Full, the recording ends. */
+:is(#composer,#quickComposer) .dictation .dictation-stop {flex:none;width:44px;height:44px;padding:0;border-radius:50%;color:var(--on-primary);background:radial-gradient(circle,var(--primary) 15.5px,var(--bg-elevated) 16.5px 17px,transparent 17px),conic-gradient(var(--ink) calc(var(--quiet,0)*360deg),transparent 0);-webkit-mask:radial-gradient(circle,#000 19px,transparent 20px);mask:radial-gradient(circle,#000 19px,transparent 20px)}
+.dictation-stop svg {width:15px;height:15px}
+.dictation-slide {display:none;align-items:center;gap:4px;flex:none;padding-left:8px;font-size:.875rem;color:var(--dim);transform:translateX(calc(var(--slide,0)*-.4px));opacity:calc(1 - var(--slide,0)/110)}
+.dictation-slide svg {width:16px;height:16px;transform:rotate(180deg)}
+.dictation.held .dictation-slide {display:flex}
+.dictation.held .dictation-cancel {display:none}
+:is(#composer,#quickComposer) .dictation.held .dictation-stop {-webkit-mask:none;mask:none;background:radial-gradient(circle,var(--primary) 19px,transparent 20px);box-shadow:0 0 0 calc(var(--loud,0)*8px) color-mix(in srgb,var(--primary) 30%,transparent);transition:box-shadow 100ms linear}
+.dictation.held .dictation-stop svg {width:18px;height:18px}
+.dictation-trouble {padding:2px 8px 8px}
+.dictation-trouble b {flex:1;font-size:.9375rem;line-height:1.35}
+.dictation-trouble .line {gap:10px}
+.dictation-trouble .line>svg {flex:none;color:var(--attention)}
+.dictation-trouble p {margin:0 0 12px;font-size:.875rem}
+:is(#composer,#quickComposer) .dictation-trouble .line>button:not(.icon-btn) {flex:1;margin:0;padding-inline:8px;font-size:.875rem}
+:is(#composer,#quickComposer) .dictation-trouble .secondary {background:var(--raised);color:var(--ink)}
+:is(#composer,#quickComposer) .dictation-trouble .primary {background:var(--primary);color:var(--on-primary)}
 
 /* Sheets */
 #veil,#shade {position:fixed;inset:0}

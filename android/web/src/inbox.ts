@@ -549,7 +549,7 @@ function archiveThread(t: Thread) {
   close();
   if(family.some(row=>row.session===current?.session)) {
     // Stop its idle agent session. Opening it again starts a new one.
-    persistDraft();rpc('release');current=null;epoch++;store('active','');
+    leaveDictation();persistDraft();rpc('release');current=null;epoch++;store('active','');
     projects();
   }
   refreshThreadViews();
@@ -722,6 +722,5 @@ function setupInbox() {
       e.preventDefault();chooseWorkspace();
     }
   };
-  $('quickMic').onclick=()=>Device.dictate!(-epoch-1);
   $('quickAdd').onclick=$('quickNext').onclick=chooseWorkspace;
 }

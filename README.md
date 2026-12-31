@@ -29,6 +29,7 @@ Sonic is a native home for coding agents. Pi Durable is built in, and Cursor, Op
 | **Routines** | Run prompts once, on an interval or on a cron schedule. |
 | **Code review** | Browse, edit, search and comment on files and diffs. |
 | **GitHub** | Push, open and review pull requests, and work with issues. |
+| **Dictation** | Talk with Android speech, or offline on the phone with a downloaded model. |
 | **Terminal** | A Termux shell in your home folder or project. |
 | **Visuals** | Charts, diagrams and mockups inside the conversation. |
 | **Usage** | Tokens, estimated cost and plan limits. |

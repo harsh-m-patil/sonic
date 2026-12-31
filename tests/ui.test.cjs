@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const {asset} = require('../android/web/source.cjs');
 const html = asset('index.html');
-const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','toast.js','app.js','context.js'].map(asset).join('\n');
+const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','toast.js','dictation.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -2792,4 +2792,118 @@ test('a published visual shows in the conversation, live and from history',()=>{
   emit('tool',{id:'r4',name:'html_render',label:'Old'});emit('result',{id:'r4',body:`[render:${'b'.repeat(64)}]`});
   emit('error',{command:'render',id:sent.at(-1).id,error:'ENOENT'});
   assert.match(cards()[1].textContent,/no longer available/);
+});
+
+// Dictation.java, as the page sees it.
+function speaker({ready=['en-ru-uk'],language='en'}={}) {
+  const calls=[],models=[['en-ru-uk',33400935,['en','ru','uk']],['hi-mr-ur',31845582,['hi','mr','ur']],['bn',35834382,['bn']]];
+  const local=new Map([['threads','[]'],...(language?[['dictation','phone'],['dictationLanguage',language]]:[])]);
+  const call=name=>(...args)=>{calls.push([name,...args]);};
+  const ui=app([],false,local,{navigator:{languages:['hi-IN']}},{
+    speechModels:()=>JSON.stringify({extra:ready.length?0:1936861,models:models.map(([id,bytes,languages])=>({id,bytes,languages,ready:ready.includes(id)}))}),
+    ...Object.fromEntries(['downloadSpeech','cancelSpeechDownload','deleteSpeech','startDictation','stopDictation','discardDictation'].map(name=>[name,call(name)]))
+  });
+  const id=()=>calls.findLast(c=>c[0]==='startDictation')[1];
+  const say=(state,props)=>ui.emit('dictation',{epoch:id(),state,...props});
+  // A finger on a microphone button.
+  const touch=(mic,type,props={})=>{
+    mic.setPointerCapture=()=>{};
+    const event=new ui.window.Event(type,{bubbles:true});
+    for(const [key,value] of Object.entries({pointerId:1,button:0,clientX:300,timeStamp:0,...props})) Object.defineProperty(event,key,{value});
+    mic.dispatchEvent(event);
+  };
+  const box=()=>ui.document.querySelector('.dictation');
+  return {...ui,ready,calls,say,touch,box,names:()=>calls.map(c=>c[0]),toast:()=>ui.$('toast').textContent};
+}
+
+test('on-device dictation shows words in the composer, adds them to the draft and never sends',()=>{
+  const {$,start,sent,calls,say,box}=speaker();start();
+  $('draft').value='Please';$('dictate').click();
+  assert.deepEqual(calls.at(-1),['startDictation',1,'en-ru-uk','en']);assert($('composer').classList.contains('dictating'));
+  say('listening');assert.match(box().textContent,/Listening/);
+  say('words',{text:'Fix the login',tail:' scr',quiet:.1});assert.match(box().textContent,/^Please Fix the login scr/);
+  assert.equal(box().querySelector('.dictation-tail').textContent,' scr');
+  say('words',{text:'Fix the login screen.',tail:'',quiet:2.3});assert(!calls.some(c=>c[0]==='stopDictation'));
+  say('words',{text:'Fix the login screen.',tail:'',quiet:2.5});assert.equal(calls.at(-1)[0],'stopDictation','silence ends it');
+  assert.equal($('draft').value,'Please');
+  say('done',{text:'Fix the login screen.'});
+  assert.equal($('draft').value,'Please Fix the login screen.');assert(!box());assert(!$('composer').classList.contains('dictating'));
+  assert(!sent.some(r=>r.type==='prompt' || r.type==='dictate'));
+});
+
+test('holding the microphone ignores silence, adds on release and discards on a slide',()=>{
+  const {$,start,say,touch,box,names,calls,toast}=speaker();start();
+  const mic=$('dictate');
+  touch(mic,'pointerdown');say('listening');say('words',{text:'One',tail:'',quiet:30});
+  assert(!names().includes('stopDictation'));
+  touch(mic,'pointermove',{clientX:260});assert(box());
+  touch(mic,'pointerup',{timeStamp:900});mic.click();
+  assert.equal(names().filter(n=>n==='stopDictation').length,1);assert.equal(names().filter(n=>n==='startDictation').length,1);
+  say('done',{text:'One'});assert.equal($('draft').value,'One');
+  touch(mic,'pointerdown');say('listening');say('words',{text:'Two',tail:'',quiet:0});
+  touch(mic,'pointermove',{clientX:200});assert.equal(calls.at(-1)[0],'discardDictation');assert(!box());
+  touch(mic,'pointerup',{timeStamp:900});mic.click();assert(!box(),'letting go does not start another');
+  assert.equal($('draft').value,'One');assert.match(toast(),/discarded/);
+  $('toast').querySelector('.toast-act').click();assert.equal($('draft').value,'One Two');
+  // A quick tap keeps listening.
+  touch(mic,'pointerdown');say('listening');touch(mic,'pointerup',{timeStamp:120});mic.click();assert(box());
+  say('words',{text:'',tail:'',quiet:9});assert(box());say('words',{text:'',tail:'',quiet:10});
+  assert.equal(calls.at(-1)[0],'stopDictation');say('done',{text:''});assert.match(toast(),/Didn’t hear anything/);
+});
+
+test('leaving or going back never loses the draft, and late words from an old take are dropped',()=>{
+  const {$,start,emit,say,box,window,calls}=speaker();start();
+  $('dictate').click();say('listening');say('words',{text:'Keep this',tail:' too',quiet:0});
+  $('menu').click();$('disconnect').click();assert(!box());assert.equal(calls.at(-1)[0],'discardDictation');assert.equal($('draft').value,'Keep this too');
+  emit('dictation',{epoch:1,state:'done',text:'late'});assert.equal($('draft').value,'Keep this too');
+  $('preferences').querySelector('.settings-back').click();window.goBack();
+  $('quickMic').click();assert($('quickComposer').classList.contains('dictating'));say('listening');say('done',{text:'New task'});
+  assert.equal($('quickDraft').value,'New task');
+  $('quickDraft').value='';$('quickMic').click();say('listening');assert(window.goBack());assert(!box());assert(!$('projects').hidden);
+});
+
+test('a dictation that cannot start says why and offers Android speech',()=>{
+  for(const [reason,words] of [['mic',/can’t use the microphone/],['busy',/busy/],['missing',/isn’t downloaded/],['broken',/won’t load/],['unsupported',/doesn’t work/]]) {
+    const {$,start,say,box,sent,local}=speaker();start();
+    $('dictate').click();say('failed',{reason});assert.match(box().textContent,words);
+    [...box().querySelectorAll('button')].find(b=>/Android’s/.test(b.textContent)).click();
+    assert(!box());assert.equal(local.get('dictation'),'');
+    $('dictate').click();assert.equal(sent.at(-1).type,'dictate');
+  }
+  const {$,start,say,box,calls}=speaker();start();
+  $('dictate').click();say('failed',{reason:'broken'});box().querySelector('.primary').click();
+  assert.deepEqual(calls.at(-1),['downloadSpeech','en-ru-uk']);
+});
+
+test('nothing is deleted while a speech language downloads',()=>{
+  const {$,start,emit,say,box,names,toast}=speaker();start();
+  $('dictate').click();say('failed',{reason:'broken'});box().querySelector('.primary').click();
+  $('menu').click();$('disconnect').click();prefs($,'Voice input').click();
+  const remove=()=>{prefs($,'Delete').click();$('content').querySelector('.danger').click();};
+  remove();assert(!names().includes('deleteSpeech'));assert.match(toast(),/Wait for the download/);
+  emit('speech_model',{id:'en-ru-uk',done:true,error:''});assert.match(toast(),/English is ready/);
+  remove();assert.equal(names().at(-1),'deleteSpeech');
+});
+
+test('Settings downloads a speech language, switches to it, and falls back to Android when it is deleted',()=>{
+  const ui=speaker({ready:[],language:''}),{$,emit,calls,ready,local,sent,start}=ui;start();
+  $('dictate').click();assert.equal(sent.at(-1).type,'dictate','Android speech is the default');emit('attachment',{epoch:sent.at(-1).epoch});
+  $('menu').click();$('disconnect').click();
+  assert.match(prefs($,'Voice input').textContent,/Android speech/);prefs($,'Voice input').click();
+  prefs($,'On this phone').click();
+  const hindi=()=>prefs($,'Hindi');
+  assert.match(hindi().textContent,/हिन्दी.*Also adds Marathi, Urdu.*34 MB/);
+  assert($('preferences').textContent.indexOf('Hindi')<$('preferences').textContent.indexOf('All languages'),'the phone’s language is suggested');
+  assert.deepEqual(calls,[]);hindi().click();assert.deepEqual(calls.at(-1),['downloadSpeech','hi-mr-ur']);
+  emit('speech_model',{id:'hi-mr-ur',percent:40});assert.match(hindi().textContent,/40% · Cancel/);
+  prefs($,'Bangla').click();assert.equal(calls.length,1,'one download at a time');
+  hindi().click();assert.equal(calls.at(-1)[0],'cancelSpeechDownload');
+  emit('speech_model',{id:'hi-mr-ur',done:true,cancelled:true,error:''});assert.equal(local.get('dictation'),undefined);
+  hindi().click();emit('speech_model',{id:'hi-mr-ur',done:true,error:'Try later.'});assert.match(ui.toast(),/Couldn’t download Hindi. Try later/);
+  hindi().click();ready.push('hi-mr-ur');emit('speech_model',{id:'hi-mr-ur',done:true,error:''});
+  assert.equal(local.get('dictationLanguage'),'hi');assert.equal(hindi().getAttribute('aria-current'),'true');
+  $('preferences').querySelector('.settings-back').click();
+  prefs($,'Delete').click();$('content').querySelector('.danger').click();assert.deepEqual(calls.at(-1),['deleteSpeech','hi-mr-ur']);
+  ready.pop();emit('speech_model',{id:'hi-mr-ur',done:true,error:''});
+  assert.equal(local.get('dictation'),'');assert(!prefs($,'Delete'));
 });

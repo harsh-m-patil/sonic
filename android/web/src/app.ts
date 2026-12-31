@@ -116,7 +116,7 @@ let preview: AnswerNode | null | undefined, following=true, startupTimer: number
 let thoughtStart: number | null=null, thoughtTimer: number | undefined;
 const tools=operationLog(log,add,previewFile), steering=new Map<string, Payload>();
 let pendingImages: PromptImage[]=[], reconnectImages: {session: string; images: PromptImage[]} | null | undefined, threadTokens=0, outcome='Ready';
-setupAttachments();setupSuggest();setupTerminal();setupEditor();setupToast();
+setupAttachments();setupSuggest();setupTerminal();setupEditor();setupToast();setupDictation();
 function store(key: string, value: string) {
   try {localStorage.setItem(key,value);return;} catch {}
   forgetKept(); // Drafts and threads matter more than saved answers.
@@ -273,7 +273,7 @@ function rpc(type: string, props: object={}) {
 }
 function page(id: string) {
   if(rolling) id='onboard'; // The app loads behind the first run.
-  closeFamily();
+  closeFamily();leaveDictation();
   for(const item of ['setup','projects','chat','shell','editor','preferences','repo','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
   placeToast();
@@ -374,7 +374,7 @@ grip.onpointerup=e=>{
 grip.onlostpointercapture=grip.onpointercancel=e=>{if(drag?.id===e.pointerId) resetDrag()};
 window.goBack=()=>{
   if(sheet){backSheet();return true;}
-  if(closeFamily()) return true;
+  if(closeFamily() || discardDictation()) return true;
   if(rolling) {
     if($('rollBack').hidden) return false;
     $('rollBack').click();return true;
@@ -814,7 +814,7 @@ function openThread(thread: Thread, resume=false, model: Model | null=null) {
   const choosing=!resume && !thread.harness && !thread.title;
   unqueue();
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
-  persistDraft();dropEditor();dropToasts(thread.session);current=thread;epoch++;store('active',JSON.stringify(current));
+  leaveDictation();persistDraft();dropEditor();dropToasts(thread.session);current=thread;epoch++;store('active',JSON.stringify(current));
   const session=current.session;
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
   busy=stopping=false;followUp='';levels=level=null;switching=false;approvals='';syncThought();updateMenu();
@@ -1594,6 +1594,8 @@ window.receive=e=>{
   if(e.kind==='render' || e.kind==='error' && e.command==='render') return visualResult(e);
   if(e.kind==='attachment' && e.epoch===TERMINAL_PASTE) return pasteTerminal(e);
   if(e.kind==='attachment' && e.epoch!<0) return inboxDictation(e);
+  if(e.kind==='dictation') return dictationEvent(e);
+  if(e.kind==='speech_model') return speechModelEvent(e);
   if((standalone() || termuxRuntime()) && (e.kind==='createProject' || (e.kind==='error' && e.command==='createProject'))) return projectResult(e);
   if(isCursorDelivery(e)) {deliverCursorEvent(e);return;}
   if(e.kind==='agy_auth' || e.kind==='error' && e.command==='agy_auth') return agyResult(e);
@@ -1620,7 +1622,7 @@ window.receive=e=>{
       unqueue();replay=null;
       // Keep unsent photos in memory for the same thread across a key change.
       if(standalone() && current && images.length) reconnectImages={session:current.session,images};
-      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();requests.clear();syncThought();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
+      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();requests.clear();syncThought();leaveDictation();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
       if(standalone()) {
