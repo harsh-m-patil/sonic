@@ -7,7 +7,7 @@ const path = require('node:path');
 const assets = path.join(__dirname, '../android/assets');
 const {read} = require('../android/runtime/source.cjs');
 const bridge = read('bridge.ts').replace(/\nmain\(\)[\s\S]*$/, '');
-const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'cursor-sdk.ts', 'opencode-sdk.ts', 'opencode-runtime.ts', 'claude-sdk.ts', 'antigravity-runtime.ts', 'codex-runtime.ts', 'harness.ts', 'subagent.ts', 'renders.ts', 'claude.ts', 'antigravity.ts'].map(read), bridge].join('\n');
+const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'cursor-sdk.ts', 'opencode-sdk.ts', 'opencode-runtime.ts', 'claude-sdk.ts', 'antigravity-runtime.ts', 'codex-runtime.ts', 'harness.ts', 'agents.ts', 'subagent.ts', 'renders.ts', 'claude.ts', 'antigravity.ts'].map(read), bridge].join('\n');
 
 const session = '00000000-0000-4000-8000-000000000001';
 const models = [{value: 'default', displayName: 'Default', supportsEffort: true, supportedEffortLevels: ['low', 'high'], supportsAutoMode: true},

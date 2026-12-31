@@ -53,31 +53,6 @@ export function harnessReady(id: string, login: BridgeLogin | undefined): boolea
   }
 }
 
-type AgentState = 'ready' | 'signed_out' | 'missing';
-// What the app may offer. Looking must not install anything, so an agent that
-// isn't there is `missing` and is never started.
-const harnessStatusEffect = (id: string, {login, cursorAuth, models}: {login?: BridgeLogin; cursorAuth: ReturnType<typeof createCursorAuth>; models(harness: string): Promise<ModelInfo[]>}) => Effect.gen(function*() {
-  if (id === 'cursor') {
-    const {signedIn, sdkReady} = yield* cursorAuth.view;
-    return signedIn ? 'ready' : sdkReady ? 'signed_out' : 'missing';
-  }
-  if (id === 'claude') {
-    const {installed, signedIn} = yield* attempt(() => claudeStatus());
-    return !installed ? 'missing' : signedIn === false ? 'signed_out' : 'ready';
-  }
-  if (!harnessReady(id, login)) return 'missing';
-  if (id === 'opencode') return 'ready'; // Its server is slow to start, and it has free models.
-  if (id === 'antigravity' && !fs.existsSync(agyProfile())) return 'signed_out';
-  return yield* attempt(() => models(id)).pipe(
-    Effect.map(found => found.length ? 'ready' : 'signed_out'),
-    // Anything but a sign-out is for the picker to show, not a reason to hide the agent.
-    Effect.catch(err => Effect.succeed(err instanceof NotSignedIn ? 'signed_out' : 'ready')),
-  );
-}) as Effect.Effect<AgentState, Error>;
-export function harnessStatus(id: string, deps: Parameters<typeof harnessStatusEffect>[1]): Promise<AgentState> {
-  return Effect.runPromise(harnessStatusEffect(id, deps));
-}
-
 // An agent must not start a large download. Setting the harness up once does that.
 const requireHarness = (id: string, deps: SubagentDeps) => Effect.gen(function*() {
   if (!availableHarnesses().includes(id)) return yield* fail(`Unknown harness. Use one of: ${availableHarnesses().join(', ')}.`);
