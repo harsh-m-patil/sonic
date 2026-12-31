@@ -1,6 +1,7 @@
 'use strict';
 // Run from the APK by runtime-loader.cjs. Secrets arrive on stdin.
 // Only the bundled APK runtime owns embedded mode; Termux profiles may export SONIC_*.
+import {harnessStatus, listHarnessModels, openHarness, preloadHarness, ProvidersLive} from './agents.ts';
 import {listAntigravityModels, openAntigravity} from './antigravity.ts';
 import {createAgyAuth} from './antigravity-runtime.ts';
 import {listClaudeModels, openClaude} from './claude.ts';
@@ -14,7 +15,7 @@ import {loadCursorSdkEffect} from './cursor-sdk.ts';
 import {listPiModels, openDurable} from './durable.ts';
 import {githubAccount} from './github.ts';
 import {githubAnswer} from './github-cache.ts';
-import {agentsOff, changeMode, enabledHarnesses, HARNESSES, listHarnessModels, loadAgentsOff, openHarness, preloadHarness, saveAgentsOff} from './harness.ts';
+import {agentsOff, changeMode, enabledHarnesses, HARNESSES, loadAgentsOff, saveAgentsOff} from './harness.ts';
 import {reportLimits} from './limits.ts';
 import {listOpencodeModelsEffect, openOpencode} from './opencode.ts';
 import {acquireOpencodeRuntime, opencodeRuntimeStatus, releaseOpencodeRuntime} from './opencode-runtime.ts';
@@ -22,7 +23,7 @@ import {providerAccounts} from './providers.ts';
 import {loadRender, previewDone, previews} from './renders.ts';
 import {bin, createHash, embedded, execFile, fs, home, net, path, projects, randomUUID, run, spawn} from './runtime-prelude.ts';
 import {anyObject, attempt, attemptSync, decodeJson, enableCodeCache, fail, saveCodeCache, setupProgress, type SonicError, streamOf, trapped} from './sonic-path.ts';
-import {harnessStatus, subagentTitle, untilAborted} from './subagent.ts';
+import {subagentTitle, untilAborted} from './subagent.ts';
 import {openTerminals} from './terminal.ts';
 import {usageReport} from './usage.ts';
 
@@ -418,7 +419,7 @@ const serve = Effect.gen(function*() {
       if(event.kind==='closed') release(thread);
       else if(event.kind==='idle') retire(thread);
     };
-    const runtimeDeps: HarnessDeps = {home,openDurable,openCursor,openOpencode,openClaude,openCodex,openAntigravity,cursorAuth,login,models:(id: string)=>Effect.runPromise(listHarnessModels(id,pickerDeps)),format:{message,text,tool,result,tokens,model}};
+    const runtimeDeps: HarnessDeps = {home,openDurable,openCursor,openOpencode,openClaude,openCodex,openAntigravity,cursorAuth,login,models:(id: string)=>Effect.runPromise(listHarnessModels(id,pickerDeps).pipe(Effect.provide(ProvidersLive))),format:{message,text,tool,result,tokens,model}};
     thread.opening=openHarness(dir,thread,emit,launch,seed,harness,runtimeDeps).then(runtime=>Object.assign(thread,runtime));
     return thread;
   }
@@ -524,7 +525,7 @@ const serve = Effect.gen(function*() {
         for(const thread of threads.values()) if(agentsOff.has(thread.harness)) retire(thread);
       }
       // Opening a thread reports what's wrong.
-      else if(type==='preload') yield* background(preloadHarness(req.harness),()=>{},()=>{});
+      else if(type==='preload') yield* background(preloadHarness(req.harness).pipe(Effect.provide(ProvidersLive)),()=>{},()=>{});
       else if(type==='suggestions') suggestions=req.on!==false;
       else if(type==='routine') yield* background(runRoutine(req),()=>{},err=>send({kind:'error',command:'prompt',session,error:err.message}));
       else if(type==='release') {
@@ -533,14 +534,14 @@ const serve = Effect.gen(function*() {
       }
       else if(type==='harness_models') {
         const {harness}=req;
-        yield* background(listHarnessModels(harness!,pickerDeps),models=>respond({harness,models}),
+        yield* background(listHarnessModels(harness!,pickerDeps).pipe(Effect.provide(ProvidersLive)),models=>respond({harness,models}),
           err=>send({kind:'error',command:type,id,epoch,session,harness,error:err.message}));
       }
       else if(type==='harness_status') {
         // Each answers on its own, so a slow agent doesn't hold back the rest.
         const logged=(work: Effect.Effect<unknown, Error>)=>work.pipe(Effect.catch(err=>Effect.sync(()=>console.error(err.message))));
         yield* Effect.forkDetach(Deferred.await(quiet).pipe(Effect.andThen(Effect.suspend(()=>{
-          const checks=enabledHarnesses().map(harness=>attempt(()=>harnessStatus(harness,{login,cursorAuth,models:id=>Effect.runPromise(listHarnessModels(id,pickerDeps))})).pipe(
+          const checks=enabledHarnesses().map(harness=>attempt(()=>harnessStatus(harness,{login,cursorAuth,models:id=>Effect.runPromise(listHarnessModels(id,pickerDeps).pipe(Effect.provide(ProvidersLive)))})).pipe(
             Effect.map(state=>respond({harness,state}))));
           if(!agentsOff.has('cursor')) checks.push(cursorAuth.view.pipe(Effect.map(cursor=>send({kind:'cursor_auth_status',cursor}))));
           return Effect.all(checks.map(logged),{concurrency:'unbounded',discard:true});
@@ -551,7 +552,7 @@ const serve = Effect.gen(function*() {
       else if(type==='limits') {
         const off=[...agentsOff,...req.off || []];
         const cursor=off.includes('cursor') ? Effect.succeed({}) : cursorAuth.view.pipe(Effect.orElseSucceed(()=>({})));
-        yield* background(cursor.pipe(Effect.flatMap(cursor=>reportLimits({login,cursor,off,fresh:req.fresh},respond))),()=>{},failed);
+        yield* background(cursor.pipe(Effect.flatMap(cursor=>reportLimits({login,cursor,off,fresh:req.fresh},respond).pipe(Effect.provide(ProvidersLive)))),()=>{},failed);
       }
       else if(type==='github_account') yield* background(githubAccount(req),data=>respond({action:req.action,...data}),
         err=>send({kind:'error',command:type,id,action:req.action,source:(err as {source?: string}).source,error:err.message}));

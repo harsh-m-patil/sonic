@@ -1,14 +1,7 @@
 'use strict';
 
-import {ensureAntigravityInstalled} from './antigravity-runtime.ts';
-import {claudeCommand, claudeSdkInstalled, ensureClaudeInstalled, loadClaudeSdkEffect} from './claude-sdk.ts';
-import {ensureCodexInstalled} from './codex-runtime.ts';
-import {cursorSdkInstalled, ensureCursorSdkInstalled, loadCursorSdkEffect} from './cursor-sdk.ts';
-import {loadEngine} from './durable.ts';
-import {ensureOpencodeInstalled} from './opencode-sdk.ts';
 import {fs, path} from './runtime-prelude.ts';
-import {attempt, attemptSync, decodeJson, fail, objectWith, singleFlight, sonicEmbedded, trapped} from './sonic-path.ts';
-import {subagentHost} from './subagent.ts';
+import {attempt, attemptSync, decodeJson, fail, objectWith, sonicEmbedded, trapped} from './sonic-path.ts';
 
 export const HARNESSES = new Set<string>(['pi', 'cursor', 'opencode', 'claude', 'codex', 'antigravity']);
 
@@ -54,7 +47,7 @@ export const writeMeta = (dir: string, session: string, meta: BridgeMeta) => att
   fs.writeFileSync(metaFile(dir, session), JSON.stringify(meta), {mode: 0o600});
 });
 
-const resolveHarness = (dir: string, session: string, requested: string | undefined) => Effect.gen(function*() {
+export const resolveHarness = (dir: string, session: string, requested: string | undefined) => Effect.gen(function*() {
   const meta = yield* readMeta(dir, session);
   let harness = meta.harness || 'pi';
   if (requested && HARNESSES.has(requested)) harness = requested;
@@ -87,7 +80,7 @@ export const saveMode = (dir: string, thread: BridgeThread, mode: string) => Eff
   thread.mode = mode as ApprovalMode;
 }).pipe(trapped);
 // A thread keeps the mode it started with. Older threads accepted edits.
-const loadMode = (dir: string, thread: BridgeThread, harness: string, wanted: string | undefined) => Effect.gen(function*() {
+export const loadMode = (dir: string, thread: BridgeThread, harness: string, wanted: string | undefined) => Effect.gen(function*() {
   const {approvals} = yield* readMeta(dir, thread.session);
   if (!approvals && APPROVAL_MODES.includes(wanted)) yield* saveMode(dir, thread, wanted as string);
   thread.mode = approvalMode(approvals || wanted, harness) as ApprovalMode;
@@ -108,50 +101,23 @@ export function editReview(cwd: string, file: unknown, edits: string | (readonly
     body: body.length > 8000 ? body.slice(0, 8000)+'\n… Preview truncated' : body};
 }
 
-// New threads always name the harness the user picked. Pi is only the fallback
-// for threads stored before harnesses were recorded.
-const openHarnessEffect = (dir: string, thread: BridgeThread, emit: Emit, launch: BridgeLaunch, seed: HarnessSeed | undefined, requestedHarness: string | undefined, deps: HarnessDeps) => Effect.gen(function*() {
-  const harness = yield* resolveHarness(dir, thread.session, requestedHarness);
-  thread.harness = harness as HarnessId;
-  yield* loadMode(dir, thread, harness, seed ? seed.info.approvals : thread.approvals);
-  if (harness === 'pi') return yield* attempt(() => deps.openDurable(dir, thread, emit, launch, seed, deps));
-  const [install, open] = ({
-    cursor: [ensureCursorSdkInstalled, deps.openCursor] as const,
-    opencode: [ensureOpencodeInstalled, deps.openOpencode] as const,
-    claude: [ensureClaudeInstalled, deps.openClaude] as const,
-    codex: [ensureCodexInstalled, deps.openCodex] as const,
-    antigravity: [ensureAntigravityInstalled, deps.openAntigravity] as const,
-  }[harness as 'cursor' | 'opencode' | 'claude' | 'codex' | 'antigravity']);
-  yield* attempt(() => install());
-  const host = subagentHost(dir, thread, emit, launch, seed, deps);
-  return host.attach(yield* attempt(() => open(dir, thread, host.receive, deps)));
-});
-export function openHarness(dir: string, thread: BridgeThread, emit: Emit, launch: BridgeLaunch, seed: HarnessSeed | undefined, requestedHarness: string | undefined, deps: HarnessDeps): Promise<unknown> {
-  return Effect.runPromise(openHarnessEffect(dir, thread, emit, launch, seed, requestedHarness, deps));
+export type AgentState = 'ready' | 'signed_out' | 'missing';
+export interface StatusDeps {
+  login?: BridgeLogin;
+  cursorAuth: {view: Effect.Effect<{signedIn?: boolean; sdkReady?: boolean}, Error>};
+  models(harness: string): Promise<ModelInfo[]>;
 }
-
-// Loads what opening a thread will need, while the user is still in the Inbox. Never
-// installs or starts anything.
-export const preloadHarness = (harness: string | undefined) => Effect.gen(function*() {
-  if (!enabledHarnesses().includes(harness as string)) return;
-  if (harness === 'pi') yield* attempt(() => loadEngine());
-  else if (harness === 'claude' && claudeCommand() && claudeSdkInstalled()) yield* loadClaudeSdkEffect;
-  else if (harness === 'cursor' && cursorSdkInstalled()) yield* loadCursorSdkEffect;
-});
-
-// The picker lists a harness's models before any thread is opened with it.
-// Share one request per harness so repeated taps can't install or start it twice.
-const listings = new Map<string, Effect.Effect<ModelInfo[], Error>>();
-export const listHarnessModels = (harness: string, deps: BridgeModelLists) => Effect.gen(function*() {
-  if (!HARNESSES.has(harness)) return yield* fail('Unknown harness');
-  yield* requireAvailable(harness);
-  let listing = listings.get(harness);
-  if (!listing) {
-    const list = ({pi: deps.listPiModels, cursor: deps.listCursorModels, opencode: deps.listOpencodeModels,
-      claude: deps.listClaudeModels, codex: deps.listCodexModels, antigravity: deps.listAntigravityModels} as Record<string, () => Promise<ModelInfo[]>>)[harness];
-    listings.set(harness, listing = singleFlight(attempt(() => list())));
-  }
-  return yield* listing;
-});
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).
+/** What differs between agents. `agents.ts` has one for each. */
+export interface AgentProvider {
+  /** Installs what's missing, then opens a thread. */
+  open(request: {dir: string; thread: BridgeThread; emit: Emit; launch: BridgeLaunch; seed: HarnessSeed | undefined; deps: HarnessDeps}): Effect.Effect<unknown, Error>;
+  models(lists: BridgeModelLists): Promise<ModelInfo[]>;
+  /** Loads code ahead of opening, without installing or starting anything. */
+  preload?: Effect.Effect<void, Error>;
+  status(deps: StatusDeps): Effect.Effect<AgentState, Error>;
+  /** Plan limits, shared for a minute unless `fresh`. Agents without a plan have none. */
+  limits?(fresh: boolean | undefined): Effect.Effect<LimitReport, unknown>;
+  /** Whether limits can be asked for, beyond the agent being set up. */
+  limitsReady?(): boolean;
+}
+export class Providers extends Context.Service<Providers, ReadonlyMap<HarnessId, AgentProvider>>()('sonic/Providers') {}

@@ -3,13 +3,17 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {read} = require('../android/runtime/source.cjs');
-const source = ['effect.js', 'sonic-path.ts', 'limits.ts'].map(read).join('\n');
+// The real providers, cut down to what limits are asked of.
+const agents = `const Providers=Context.Service()('p'),all=()=>new Map(Object.entries({
+  claude:{limits:fresh=>limitSources.claude(fresh)},codex:{limits:fresh=>limitSources.codex(fresh)},opencode:{limits:fresh=>limitSources.opencode(fresh)},
+  antigravity:{limits:fresh=>limitSources.antigravity(fresh),limitsReady:()=>fs.existsSync(agyProfile())}}));`;
+const source = [read('effect.js'), agents, read('sonic-path.ts'), read('limits.ts')].join('\n');
 
 function setup(deps) {
   const all = {projects: '/p', fs: {existsSync: () => true}, agyProfile: () => '/profile', availableHarnesses: () => ['pi', 'cursor', 'opencode', 'claude', 'antigravity'],
     harnessReady: () => true, claudeProbe: null, agyStart: null, acquireOpencodeRuntime: null, releaseOpencodeRuntime() {}, ...deps};
   return new Function(...Object.keys(all), source+'\nconst run=source=>()=>Effect.runPromise(source);'+
-    'return {claudeLimits:run(claudeLimits),agyLimits:run(agyLimits),opencodeLimits:run(opencodeLimits),reportLimits:(...args)=>Effect.runPromise(reportLimits(...args))};')(...Object.values(all));
+    'return {claudeLimits:run(claudeLimits),agyLimits:run(agyLimits),opencodeLimits:run(opencodeLimits),reportLimits:(...args)=>Effect.runPromise(reportLimits(...args).pipe(Effect.provideService(Providers,all())))};')(...Object.values(all));
 }
 const claude = usage => ({claudeProbe: async (cwd, ask) => ask({usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => usage})});
 

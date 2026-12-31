@@ -5,7 +5,7 @@
 import {agyProfile, agyStart} from './antigravity-runtime.ts';
 import {claudeProbe} from './claude.ts';
 import {codexAccount, codexStart} from './codex-runtime.ts';
-import {availableHarnesses} from './harness.ts';
+import {availableHarnesses, Providers} from './harness.ts';
 import {acquireOpencodeRuntime, releaseOpencodeRuntime} from './opencode-runtime.ts';
 import {fs, projects} from './runtime-prelude.ts';
 import {attempt, fail, trapped} from './sonic-path.ts';
@@ -111,23 +111,25 @@ const opencodeLimits = Effect.acquireUseRelease(
   () => Effect.sync(() => releaseOpencodeRuntime()),
 );
 
-const LIMIT_SOURCES: Record<string, Effect.Effect<LimitReport, unknown>> =
-  {claude: claudeLimits, codex: codexLimits, antigravity: agyLimits, opencode: opencodeLimits};
-
-// Looking must not install anything, so only ask agents that are already set up.
-function limitAgents(login: {provider?: string} | undefined, cursor: {signedIn?: boolean}, off: string[]) {
-  const ready = availableHarnesses().filter(id => !off.includes(id) && harnessReady(id, login) &&
-    (id !== 'antigravity' || fs.existsSync(agyProfile())) && (id !== 'cursor' || cursor.signedIn));
-  return {agents: ready.filter(id => LIMIT_SOURCES[id]), silent: ready.filter(id => !LIMIT_SOURCES[id])};
-}
 // Each agent has to start first, so share a recent answer between visits. Failures are not kept.
-const limitCache = Effect.runSync(Cache.makeWith((harness: string) => LIMIT_SOURCES[harness],
-  {capacity: 16, timeToLive: exit => Exit.isSuccess(exit) ? '1 minute' : 0}));
+const shared = (source: Effect.Effect<LimitReport, unknown>) => {
+  const cache = Effect.runSync(Cache.makeWith((_: 0) => source, {capacity: 1, timeToLive: exit => Exit.isSuccess(exit) ? '1 minute' : 0}));
+  return (fresh: boolean | undefined) => fresh ? Cache.refresh(cache, 0) : Cache.get(cache, 0);
+};
+export const limitSources = {claude: shared(claudeLimits), codex: shared(codexLimits), antigravity: shared(agyLimits), opencode: shared(opencodeLimits)};
+
 // Answers once with the agents, then once more for each as it reports.
 export const reportLimits = ({login, cursor, off = [], fresh}: LimitRequest, respond: (event: LimitEvent) => void) => Effect.gen(function*() {
-  const found = limitAgents(login, cursor, off);
-  respond(found);
-  yield* Effect.forEach(found.agents, harness => (fresh ? Cache.refresh(limitCache, harness) : Cache.get(limitCache, harness)).pipe(
+  const providers = yield* Providers;
+  // Looking must not install anything, so only ask agents that are already set up.
+  const ready = availableHarnesses().filter(id => !off.includes(id) && harnessReady(id, login) &&
+    (providers.get(id as HarnessId)?.limitsReady?.() ?? true) && (id !== 'cursor' || cursor.signedIn));
+  const asked = ready.flatMap(id => {
+    const limits = providers.get(id as HarnessId)?.limits;
+    return limits ? [{harness: id, limits}] : [];
+  });
+  respond({agents: asked.map(a => a.harness), silent: ready.filter(id => !asked.some(a => a.harness === id))});
+  yield* Effect.forEach(asked, ({harness, limits}) => limits(fresh).pipe(
     trapped, // An unexpected reply from one agent must not cancel the others.
     Effect.match({onSuccess: data => respond({harness, ...data}), onFailure: err => respond({harness, error: (err as Error).message})}),
   ), {concurrency: 'unbounded', discard: true});

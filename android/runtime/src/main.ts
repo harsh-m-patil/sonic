@@ -11,6 +11,7 @@ import './claude-sdk.ts';
 import './antigravity-runtime.ts';
 import './codex-runtime.ts';
 import './harness.ts';
+import './agents.ts';
 import './usage.ts';
 import './terminal.ts';
 import './subagent.ts';
