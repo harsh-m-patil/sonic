@@ -6,7 +6,7 @@
 import {type Client, codexAccount, codexModels, codexStart, listCodexModelsEffect} from './codex-runtime.ts';
 import {editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
 import {fs, path, randomUUID} from './runtime-prelude.ts';
-import {approvalQueue, attempt, attemptSync, fail, isInside, lockSession, singleFlight, trapped} from './sonic-path.ts';
+import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentEndpoint} from './subagent.ts';
 import {recordUsage} from './usage.ts';
 
@@ -309,7 +309,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
   }
 
   // Codex stores the conversation. Never let two bridges resume it at once.
-  const lock = yield* lockSession(path.join(dir, `${session}.lock`));
+  yield* threadLock(path.join(dir, `${session}.lock`));
 
   const catalog = Effect.gen(function*() {
     if (models) return models;
@@ -388,22 +388,22 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     }
   });
 
+  yield* Effect.addFinalizer(() => Effect.sync(() => {
+    closing = true;
+    clearStopTimer();
+    for (const item of approvals.drain()) item.resolve(false);
+    stop();
+    endpoint?.close();
+  }));
+
   return {
     command: (req: SonicRequest) => Effect.runPromise(command(req)),
     replay: () => Effect.runPromise(replay),
     context: async () => ({used: usage?.used || 0, max: usage?.max, rows: []}),
     selection: () => ({model: current(), level}),
     isBusy: () => busy,
-    close: async () => {
-      closing = true;
-      clearStopTimer();
-      for (const item of approvals.drain()) item.resolve(false);
-      stop();
-      endpoint?.close();
-      lock.close();
-    },
   };
 });
 export function openCodex(...args: Parameters<typeof openCodexEffect>) {
-  return Effect.runPromise(openCodexEffect(...args));
+  return Effect.runPromise(inScope(openCodexEffect(...args)));
 }

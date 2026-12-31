@@ -122,6 +122,9 @@ export function releaseOpencodeRuntime(): void {
   listeners.clear();
 }
 
+/** Keeps the shared server running for as long as the scope is open. */
+export const opencodeServer = Effect.acquireRelease(acquireOpencode, () => Effect.sync(releaseOpencodeRuntime), {interruptible: true});
+
 export function opencodeRuntimeStatus() {
   const cliReady = !!process.env.OPENCODE_SERVER_URL?.trim() || !!opencodeCli || opencodeCliCandidates().length > 0;
   const sdkReady = opencodeSdkInstalled();
