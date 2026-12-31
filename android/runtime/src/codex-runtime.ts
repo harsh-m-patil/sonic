@@ -3,7 +3,7 @@
 // Sonic shares the sign-in, settings and MCP servers of the terminal.
 
 import {fs, path, spawn} from './runtime-prelude.ts';
-import {attempt, rpcProcess, setupProgress, sonicEmbedded, termuxExec, termuxLaunch, singleFlight, termuxPackagesEffect, NotSignedIn} from './sonic-path.ts';
+import {attempt, rpcProcess, setupProgress, sonicEmbedded, termuxExec, termuxLaunch, termuxPackagesEffect, NotSignedIn} from './sonic-path.ts';
 
 const CODEX_SIGNED_OUT = 'Codex is not signed in. Sign in from Settings → Agents → Codex.';
 
@@ -24,12 +24,14 @@ export function codexCommand(): string | undefined {
   });
 }
 
-// Callers that arrive during an install share it.
-const install = singleFlight(Effect.suspend(() => {
+// Callers that arrive during an install share it. It runs on its own: a caller that
+// stops waiting, such as a cancelled sign-in, must not kill the package manager.
+let installing: Promise<void> | null = null;
+const install = attempt(() => installing ??= Effect.runPromise(Effect.suspend(() => {
   const report = (detail?: string) => setupProgress.send('codex', {label: 'Installing Codex', detail});
   report();
   return termuxPackagesEffect(report, ['install', 'codex']);
-}));
+})).finally(() => { installing = null; }));
 
 const ensureInstalled = Effect.gen(function*() {
   if (sonicEmbedded()) return yield* codexFail('Codex needs the Termux runtime. Switch in Settings → Runtime.');

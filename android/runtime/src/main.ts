@@ -1,4 +1,5 @@
 // The entry point. The order here is the order the modules start in.
+import {main} from './bridge.ts';
 import './runtime-prelude.ts';
 import './sonic-path.ts';
 import './github-cache.ts';
@@ -29,3 +30,6 @@ import './format.ts';
 import './services.ts';
 import './threads.ts';
 import './bridge.ts';
+
+// Started here, after every module has loaded.
+main().catch((err: unknown) => {console.error((err as Error).message); process.exitCode = 1;});

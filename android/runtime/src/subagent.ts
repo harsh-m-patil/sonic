@@ -12,7 +12,7 @@ import {approvalMode, availableHarnesses, enabledHarnesses, readMeta, requireAva
 import {opencodeRuntimeStatus} from './opencode-runtime.ts';
 import {RENDER_NOTE, renderTools} from './renders.ts';
 import {fs, randomUUID} from './runtime-prelude.ts';
-import {attempt, attemptSync, fail, parentStopped, sonicEmbedded, trapped, NotSignedIn} from './sonic-path.ts';
+import {attempt, attemptSync, fail, parentStopped, sonicEmbedded, trapped} from './sonic-path.ts';
 
 export const SUBAGENT_ROLE = ' You are a subagent. Work on the assigned task and report your findings concisely. Other agents share this workspace; avoid conflicting edits.';
 const SUBAGENT_NOTE = ' Sonic’s `subagent` tool runs a task in a separate thread the user can open, on any harness and model. Use it when asked for subagents, another harness or another harness’s model.';

@@ -251,7 +251,6 @@ const serve = Effect.gen(function*() {
       Effect.flatMap(value=>attemptSync(()=>done(value))),
       Effect.catchCause(cause=>Effect.sync(()=>{failed(Cause.squash(cause) as Error);})),
     ),{startImmediately:true});
-  let disconnected=false;
   const services=threadsLayer(projects).pipe(Layer.provideMerge(Layer.mergeAll(
     Layer.succeed(AppLink,{send}),
     Layer.succeed(Accounts,{cursorAuth,codexAuth,agyAuth,login}),
@@ -378,7 +377,7 @@ const serve = Effect.gen(function*() {
 
   send({kind:'connected',home:projects,opencode:opencodeRuntimeStatus()});
   const shutDown=Effect.suspend(()=>{
-    disconnected=true;threads.disconnect();quietTimer?.interruptUnsafe();codexAuth.close();terminals.close();socket.destroy();login?.close();
+    threads.disconnect();quietTimer?.interruptUnsafe();codexAuth.close();terminals.close();socket.destroy();login?.close();
     return Effect.forEach(threads.all(),thread=>attempt(()=>threads.release(thread)),{concurrency:'unbounded',discard:true});
   }).pipe(Effect.orDie,Effect.ensuring(Effect.sync(releaseOpencodeRuntime)));
   // Requests are handled in order. Only a line that isn't JSON ends the connection.
@@ -390,7 +389,6 @@ const serve = Effect.gen(function*() {
   );
   }).pipe(Effect.provide(services));
 });
-function main(): Promise<void> {
+export function main(): Promise<void> {
   return Effect.runPromise(serve);
 }
-main().catch((err: unknown)=>{console.error((err as Error).message);process.exitCode=1});
