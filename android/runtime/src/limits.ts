@@ -2,6 +2,15 @@
 // Plan limits for Settings → Usage. Every source here answers without a model request.
 // Cursor's SDK and Pi have no way to read them.
 // Each limit is {name, used, resets, note}: percent used, and milliseconds or null.
+import {agyProfile, agyStart} from './antigravity-runtime.ts';
+import {claudeProbe} from './claude.ts';
+import {codexAccount, codexStart} from './codex-runtime.ts';
+import {availableHarnesses} from './harness.ts';
+import {acquireOpencodeRuntime, releaseOpencodeRuntime} from './opencode-runtime.ts';
+import {fs, projects} from './runtime-prelude.ts';
+import {attempt, fail, trapped} from './sonic-path.ts';
+import {harnessReady} from './subagent.ts';
+
 const AGY_USAGE = [1, 5, 31]; // Older releases send `/usage` to the model.
 const CLAUDE_BACKOFF = [1000, 2000, 4000]; // Milliseconds to wait before each retry.
 const planName = (plan: string | null | undefined) => plan && plan[0].toUpperCase()+plan.slice(1);
@@ -124,7 +133,5 @@ const reportLimitsEffect = ({login, cursor, off = [], fresh}: LimitRequest, resp
   ), {concurrency: 'unbounded', discard: true});
 });
 interface LimitRequest { login?: {provider?: string}; cursor: {signedIn?: boolean}; off?: string[]; fresh: boolean | undefined }
-const reportLimits = (request: LimitRequest, respond: (event: LimitEvent) => void): Promise<void> =>
+export const reportLimits = (request: LimitRequest, respond: (event: LimitEvent) => void): Promise<void> =>
   Effect.runPromise(reportLimitsEffect(request, respond));
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

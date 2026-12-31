@@ -1,8 +1,13 @@
 'use strict';
 // GitHub, over two separate paths. Pull requests, issues and reviews use the API with the
 // token found here. Fetching and pushing are plain Git, with Git's own SSH or HTTPS sign-in.
+import {changes, git} from './bridge.ts';
+import {cachedRead, cacheHash, forgetAllGithub, githubCacheDir, githubGeneration, type GithubMiss, type GithubReads, HOUR, MINUTE, onceIn, readEntry, SECOND, writeEntry} from './github-cache.ts';
+import {bin, embedded, fs, path, randomUUID, run} from './runtime-prelude.ts';
+import {attempt, attemptSync, decodeJson, fail, objectWith, sonicHome} from './sonic-path.ts';
+
 type GithubSource = 'sonic' | 'env' | 'gh';
-interface GithubRepoName { owner: string; name: string; remote?: string }
+export interface GithubRepoName { owner: string; name: string; remote?: string }
 interface GithubRepo {
   full_name: string; html_url: string; clone_url: string; private: boolean; fork: boolean; default_branch: string;
   parent?: GithubRepo; name: string; owner: {login: string};
@@ -34,7 +39,7 @@ function saveGithubToken(token: string): void {
 
 let githubCli: {found: {token: string; source: GithubSource}; time: number} | null = null; // Starting `gh` for every read is slow.
 // The token saved in Settings, then GH_TOKEN, then the GitHub CLI.
-const githubCredential = () => Effect.gen(function*() {
+export const githubCredential = () => Effect.gen(function*() {
   const usable = (token: string | undefined, source: GithubSource) => GITHUB_TOKEN_SHAPE.test(token?.trim() || '') ? {token: token!.trim(), source} : null;
   const found = usable(yield* savedGithubToken, 'sonic') || usable(process.env.GH_TOKEN, 'env');
   if (found) return found;
@@ -94,7 +99,7 @@ const githubAccountEffect = ({action, value}: BridgeRequest) => Effect.gen(funct
   return {account: {login, source: credential.source}};
 });
 
-const githubAccount = (request: BridgeRequest): Promise<object> => Effect.runPromise(githubAccountEffect(request));
+export const githubAccount = (request: BridgeRequest): Promise<object> => Effect.runPromise(githubAccountEffect(request));
 
 function parseGithubUrl(url: string): GithubRepoName | null {
   const match = /^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/(?:[^@/]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|(?:[^@/]+@)?github\.com:\/?)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(url);
@@ -426,7 +431,7 @@ const checkoutPull = (cwd: string, workspace: GithubWorkspace, number: number) =
   return {branch};
 });
 
-const githubRequest = (thread: BridgeThread, req: BridgeRequest, reads: GithubReads): Effect.Effect<object, Error | GithubMiss> => Effect.gen(function*() {
+export const githubRequest = (thread: BridgeThread, req: BridgeRequest, reads: GithubReads): Effect.Effect<object, Error | GithubMiss> => Effect.gen(function*() {
   const {cwd} = thread, {action, body, sha} = req, number = Number(req.number);
   if (action === 'overview') return yield* githubOverview(cwd, reads);
   if (action === 'create') return yield* createPull(cwd, reads, req);
@@ -509,5 +514,3 @@ const githubRequest = (thread: BridgeThread, req: BridgeRequest, reads: GithubRe
   }
   return yield* fail('Unknown request');
 });
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

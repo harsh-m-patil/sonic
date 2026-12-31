@@ -3,6 +3,13 @@
 // renders its items and answers its approvals. The Codex thread and item IDs are kept,
 // and Sonic keeps its own transcript for showing the thread again.
 
+import {type Client, codexAccount, codexModels, codexStart, listCodexModelsEffect} from './codex-runtime.ts';
+import {editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
+import {fs, path, randomUUID} from './runtime-prelude.ts';
+import {approvalQueue, attempt, attemptSync, fail, isInside, lockSession, singleFlight, trapped} from './sonic-path.ts';
+import {SUBAGENT_WAIT, subagentEndpoint} from './subagent.ts';
+import {recordUsage} from './usage.ts';
+
 const codexCommandText = (command: string) => {
   const inner = /^\S*sh -lc '([\s\S]*)'$/.exec(command)?.[1] ?? /^\S*sh -lc "([\s\S]*)"$/.exec(command)?.[1];
   return inner ?? command;
@@ -397,8 +404,6 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     },
   };
 });
-function openCodex(...args: Parameters<typeof openCodexEffect>) {
+export function openCodex(...args: Parameters<typeof openCodexEffect>) {
   return Effect.runPromise(openCodexEffect(...args));
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

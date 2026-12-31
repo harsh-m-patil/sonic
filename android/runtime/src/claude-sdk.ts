@@ -2,6 +2,9 @@
 // Termux only. Sonic installs the JavaScript Agent SDK in ~/.sonic/claude and
 // drives the `claude` in Termux, with whatever sign-in it already has. If there
 // is none, Sonic can install Anthropic's Linux build and fit it to Termux.
+import {fs, path} from './runtime-prelude.ts';
+import {attempt, attemptSync, execute, fail, fileHash, importModule, makeDirectory, npmInstall, resumeDownloadEffect, setupProgress, singleFlight, sonicEmbedded, sonicHome, termuxPackagesEffect} from './sonic-path.ts';
+
 const CLAUDE_SDK_VERSION = '0.3.358';
 const CLAUDE_RELEASES = 'https://downloads.claude.ai/claude-code-releases';
 const CLAUDE_MARK = '# Installed by Sonic.';
@@ -10,7 +13,7 @@ function claudeSdkDir() {
   return path.join(sonicHome(), 'claude', 'node_modules', '@anthropic-ai', 'claude-agent-sdk');
 }
 
-function claudeSdkInstalled() {
+export function claudeSdkInstalled() {
   try {
     return (JSON.parse(fs.readFileSync(path.join(claudeSdkDir(), 'package.json'), 'utf8')) as {version?: string}).version === CLAUDE_SDK_VERSION;
   } catch {
@@ -25,7 +28,7 @@ function claudeStub(file: string) {
   return process.platform === 'android' && target.includes('/node_modules/@anthropic-ai/claude-code') && !/\.[cm]?js$/.test(target);
 }
 
-function claudeCommand() {
+export function claudeCommand() {
   const dirs = (process.env.PATH || '').split(path.delimiter);
   dirs.push(path.join(process.env.PREFIX!, 'bin'), path.join(process.env.HOME!, '.local', 'bin'));
   for (const dir of dirs) {
@@ -39,7 +42,7 @@ function claudeCommand() {
 
 // Android has no /usr/bin/env or /bin/sh, and Node's own spawn is not covered by
 // termux-exec. Name the interpreter of a wrapper script instead of relying on it.
-function claudeLaunch(file: string): ClaudeLaunchTarget {
+export function claudeLaunch(file: string): ClaudeLaunchTarget {
   const target = fs.realpathSync(file);
   if (/\.[cm]?js$/.test(target)) return {pathToClaudeCodeExecutable: target};
   const head = Buffer.alloc(256);
@@ -54,7 +57,7 @@ function claudeLaunch(file: string): ClaudeLaunchTarget {
 }
 
 // Termux starts Sonic without a login shell. Restore what `claude` would have there.
-function claudeEnv() {
+export function claudeEnv() {
   const prefix = process.env.PREFIX!;
   const env: NodeJS.ProcessEnv = {...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'sonic'};
   env.SHELL ||= path.join(prefix, 'bin', 'bash');
@@ -81,13 +84,13 @@ const ensureClaude = Effect.gen(function*() {
   if (!claudeCommand()) return yield* fail('Claude is not installed in Termux. Set it up in Sonic, then try again.');
   yield* installClaudeSdk;
 });
-function ensureClaudeInstalled(): Promise<void> {
+export function ensureClaudeInstalled(): Promise<void> {
   return Effect.runPromise(ensureClaude);
 }
 
-const claudeRoot = () => path.join(sonicHome(), 'claude', 'cli');
-const claudeLauncher = () => path.join(process.env.PREFIX!, 'bin', 'claude');
-function claudeManaged(file: string) {
+export const claudeRoot = () => path.join(sonicHome(), 'claude', 'cli');
+export const claudeLauncher = () => path.join(process.env.PREFIX!, 'bin', 'claude');
+export function claudeManaged(file: string) {
   try {
     return fs.statSync(file).size < 4096 && fs.readFileSync(file, 'utf8').includes(CLAUDE_MARK);
   } catch {
@@ -138,7 +141,7 @@ function glibcEnv() {
   return env;
 }
 
-function writeClaudeLauncher() {
+export function writeClaudeLauncher() {
   const launcher = claudeLauncher(), binary = path.join(claudeRoot(), 'claude');
   const next = launcher+'.sonic';
   fs.writeFileSync(next, `#!${path.join(process.env.PREFIX!, 'bin', 'bash')}
@@ -211,22 +214,37 @@ const claudeInstall = (report: SetupReport) => Effect.gen(function*() {
   yield* attemptSync(writeClaudeLauncher);
 });
 
-function claudeStatus(): Promise<ClaudeStatus> {
+export function claudeStatus(): Promise<ClaudeStatus> {
   return Effect.runPromise(claudeStatusEffect);
 }
 
 // A second tap joins the install under way. Its progress goes to the first.
 let claudeInstalling: Promise<void> | null | undefined;
-function claudeSetup({action}: {action?: string}, report: SetupReport): Promise<ClaudeStatus> {
+export function claudeSetup({action}: {action?: string}, report: SetupReport): Promise<ClaudeStatus> {
   if (action !== 'install') return claudeStatus();
   claudeInstalling ??= Effect.runPromise(claudeInstall(report)).finally(() => { claudeInstalling = null; });
   return claudeInstalling.then(claudeStatus);
 }
 
-const loadClaudeSdkEffect = ensureClaude.pipe(
+export const loadClaudeSdkEffect = ensureClaude.pipe(
   Effect.andThen(Effect.suspend(() => importModule<ClaudeSdk>(path.join(claudeSdkDir(), 'sdk.mjs')))));
 function loadClaudeSdk(): Promise<ClaudeSdk> {
   return Effect.runPromise(loadClaudeSdkEffect);
 }
 
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).
+// Move an older ~/sonic out of sight, with its sign-ins. People also keep projects
+// under that name, so take the rest only when everything in it is Sonic's.
+export function moveSonicHome(): void {
+  const old = path.join(process.env.HOME!, 'sonic'), next = sonicHome();
+  const known = ['node_modules', 'package.json', 'package-lock.json', 'cursor', 'opencode', 'claude', 'antigravity', 'setup.log', 'setup.pid'];
+  let names: string[];
+  try {names = fs.readdirSync(old);} catch {return;}
+  const own = names.length && names.every(name => known.includes(name));
+  const moving = own ? names : fs.existsSync(path.join(old, 'antigravity', 'profile', 'antigravity-acp')) ? ['antigravity'] : [];
+  for (const name of moving) {
+    fs.mkdirSync(next, {recursive: true, mode: 0o700});
+    if (!fs.existsSync(path.join(next, name))) fs.renameSync(path.join(old, name), path.join(next, name));
+  }
+  try {if (own) fs.rmdirSync(old);} catch {} // Not empty: something was already in the new place.
+  if (own && claudeManaged(claudeLauncher()) && fs.existsSync(path.join(claudeRoot(), 'claude'))) writeClaudeLauncher();
+}

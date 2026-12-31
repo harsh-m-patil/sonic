@@ -2,6 +2,10 @@
 // Cursor sign-in modeled on t3code packages/provider-cursor/src/server/auth.ts:
 // InMemoryCredentialStore during browser login, commit to FileCredentialStore,
 // CURSOR_API_KEY overrides browser flow, openBrowser: false + onLoginUrl for hosts.
+import {cursorSdkInstalled, installCursorSdk, loadCursorSdkEffect} from './cursor-sdk.ts';
+import {randomUUID} from './runtime-prelude.ts';
+import {attempt, fail} from './sonic-path.ts';
+
 const AUTH_TIMEOUT_MS = 300_000;
 const API_KEY_NAME = 'Sonic (Termux)';
 
@@ -16,7 +20,7 @@ function loginFailureDetail(cause: unknown): string {
   return 'Cursor sign-in failed. Start sign-in again.';
 }
 
-function createCursorAuth() {
+export function createCursorAuth() {
   const configuredKey: string | undefined = process.env.CURSOR_API_KEY?.trim() || undefined;
   let operation: CursorOperation = 'idle';
   let active: CursorActiveFlow | undefined;
@@ -220,5 +224,3 @@ function createCursorAuth() {
     usesApiKey: !!configuredKey,
   };
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

@@ -2,6 +2,12 @@
 // OpenCode harness: local `opencode serve` + @opencode/client (t3code OpenCode2Adapter pattern:
 // prompts go to the session's inbox, and its execution events drive the turn).
 
+import {deniedNote, editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
+import {acquireOpencodeRuntime, opencodeRuntime, releaseOpencodeRuntime, shared, subscribeOpencodeSession} from './opencode-runtime.ts';
+import {path} from './runtime-prelude.ts';
+import {approvalQueue, attempt, fail, lockSession, trapped} from './sonic-path.ts';
+import {SUBAGENT_WAIT, subagentEndpoint} from './subagent.ts';
+
 function parseModelRef(raw: string | undefined): OpencodeModelRef | null {
   if (!raw || typeof raw !== 'string') return null;
   const i = raw.indexOf(':');
@@ -53,7 +59,7 @@ const opencodeModels = (data: OpencodeModelEntry[]): OpencodeModel[] => data.fil
 
 // For a few seconds after a folder is first used, OpenCode lists no models or only some.
 // Wait until it holds the wanted one, or until it is loaded and stops changing.
-const listOpencodeModelsEffect = ({client, loaded, server}: OpencodeRuntime, directory: string, wanted?: string) => Effect.gen(function*() {
+export const listOpencodeModelsEffect = ({client, loaded, server}: OpencodeRuntime, directory: string, wanted?: string) => Effect.gen(function*() {
   const deadline = Date.now()+10_000;
   for (let previous: string | undefined;;) {
     const models = opencodeModels((yield* attempt(() => client.model.list({location: {directory}}))).data);
@@ -470,8 +476,6 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     isBusy: () => busy,
   };
 });
-function openOpencode(...args: Parameters<typeof openOpencodeEffect>) {
+export function openOpencode(...args: Parameters<typeof openOpencodeEffect>) {
   return Effect.runPromise(openOpencodeEffect(...args));
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

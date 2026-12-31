@@ -2,6 +2,12 @@
 // Claude harness via the Agent SDK (t3code ClaudeAdapter pattern: one streaming query
 // per open thread, resume by session id, partial messages, canUseTool approvals).
 
+import {claudeCommand, claudeEnv, claudeLaunch, loadClaudeSdkEffect} from './claude-sdk.ts';
+import {deniedNote, editReview, mustAsk, readMeta, saveMode, writeMeta} from './harness.ts';
+import {path} from './runtime-prelude.ts';
+import {approvalQueue, attempt, attemptSync, fail, lockSession, singleFlight, streamOf, trapped} from './sonic-path.ts';
+import {SUBAGENT_WAIT, subagentRpc} from './subagent.ts';
+
 const CLAUDE_SHELL_TOOLS = 'Bash|PowerShell|Monitor';
 const CLAUDE_EDIT_TOOLS = 'Edit|MultiEdit|Write|NotebookEdit';
 const CLAUDE_MODES = {ask: 'default', edits: 'acceptEdits', auto: 'auto', full: 'bypassPermissions'};
@@ -103,7 +109,7 @@ const claudeProbeEffect = <T>(cwd: string | undefined, ask: (probe: ClaudeQuery)
     probe => Effect.sync(() => {finish();probe.close();}),
   );
 });
-function claudeProbe<T>(cwd: string | undefined, ask: (probe: ClaudeQuery) => Promise<T>): Promise<T> {
+export function claudeProbe<T>(cwd: string | undefined, ask: (probe: ClaudeQuery) => Promise<T>): Promise<T> {
   return Effect.runPromise(claudeProbeEffect(cwd, ask));
 }
 let claudeModels: ClaudeModel[] | undefined;
@@ -112,7 +118,7 @@ const listClaudeModelsEffect = (cwd: string) => claudeProbeEffect(cwd, probe => 
     id: m.value, name: m.displayName || m.value, provider: 'claude', vision: true, auto: !!m.supportsAutoMode,
     levels: m.supportsEffort ? m.supportedEffortLevels || [] : [],
   }))));
-function listClaudeModels(cwd: string) {
+export function listClaudeModels(cwd: string) {
   return Effect.runPromise(listClaudeModelsEffect(cwd));
 }
 
@@ -446,8 +452,6 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     close: () => Effect.runPromise(close),
   };
 });
-function openClaude(...args: Parameters<typeof openClaudeEffect>) {
+export function openClaude(...args: Parameters<typeof openClaudeEffect>) {
   return Effect.runPromise(openClaudeEffect(...args));
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

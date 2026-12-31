@@ -1,5 +1,12 @@
-// Appended to bridge.cjs. Resolve pinned modules only from Sonic's runtime,
+// Resolve pinned modules only from Sonic's runtime,
 // never from a repository's node_modules.
+import {maxImageChars, message, model, text, tokens} from './bridge.ts';
+import {deniedNote, editReview, mustAsk} from './harness.ts';
+import {RENDER_NOTE, renderTools} from './renders.ts';
+import {bin, embedded, fs, home, path} from './runtime-prelude.ts';
+import {attempt, attemptSync, fail, importModule, sonicRuntimeRoot} from './sonic-path.ts';
+import {clipReport, describeModelsEffect, manualSubagent, planSubagentsEffect, SUBAGENT_ROLE, subagentReports, subagentRequest, subagentTools} from './subagent.ts';
+
 const loadEngineEffect = Effect.gen(function*() {
   if(embedded && !process.env.SONIC_RUNTIME) return yield* fail('Sonic runtime not found.');
   const base=path.join(sonicRuntimeRoot(),'node_modules','@earendil-works');
@@ -17,7 +24,7 @@ const loadEngineEffect = Effect.gen(function*() {
   return {durable,ctx:context.BACKGROUND_CONTEXT,schema,storage,environment,coding,ai,runtime,resolver,estimate,search,
     core:(file: string)=>Effect.runPromise(core(file))} as DurableEngine;
 });
-function loadEngine(): Promise<DurableEngine> {
+export function loadEngine(): Promise<DurableEngine> {
   return Effect.runPromise(loadEngineEffect);
 }
 
@@ -113,7 +120,7 @@ const listPiModelsEffect = (login: DurableLogin | undefined) => Effect.gen(funct
     ({models})=>Effect.ignore(attempt(async()=>models.dispose())),
   );
 });
-function listPiModels(login: DurableLogin | undefined): Promise<ModelInfo[]> {
+export function listPiModels(login: DurableLogin | undefined): Promise<ModelInfo[]> {
   return Effect.runPromise(listPiModelsEffect(login));
 }
 
@@ -427,7 +434,6 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
     };
   }).pipe(Effect.onError(()=>Effect.ignore(close)));
 });
-function openDurable(...args: Parameters<typeof openDurableEffect>) {
+export function openDurable(...args: Parameters<typeof openDurableEffect>) {
   return Effect.runPromise(openDurableEffect(...args));
 }
-

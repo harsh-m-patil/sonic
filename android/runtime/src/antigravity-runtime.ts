@@ -2,16 +2,19 @@
 // Termux only. Find or download Google's `agy` CLI, start `agy acp` with a private
 // profile and sign it in (T3 Code's Antigravity provider pattern).
 
+import {fs, path, spawn} from './runtime-prelude.ts';
+import {attempt, attemptSync, execute, fail, fileHash, makeDirectory, resumeDownloadEffect, rpcProcess, setupProgress, singleFlight, sonicEmbedded, type SonicError, sonicHome, termuxExec, termuxLaunch} from './sonic-path.ts';
+
 const AGY_MINIMUM = [1, 5, 1]; // Older releases only serve allow-listed editors.
 const AGY_MANIFEST = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json';
 const AGY_DOWNLOADS = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/';
 const AGY_SIGNED_OUT = 'Antigravity is not signed in. Sign in from Settings → Agents → Antigravity.';
 
 const agyRoot = () => path.join(sonicHome(), 'antigravity');
-const agyProfile = () => path.join(agyRoot(), 'profile');
+export const agyProfile = () => path.join(agyRoot(), 'profile');
 
 // The user's own `agy` wins over Sonic's download.
-function agyCommand() {
+export function agyCommand() {
   const dirs = (process.env.PATH || '').split(path.delimiter);
   dirs.push(path.join(process.env.PREFIX!, 'bin'), path.join(process.env.HOME!, '.local', 'bin'));
   const files = dirs.filter(Boolean).map(dir => path.join(dir, 'agy'));
@@ -116,7 +119,7 @@ const ensureAntigravity = Effect.gen(function*() {
   if (!version || newer < 0) return yield* fail(`Sonic needs agy ${AGY_MINIMUM.join('.')} or newer. Run \`agy update\` in Termux.`);
   agyChecked = file;
 });
-function ensureAntigravityInstalled(): Promise<void> {
+export function ensureAntigravityInstalled(): Promise<void> {
   return Effect.runPromise(ensureAntigravity);
 }
 
@@ -160,12 +163,12 @@ const agyConnect = (cwd: string, handlers?: AgyHandlers) => Effect.gen(function*
     return {...acp, info};
   }).pipe(Effect.onError(() => Effect.sync(() => acp.close())));
 });
-function agyStart(cwd: string, handlers?: AgyHandlers): Promise<AgyClient> {
+export function agyStart(cwd: string, handlers?: AgyHandlers): Promise<AgyClient> {
   return Effect.runPromise(agyConnect(cwd, handlers));
 }
 
 // `acp --login` prints a Google link, then waits for the code that page shows.
-function createAgyAuth() {
+export function createAgyAuth() {
   let child: AgyLoginChild | null | undefined, expiry: NodeJS.Timeout | undefined;
   function cancel() {
     clearTimeout(expiry);
@@ -223,5 +226,3 @@ function createAgyAuth() {
     return {};
   };
 }
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

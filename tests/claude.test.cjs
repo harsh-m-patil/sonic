@@ -70,10 +70,11 @@ async function setup(t, {env = {}, install = true, platform = 'linux', fetch, ap
 const init = id => ({type: 'system', subtype: 'init', session_id: id});
 const done = (extra = {}) => ({type: 'result', subtype: 'success', is_error: false, usage: {input_tokens: 3, output_tokens: 2}, ...extra});
 
-test('every runtime source is listed for the bundle', () => {
-  const {files} = require('../android/runtime/source.cjs');
-  const sources = fs.readdirSync(path.join(__dirname, '../android/runtime/src')).filter(name => !name.endsWith('.d.ts'));
-  assert.deepEqual(files().filter(name => name.endsWith('.ts')).sort(), sources.sort());
+test('every runtime source is part of the bundle', () => {
+  const src = path.join(__dirname, '../android/runtime/src');
+  const sources = fs.readdirSync(src).filter(name => name.endsWith('.ts') && !name.endsWith('.d.ts') && name !== 'main.ts');
+  const listed = [...fs.readFileSync(path.join(src, 'main.ts'), 'utf8').matchAll(/^import '\.\/(.+)';$/gm)].map(m => m[1]);
+  assert.deepEqual(listed.sort(), sources.sort());
 });
 
 test('Claude is refused in the bundled runtime and explained when missing from Termux', async t => {

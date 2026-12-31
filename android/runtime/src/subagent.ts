@@ -3,12 +3,23 @@
 // same two tools, and a child is an ordinary thread on whichever harness it was given.
 // Pi defines the tools natively. The other harnesses reach them through MCP.
 
-const SUBAGENT_ROLE = ' You are a subagent. Work on the assigned task and report your findings concisely. Other agents share this workspace; avoid conflicting edits.';
+import {agyCommand, agyProfile} from './antigravity-runtime.ts';
+import {claudeCommand, claudeSdkInstalled, claudeStatus} from './claude-sdk.ts';
+import {codexCommand} from './codex-runtime.ts';
+import {type createCursorAuth} from './cursor-auth.ts';
+import {cursorSdkInstalled} from './cursor-sdk.ts';
+import {approvalMode, availableHarnesses, enabledHarnesses, readMeta, requireAvailable, writeMeta} from './harness.ts';
+import {opencodeRuntimeStatus} from './opencode-runtime.ts';
+import {RENDER_NOTE, renderTools} from './renders.ts';
+import {fs, randomUUID} from './runtime-prelude.ts';
+import {attempt, attemptSync, fail, parentStopped, sonicEmbedded, trapped} from './sonic-path.ts';
+
+export const SUBAGENT_ROLE = ' You are a subagent. Work on the assigned task and report your findings concisely. Other agents share this workspace; avoid conflicting edits.';
 const SUBAGENT_NOTE = ' Sonic’s `subagent` tool runs a task in a separate thread the user can open, on any harness and model. Use it when asked for subagents, another harness or another harness’s model.';
-const SUBAGENT_WAIT = 24*60*60*1000; // Children can wait hours for an approval.
+export const SUBAGENT_WAIT = 24*60*60*1000; // Children can wait hours for an approval.
 
 // Built for each thread as it opens, to offer only the agents that are on.
-function subagentTools(): Pick<SonicTool, 'name' | 'description' | 'inputSchema'>[] {
+export function subagentTools(): Pick<SonicTool, 'name' | 'description' | 'inputSchema'>[] {
   const subagentHarness = {type: 'string', enum: enabledHarnesses()};
   return [{
     name: 'subagent',
@@ -31,7 +42,7 @@ function subagentTools(): Pick<SonicTool, 'name' | 'description' | 'inputSchema'
   }];
 }
 
-function harnessReady(id: string, login: BridgeLogin | undefined): boolean | undefined {
+export function harnessReady(id: string, login: BridgeLogin | undefined): boolean | undefined {
   switch (id) {
     case 'pi': return !sonicEmbedded() || !!login?.provider;
     case 'cursor': return cursorSdkInstalled();
@@ -63,7 +74,7 @@ const harnessStatusEffect = (id: string, {login, cursorAuth, models}: {login?: B
     Effect.catch(err => Effect.succeed(/not signed in/i.test(err.message) ? 'signed_out' : 'ready')),
   );
 }) as Effect.Effect<AgentState, Error>;
-function harnessStatus(id: string, deps: Parameters<typeof harnessStatusEffect>[1]): Promise<AgentState> {
+export function harnessStatus(id: string, deps: Parameters<typeof harnessStatusEffect>[1]): Promise<AgentState> {
   return Effect.runPromise(harnessStatusEffect(id, deps));
 }
 
@@ -83,10 +94,10 @@ function findModel(models: ModelInfo[], wanted: string): ModelInfo | undefined {
   }
 }
 
-const subagentTitle = (task: unknown): string => String(task ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
+export const subagentTitle = (task: unknown): string => String(task ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
 
 // Settle everything a child needs up front, so a restarted delegation repeats it exactly.
-const planSubagentsEffect = (tasks: SubagentTask[], {session, cwd, lineage, harness, selection, mode}: {session: string; cwd: string; lineage?: BridgeLineage; harness: string; selection: ReturnType<HarnessRuntime['selection']>; mode: string}, deps: SubagentDeps) => Effect.gen(function*() {
+export const planSubagentsEffect = (tasks: SubagentTask[], {session, cwd, lineage, harness, selection, mode}: {session: string; cwd: string; lineage?: BridgeLineage; harness: string; selection: ReturnType<HarnessRuntime['selection']>; mode: string}, deps: SubagentDeps) => Effect.gen(function*() {
   const depth = (lineage?.self?.depth || 0)+1;
   if (depth > 2) return yield* fail('Subagents can nest two levels deep.');
   if (!Array.isArray(tasks) || !tasks.length || tasks.length > 3) return yield* fail('Provide one to three tasks.');
@@ -107,7 +118,7 @@ function planSubagents(...args: Parameters<typeof planSubagentsEffect>): Promise
   return Effect.runPromise(planSubagentsEffect(...args));
 }
 
-function subagentReports(children: SubagentChild[], results: PromiseSettledResult<string | undefined>[]): SubagentOutcome {
+export function subagentReports(children: SubagentChild[], results: PromiseSettledResult<string | undefined>[]): SubagentOutcome {
   return {
     isError: results.every(r => r.status === 'rejected'),
     text: results.map((r, i) => `Subagent ${i+1} (${children[i].harness}): `+
@@ -115,7 +126,7 @@ function subagentReports(children: SubagentChild[], results: PromiseSettledResul
   };
 }
 
-const describeModelsEffect = ({harness, search = ''}: {harness?: string; search?: string}, deps: SubagentDeps) => Effect.gen(function*() {
+export const describeModelsEffect = ({harness, search = ''}: {harness?: string; search?: string}, deps: SubagentDeps) => Effect.gen(function*() {
   if (!harness) {
     return {text: enabledHarnesses().map(id => id+(harnessReady(id, deps.login) ? '' : ' (not set up)')).join('\n')};
   }
@@ -129,16 +140,16 @@ function describeModels(...args: Parameters<typeof describeModelsEffect>): Promi
   return Effect.runPromise(describeModelsEffect(...args));
 }
 
-const clipReport = (body: string): string => body.length > 16000 ? body.slice(0, 16000)+'\n… Report truncated' : body || 'Completed without a text reply.';
+export const clipReport = (body: string): string => body.length > 16000 ? body.slice(0, 16000)+'\n… Report truncated' : body || 'Completed without a text reply.';
 
 // Stop waiting when the parent stops. The child itself keeps running.
-function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+export function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
   return Effect.runPromise(Effect.raceFirst(attempt(() => work), parentStopped(signal)));
 }
 
 // Everything subagents add to a Claude, Cursor or OpenCode thread. Pi keeps the same
 // records in its own durable session.
-function subagentHost(dir: string, thread: BridgeThread, emit: Emit, launch: BridgeLaunch, seed: HarnessSeed | undefined, deps: SubagentDeps): {receive(event: SonicEvent): void; attach(opened: HarnessRuntime): BridgeThread} {
+export function subagentHost(dir: string, thread: BridgeThread, emit: Emit, launch: BridgeLaunch, seed: HarnessSeed | undefined, deps: SubagentDeps): {receive(event: SonicEvent): void; attach(opened: HarnessRuntime): BridgeThread} {
   const {session, cwd, harness} = thread;
   const update = (change: Partial<BridgeMeta>) => Effect.gen(function*() {
     return yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), ...change});
@@ -210,14 +221,14 @@ function subagentHost(dir: string, thread: BridgeThread, emit: Emit, launch: Bri
   };
 }
 
-function manualSubagent(started: Promise<SubagentOutcome>): Promise<void> {
+export function manualSubagent(started: Promise<SubagentOutcome>): Promise<void> {
   return Effect.runPromise(attempt(() => started).pipe(
     Effect.flatMap(({isError, text}) => isError ? fail(text.replace(/^.*?Failed: /, '')) : Effect.void)));
 }
-const subagentRequest = ({message, harness, model}: BridgeRequest) => ({task: message, harness, model: model && modelRef(model)});
+export const subagentRequest = ({message, harness, model}: BridgeRequest) => ({task: message, harness, model: model && modelRef(model)});
 
 // Just enough MCP to list and call the tools, over any transport.
-function subagentRpc(tools: SonicTool[]) {
+export function subagentRpc(tools: SonicTool[]) {
   const calls = new Map<unknown, AbortController>();
   const answer = ({id, method, params}: BridgeRpc) => Effect.gen(function*() {
     if (method === 'notifications/cancelled') calls.get(params?.requestId)?.abort();
@@ -251,7 +262,7 @@ const listenForSubagents = Effect.callback<number, Error>(resume => {
   server.unref();
 });
 const subagentPort = Effect.runSync(Effect.cached(listenForSubagents));
-function subagentEndpoint(tools: SonicTool[]) {
+export function subagentEndpoint(tools: SonicTool[]) {
   return Effect.runPromise(subagentPort.pipe(Effect.map(port => {
     const url = `http://127.0.0.1:${port}/`, key = 'Bearer '+randomUUID()+randomUUID();
     subagentRoutes.set(key, subagentRpc(tools));
@@ -285,5 +296,3 @@ const answerMcp = (req: import('node:http').IncomingMessage, res: import('node:h
   const reply = yield* Effect.raceFirst(attempt(() => rpc(message)), ping);
   res.end('event: message\ndata: '+JSON.stringify(reply)+'\n\n');
 });
-
-// Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

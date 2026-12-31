@@ -15,7 +15,7 @@ interface SonicFormat {
 /** What the Cursor adapter is opened with. */
 interface CursorOpenDeps {
   format: SonicFormat;
-  cursorAuth: ReturnType<typeof createCursorAuth>;
+  cursorAuth: ReturnType<typeof import('./cursor-auth.ts').createCursorAuth>;
   home: string | undefined;
 }
 

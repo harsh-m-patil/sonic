@@ -1,6 +1,10 @@
 // Standalone only. Credential snapshots stay on the private process pipes.
 // Pi owns login, callback, polling and refresh. Report only fixed categories:
 // Pi errors can contain a whole token response or a pasted redirect URL.
+import {loadEngine} from './durable.ts';
+import {randomUUID} from './runtime-prelude.ts';
+import {attempt, attemptSync, decodeJson, fail, objectWith, type SonicError, streamOf} from './sonic-path.ts';
+
 function loginFailure(error: ProviderErrorLike | undefined, stage: string): ProviderFailure {
   for(let i=0;error && i<6;i++,error=error.cause) {
     const message=String(error.message || ''),code=String(error.code || '');
@@ -17,7 +21,7 @@ function loginFailure(error: ProviderErrorLike | undefined, stage: string): Prov
   }
   return {reason:stage};
 }
-function providerAccounts(encoded: string, control: AsyncIterable<string>) {
+export function providerAccounts(encoded: string, control: AsyncIterable<string>) {
   const valid=(id: string)=>typeof id==='string' && /^[a-z0-9][a-z0-9-]*$/.test(id) && id!=='google-ai-ultra';
   const usable=(c: ProviderCredential | undefined)=>c?.type==='api_key' ? typeof c.key==='string' && !!c.key.trim() :
     c?.type==='oauth' && typeof c.access==='string' && !!c.access;

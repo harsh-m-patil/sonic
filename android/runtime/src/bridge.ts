@@ -1,15 +1,33 @@
 'use strict';
 // Run from the APK by runtime-loader.cjs. Secrets arrive on stdin.
 // Only the bundled APK runtime owns embedded mode; Termux profiles may export SONIC_*.
-if(!process.env.SONIC_RUNTIME) delete process.env.SONIC_EMBEDDED;
-const embedded = process.env.SONIC_EMBEDDED==='1';
-const home = process.env.HOME!;
-const projects = embedded ? path.join(fs.realpathSync(home),'Projects') : home;
-const bin = path.join(process.env.PREFIX!,'bin');
-const run = (require('node:util') as typeof import('node:util')).promisify(execFile);
+import {listAntigravityModels, openAntigravity} from './antigravity.ts';
+import {createAgyAuth} from './antigravity-runtime.ts';
+import {listClaudeModels, openClaude} from './claude.ts';
+import {claudeSetup, moveSonicHome} from './claude-sdk.ts';
+import {openCodex} from './codex.ts';
+import {createCodexAuth, listCodexModels} from './codex-runtime.ts';
+import {findFiles, listOffers, visibleText, withSkills} from './composer.ts';
+import {listCursorModels, openCursor} from './cursor.ts';
+import {createCursorAuth} from './cursor-auth.ts';
+import {loadCursorSdkEffect} from './cursor-sdk.ts';
+import {listPiModels, openDurable} from './durable.ts';
+import {githubAccount} from './github.ts';
+import {githubAnswer} from './github-cache.ts';
+import {agentsOff, changeMode, enabledHarnesses, HARNESSES, listHarnessModels, loadAgentsOff, openHarness, preloadHarness, saveAgentsOff} from './harness.ts';
+import {reportLimits} from './limits.ts';
+import {listOpencodeModelsEffect, openOpencode} from './opencode.ts';
+import {acquireOpencodeRuntime, opencodeRuntimeStatus, releaseOpencodeRuntime} from './opencode-runtime.ts';
+import {providerAccounts} from './providers.ts';
+import {loadRender, previewDone, previews} from './renders.ts';
+import {bin, createHash, embedded, execFile, fs, home, net, path, projects, randomUUID, run, spawn} from './runtime-prelude.ts';
+import {anyObject, attempt, attemptSync, decodeJson, enableCodeCache, fail, saveCodeCache, setupProgress, type SonicError, streamOf, trapped} from './sonic-path.ts';
+import {harnessStatus, subagentTitle, untilAborted} from './subagent.ts';
+import {openTerminals} from './terminal.ts';
+import {usageReport} from './usage.ts';
 
 // JSONL splits on LF only. Avoid splitting Unicode line separators in prompts/output.
-async function* lines(stream: import('node:stream').Readable): AsyncGenerator<string, void> {
+export async function* lines(stream: import('node:stream').Readable): AsyncGenerator<string, void> {
   let rest = '';
   stream.setEncoding('utf8');
   for await (const chunk of stream as AsyncIterable<string>) {
@@ -19,7 +37,7 @@ async function* lines(stream: import('node:stream').Readable): AsyncGenerator<st
     for (const line of parts) yield line;
   }
 }
-const folder = (input: string) => Effect.gen(function*() {
+export const folder = (input: string) => Effect.gen(function*() {
   const expanded = input === '~' ? projects : input.startsWith('~/') ? path.join(projects, input.slice(2)) : input;
   const cwd = embedded ? (yield* inside(projects,expanded)) : fs.realpathSync(path.resolve(home, expanded));
   if (!fs.statSync(cwd).isDirectory()) return yield* fail('Not a directory');
@@ -69,7 +87,7 @@ const createProjectEffect = ({name,url}: {name?: unknown; url?: unknown}) => Eff
 
 const formats: Record<string, string> = {'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp',
   '.bmp':'image/bmp','.svg':'image/svg+xml','.md':'markdown','.markdown':'markdown','.html':'html','.htm':'html'};
-const formatOf=(file: string) => formats[path.extname(file).toLowerCase()];
+export const formatOf=(file: string) => formats[path.extname(file).toLowerCase()];
 const inside = (cwd: string, file: string) => Effect.gen(function*() {
   const target=fs.realpathSync(path.resolve(cwd,file));
   const relative=path.relative(cwd,target);
@@ -83,7 +101,7 @@ const resolvePath = (cwd: string, file: string, allowOutsideWorkspace: boolean) 
   if(relative==='..' || relative.startsWith('../')) return yield* fail('Outside this workspace.');
   return target;
 }).pipe(trapped);
-const readLocal = (cwd: string, file: string, limit: number, allowOutsideWorkspace = false) => Effect.gen(function*() {
+export const readLocal = (cwd: string, file: string, limit: number, allowOutsideWorkspace = false) => Effect.gen(function*() {
   const fd=fs.openSync((yield* resolvePath(cwd,file,allowOutsideWorkspace)),fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
   try {
     const stat=fs.fstatSync(fd);
@@ -120,7 +138,7 @@ const artifact = (cwd: string, file: string) => Effect.gen(function*() {
   return {path:file,name:path.basename(file),format,body:data.toString(image?'base64':'utf8')};
 }).pipe(trapped);
 
-function git(cwd: string, ...args: string[]): Promise<string> {
+export function git(cwd: string, ...args: string[]): Promise<string> {
   const opts={cwd,maxBuffer:2*1024*1024,timeout:12000,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}};
   return Effect.runPromise(attempt(()=>run(path.join(bin,'git'),['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false',...args],opts)).pipe(
     Effect.map(({stdout})=>stdout as string),
@@ -141,7 +159,7 @@ const changesEffect = (cwd: string) => Effect.gen(function*() {
   }
   return {branch,files};
 });
-function changes(cwd: string) {
+export function changes(cwd: string) {
   return Effect.runPromise(changesEffect(cwd));
 }
 const editorLimit=512*1024;
@@ -201,10 +219,10 @@ const saveFile = (cwd: string, {path:name,body,version,force}: {path?: unknown; 
   return {version:versionOf(bytes)};
 }).pipe(trapped);
 
-function text(content: string | BridgeBlock[] | undefined): string {
+export function text(content: string | BridgeBlock[] | undefined): string {
   return typeof content==='string' ? content : (content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n');
 }
-function tool(id: string | undefined, name: string, args: BridgeToolArgs | undefined): SonicEvent {
+export function tool(id: string | undefined, name: string, args: BridgeToolArgs | undefined): SonicEvent {
   if(/^(subagent|html_)/.test(args?.toolName as string)) ({toolName:name,args}=args as {toolName: string; args: BridgeToolArgs}); // Cursor's wrapper.
   name=name.replace(/^(mcp__sonic__|sonic_[0-9a-f]{8}_)/,'');
   const tasks=name==='subagent' && Array.isArray(args?.tasks) ? (args!.tasks as SubagentTask[]).map(t=>({title:subagentTitle(t?.task ?? t),harness:t?.harness})) : undefined;
@@ -214,10 +232,10 @@ function tool(id: string | undefined, name: string, args: BridgeToolArgs | undef
   const title=args?.command && typeof args.description==='string' ? args.description.trim().slice(0,200) : '';
   return {kind:'tool',id,name,label:String(label || '').slice(0,2000),tasks,...(title && {title})};
 }
-function result(id: string | undefined, r: {content?: string | BridgeBlock[]} | undefined, failed: boolean | undefined): SonicEvent {
+export function result(id: string | undefined, r: {content?: string | BridgeBlock[]} | undefined, failed: boolean | undefined): SonicEvent {
   return {kind:'result',id,failed,body:text(r?.content).slice(0,32000)};
 }
-const maxImageChars=4*Math.ceil(1024*1024/3);
+export const maxImageChars=4*Math.ceil(1024*1024/3);
 function validImage(image: BridgeBlock | undefined): boolean {
   return image?.type==='image' && ['image/jpeg','image/png','image/webp','image/gif'].includes(image.mimeType as string) &&
     typeof image.data==='string' && image.data.length>0 && image.data.length<=maxImageChars &&
@@ -226,7 +244,7 @@ function validImage(image: BridgeBlock | undefined): boolean {
 }
 // Count provider-reported usage, including cache reads and writes. Never
 // estimate from text: images, reasoning and tool calls can all consume tokens.
-function tokens(m: BridgeMessage): number {
+export function tokens(m: BridgeMessage): number {
   if(m.role!=='assistant' || !m.usage) return 0;
   const {totalTokens,input=0,output=0,cacheRead=0,cacheWrite=0}=m.usage;
   const count=totalTokens || input+output+cacheRead+cacheWrite;
@@ -269,7 +287,7 @@ function imageLog(file: string, harness: () => string | undefined) {
     return event;
   };
 }
-function message(m: BridgeMessage, history = false): SonicEvent[] {
+export function message(m: BridgeMessage, history = false): SonicEvent[] {
   if(m.role==='user') {
     const row: SonicEvent={kind:'user',body:text(m.content),timestamp:m.timestamp,history};
     const images=Array.isArray(m.content) ? m.content.filter(b=>b.type==='image') : [];
@@ -304,7 +322,7 @@ function joinDeltas(send: (event: SonicEvent) => unknown, wait = 40): (event: So
     waiting={...event} as SonicEvent & {body: string};timer=setTimeout(flush,wait);
   };
 }
-const model=(m: BridgeRawModel | undefined) => m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
+export const model=(m: BridgeRawModel | undefined) => m && ({id:m.id,name:m.name,provider:m.provider,vision:m.input?.includes('image')});
 const commands=new Set<string>(['prompt','steer','abort','decision','subagent','get_state','get_available_models','set_model','get_available_thinking_levels','set_thinking_level',
   'cursor_auth_start','cursor_auth_cancel','cursor_auth_status','cursor_auth_logout']);
 // One connection to the app: reads its requests until it goes away.

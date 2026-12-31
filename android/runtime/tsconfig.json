@@ -6,8 +6,9 @@
     "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["node"],
-    "skipLibCheck": true
+    "skipLibCheck": false
   },
   "include": ["src", "vendor"]
 }
