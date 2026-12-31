@@ -52,8 +52,9 @@ h1, h2 { font-weight: 500; text-wrap: balance }
 h1 { font-size: clamp(2.5rem, 4.6vw, 4rem); line-height: 1.02; letter-spacing: -.05em }
 h2 { max-width: 27em; font-size: clamp(1.5rem, 2.5vw, 2.125rem); line-height: 1.2; letter-spacing: -.035em }
 :is(h1, h2) span { color: var(--dim) }
+.centered > h2 span { display: block }
 p, li { text-wrap: pretty }
-main > section:not(.hero) { padding-block: clamp(80px, 10vw, 144px) }
+main > section:not(.hero) { padding-block: clamp(48px, 6vw, 80px) }
 
 header { position: sticky; z-index: 5; top: 0; padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--line); background: #0a0a0ad9; backdrop-filter: blur(16px) }
 header .wrap, footer .wrap { display: flex; align-items: center; min-height: 60px }
@@ -66,159 +67,109 @@ nav a, .brand { display: inline-flex; align-items: center; min-height: 44px; col
 .button.small { position: relative; min-height: 32px; margin-left: 28px; padding: 0 14px; font-size: .8125rem }
 .button.small::after { content: ''; position: absolute; inset: -6px 0 }
 
-/* Hero: one task, across three screens of the app. */
-.intro { display: grid; grid-template-columns: 1.25fr 1fr; gap: 40px 72px; align-items: end; padding-block: clamp(56px, 9svh, 104px) clamp(40px, 6svh, 64px) }
-.intro h1 { max-width: 10em }
+/* Hero: a phone that hands work to a team of agents. The canvas behind it draws the dots, wires and sparks. */
+.hero { position: relative; overflow: clip; border-bottom: 1px solid var(--line) }
+.hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; -webkit-mask: linear-gradient(#0004 24%, #000 38%, #000 80%, transparent); mask: linear-gradient(#0004 24%, #000 38%, #000 80%, transparent) }
+.intro { position: relative; display: grid; justify-items: center; padding-top: clamp(48px, 8svh, 88px); text-align: center }
+.intro h1 { font-size: clamp(2.625rem, 6.2vw, 5.25rem) }
 .intro h1 span { display: block }
-.intro p { max-width: 30em; color: var(--dim); font-size: 1.0625rem }
+.intro p { max-width: 34em; margin-top: 20px; color: #a3a3a3; font-size: 1.0625rem }
 .actions { display: flex; gap: 10px; margin-top: 24px }
-.screens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--line) }
-figure { display: grid; justify-items: center; align-content: start; padding: 40px 24px 18px; background: var(--panel) }
-figure:nth-child(2) { order: -1 }
+.team { position: relative; width: min(100%, 1280px); height: 700px; margin: 40px auto 0 }
+.team ul { margin: 0; padding: 0; list-style: none }
+.team li { position: absolute; left: var(--x); top: var(--y); display: flex; align-items: center; gap: 12px; width: 224px; height: 60px; margin: -30px 0 0 -112px; padding: 0 14px; border: 1px solid #ffffff1f; border-radius: 16px; background: #161616; visibility: hidden; opacity: 0; transform: scale(.85); transition: opacity 180ms ease, transform 420ms cubic-bezier(.34, 1.5, .64, 1), border-color 400ms ease, box-shadow 400ms ease, visibility 0s }
+.team li[data-state] { visibility: visible; opacity: 1; transform: none }
+.team li[data-state=Running] { border-color: color-mix(in srgb, var(--tint) 55%, transparent); box-shadow: 0 0 36px -8px color-mix(in srgb, var(--tint) 50%, transparent) }
+.team li > svg { width: 22px; height: 22px }
+.team li span { flex: 1; line-height: 1.35 }
+.team li :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem }
+.team li small { color: var(--dim); font-size: .75rem }
+.team li .word { display: none }
+.team li > i { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: #6fcf97 }
+.team li > i svg { width: 16px; height: 16px; stroke-width: 2.2 }
+.team li[data-state=Running] > i { border: 2px solid #ffffff2e; border-top-color: var(--tint); border-radius: 50%; animation: turn 800ms linear infinite }
+@keyframes turn { to { transform: rotate(1turn) } }
+.hero-phone { position: absolute; inset: 0 0 auto; width: min(316px, 100% - 32px); margin-inline: auto; perspective: 1200px }
+.hero-phone::before { content: ''; position: absolute; inset: -18%; background: radial-gradient(closest-side, #0a0a0acc 55%, transparent) }
+.hero-phone .screen { position: relative; height: 640px; transform: rotateY(var(--turn, 0deg)) rotateX(var(--tip, 0deg)); transition: transform 300ms var(--ease-out) }
+.cue { position: relative; display: grid; place-items: center; min-height: 44px; padding-bottom: 28px; color: var(--dim); font-size: .875rem; text-align: center }
+.cue b, .cue u { color: var(--ink) }
+.cue u { text-underline-offset: .25em; text-decoration-color: #666 }
+.cue button { min-height: 44px }
+
 .screen { width: 100%; max-width: 336px; height: clamp(540px, 100svh - 330px, 660px); overflow: hidden; border-radius: 32px; background: #141414; box-shadow: 0 0 0 1px #ffffff1f, 0 0 0 7px #000, 0 0 0 8px #ffffff1a, 0 32px 48px -16px #000 }
 .screen > div:only-child { height: 100% }
-figcaption, .again { display: flex; align-items: center; gap: .35em; min-height: 44px; margin-top: 20px; color: var(--dim); font-size: .875rem }
-:is(figcaption, .again) b { color: var(--ink) }
-.again u { color: var(--ink); text-underline-offset: .25em; text-decoration-color: #666 }
-.again[aria-disabled=true] { cursor: default }
 
-/* Agents */
-.table { position: relative; margin: 56px -14px 0; padding-inline: 14px; overflow-x: auto }
-.glide { position: absolute; top: 0; left: 0; width: 100%; min-width: 808px; border-radius: 10px; background: #ffffff0a; opacity: 0; pointer-events: none; transition: transform 200ms var(--ease-out), opacity 150ms ease }
-table { position: relative; width: 100%; min-width: 780px; border-collapse: collapse; text-align: left; font-size: .9375rem }
-th, td { height: 60px; padding: 0 24px 0 0; border-bottom: 1px solid var(--line); color: var(--dim); font-weight: 400 }
-thead th { height: 40px; font-size: .8125rem }
-tbody th { color: var(--ink); font-weight: 500; white-space: nowrap }
-tbody th span { display: flex; align-items: center; gap: 12px }
-tbody th svg { width: 20px; height: 20px }
-td code { color: var(--ink); font-size: .8125rem }
-td > svg { display: block; color: var(--ink) }
-.no { color: #707070 }
+/* Everything after the hero is plain text at one size, and three phones. */
+main > section:not(.hero) > h2 { font-size: 1.5rem }
+.story { display: grid; grid-template-columns: repeat(3, minmax(0, 344px)); gap: 48px; justify-content: space-between }
+.story h2 { font-size: 1.5rem }
+.story p, #install p { max-width: 34em; margin-top: 6px; color: var(--dim) }
+.scene { display: flex; flex-direction: column; height: 620px; margin-top: 32px }
+.scene > .body { container: scene / size; flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 8px 16px 18px; overflow: hidden }
+.scene > .body.end { justify-content: flex-end }
+.scene :is(.fill, .fill > div) { height: 100% }
+.scene .replay { min-height: 44px; color: var(--dim); font-size: .8125rem }
 
-/* A demo of the app, centered in its space. */
-.art { position: relative; display: grid; place-items: center; overflow: clip; padding: 32px }
-.art > * { width: 100%; max-width: 400px; background: none }
-.art > .lineage { max-width: 440px }
-.deck { overflow: visible } /* Cards leave past the edge of the deck. */
-
-/* Feature sections: one example beside its text, then smaller ones straight on the page. Only the first has a panel. */
-h3 { font-size: 1.0625rem; font-weight: 500; letter-spacing: -.01em }
-.lead { display: grid; grid-template-columns: 1fr 1.4fr; gap: 40px 72px; align-items: center; margin-top: 56px }
-.lead.flip { grid-template-columns: 1.4fr 1fr }
-.flip > .art { order: -1 }
-.lead > .art { min-height: 440px; border-radius: 16px; background: var(--panel) }
-.lead h3 { font-size: 1.375rem; letter-spacing: -.025em }
-.lead p, .pair p { max-width: 34em; margin-top: 8px; color: var(--dim) }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 64px 72px; margin-top: 72px }
-.pair > div { display: grid; align-content: start; gap: 56px }
-.pair .art { place-items: start; margin-top: 24px; padding: 0; overflow: visible }
-.pair .art > * { max-width: 440px }
-
-/* Everything else, in words. */
-.more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px 40px; margin: 48px 0 0 }
-.more dt { font-weight: 500 }
-.more dd { margin: 0; color: var(--dim); text-wrap: pretty }
-.composer { padding-top: 226px; overflow: visible }
-.art > .picker { display: grid; gap: 14px; justify-items: center }
-.picker > .composer { width: 100% }
-.tabs { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); padding: 3px; border-radius: 99px; background: #1c1c1c; font-size: .8125rem }
-.tabs::before { content: ''; position: absolute; inset: 3px auto 3px 3px; width: calc((100% - 6px) / 3); border-radius: 99px; background: #333; transform: translateX(calc(var(--at) * 100%)); transition: transform 220ms var(--ease-out) }
-.tabs button { position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 0 14px; border-radius: 99px; color: var(--dim); transition: color 150ms ease }
-.tabs button::after { content: ''; position: absolute; inset: -5px 0 }
-.tabs button[aria-pressed=true] { color: var(--ink) }
-.art > .shell { height: 480px; border-radius: 20px; background: #141414; box-shadow: 0 0 0 1px #ffffff1f }
-.art > .replay { width: auto }
-.replay { position: absolute; top: 8px; right: 10px; min-height: 44px; padding: 0 12px; color: var(--dim); font-size: .8125rem; transition: opacity 200ms ease, color 150ms ease, visibility 200ms }
-.replay[data-hidden] { visibility: hidden; opacity: 0 }
-
-/* Three cards share one spot, then fan out. */
-.notices { --card: 84px; position: relative; display: block; height: 272px; text-align: left }
-.notices > span { position: absolute; inset: 0 0 auto; z-index: calc(3 - var(--i)); display: grid; grid-template-columns: 34px 1fr; align-content: center; column-gap: 12px; height: var(--card); padding: 0 14px; border: 1px solid #ffffff1a; border-radius: 18px; background: #1c1c1c; font-size: .875rem; line-height: 1.4; transform: translateY(calc(var(--i) * 11px)) scale(calc(1 - var(--i) * .05)); transform-origin: 50% 100%; transition: transform 400ms var(--ease-out) }
-.notices > span > * { transition: opacity 200ms ease }
-.notices:not([aria-expanded=true]) > span:not(:first-child) > * { opacity: 0 }
-.notices[aria-expanded=true] > span { transform: translateY(calc(var(--i) * (var(--card) + 10px))) }
-.notices img { grid-row: span 3; width: 34px; margin-top: 3px }
-.notices :is(small, b, span span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.notices :is(small, span span) { color: #a0a0a0; font-size: .8125rem }
-
-/* Command menu */
-.hint { display: none; gap: 3px; min-height: 44px; align-items: center; margin-left: 24px }
-kbd { min-width: 22px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--dim); font: .6875rem/20px Geist, sans-serif; text-align: center; transition: color 150ms ease, border-color 150ms ease }
-.menu { width: min(100% - 32px, 560px); max-width: none; margin: 16svh auto auto; padding: 0; overflow: hidden; border: 1px solid #ffffff1f; border-radius: 16px; background: #161616; color: var(--ink); box-shadow: 0 24px 80px #000c }
-.menu::backdrop { background: #0009 }
-.menu label { display: flex; align-items: center; gap: 12px; padding: 0 18px; border-bottom: 1px solid var(--line); color: var(--dim) }
-.menu input { flex: 1; height: 54px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit }
-.menu ul { margin: 0; padding: 6px; list-style: none; max-height: 50svh; overflow-y: auto; overscroll-behavior: contain }
-.menu li { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: .9375rem; cursor: pointer }
-.menu li[aria-selected=true] { background: #262626 }
-.menu li span { color: var(--dim); font-size: .8125rem }
-.menu p { padding: 14px 18px 20px; color: var(--dim) }
-
-/* Install */
-.install { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px 72px; align-items: start; margin-top: 56px }
-.terminal { overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--panel) }
-.terminal > div { display: flex; align-items: center; justify-content: space-between; padding: 0 18px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: .8125rem }
-.terminal button { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 7px; min-height: 44px; color: var(--ink) }
-.swap { display: grid }
-.swap svg { grid-area: 1 / 1; transition: opacity 180ms ease, transform 180ms var(--ease-out), filter 180ms ease }
-.swap:not([data-done]) svg:last-child, .swap[data-done] svg:first-child { opacity: 0; transform: scale(.8); filter: blur(2px) }
-.terminal pre { padding: 18px 18px 20px; overflow-x: auto; font-size: .8125rem; line-height: 2 }
-.terminal pre > span::before { content: '$ '; color: #707070 }
-.install ol { padding: 0; list-style: none; counter-reset: step }
-.install li { position: relative; padding: 0 0 22px 36px; color: var(--dim); counter-increment: step }
-.install li::before { content: counter(step); position: absolute; left: 0; color: #707070; font: .8125rem/1.5rem var(--mono) }
-.install li b, .install a { color: var(--ink) }
+.agents { display: flex; flex-wrap: wrap; gap: 16px 40px; margin: 24px 0 0; padding: 0; list-style: none }
+.agents li { display: flex; align-items: center; gap: 10px }
+.agents svg { width: 20px; height: 20px }
+.features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px 32px; margin-top: 24px }
+h3 { color: var(--dim); font-size: .875rem; font-weight: 400 }
+.features ul { margin: 8px 0 0; padding: 0; list-style: none; line-height: 1.9 }
 
 /* Questions */
-.questions { display: grid; grid-template-columns: 1fr 2fr; gap: 40px 72px; align-items: start }
+#questions > div { max-width: 720px; margin-top: 12px }
 details { border-bottom: 1px solid var(--line) }
-summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 60px; font-weight: 500; cursor: pointer; list-style: none }
+summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 56px; cursor: pointer; list-style: none }
 summary::-webkit-details-marker { display: none }
-details:first-child summary { min-height: 44px; padding-bottom: 14px }
 summary svg { color: var(--dim); transition: transform 200ms var(--ease-out) }
 [open] > summary svg { transform: rotate(45deg) }
 details::details-content { block-size: 0; overflow: clip; transition: block-size 240ms var(--ease-out), content-visibility 240ms allow-discrete }
 details[open]::details-content { block-size: auto }
-details p { max-width: 40em; padding: 0 32px 22px 0; color: var(--dim) }
+details p { padding: 0 32px 20px 0; color: var(--dim) }
 footer { padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--line) }
 
 @media (hover: hover) and (pointer: fine) {
-  .hint { display: flex }
-  .hint:hover kbd { color: var(--ink); border-color: #ffffff33 }
-  :is(nav a, .tabs button, .replay):hover { color: var(--ink) }
+  .cue button:hover u { text-decoration-color: currentColor }
+  :is(nav a, .replay):hover { color: var(--ink) }
   .button:hover { background: #fff }
   .button.quiet:hover { background: #262626 }
 }
-@media (max-width: 1040px) {
-  /* The three screens become a row to swipe through. */
-  .screens { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none }
-  figure { flex: 0 0 min(400px, 88%); scroll-snap-align: center }
-  figure:nth-child(2) { order: 0 }
-  .screen { height: 620px }
+@media (max-width: 1100px) {
+  /* No room beside the phone, so the team grows out of its top. */
+  .team { width: min(100%, 480px); height: 900px; margin-top: 28px }
+  .team li { left: var(--mx); top: calc(var(--my) * 2.6 / 9); gap: 5px; width: min(108px, 31%); height: 44px; margin: -22px 0 0 max(-54px, -15.5%); padding: 0 7px; border-radius: 13px }
+  .team li > svg { width: 18px; height: 18px }
+  .team li span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .team li .word { display: block; flex: 1; font-size: .75rem }
+  .team li > i { width: 13px; height: 13px }
+  .hero-phone { top: 236px }
+  nav { gap: 20px }
+}
+@media (max-width: 900px) {
+  .story { grid-template-columns: minmax(0, 344px); gap: 80px; justify-content: center }
+  .scene { height: 420px }
 }
 @media (max-width: 760px) {
   .wrap { width: calc(100% - 40px) }
   header nav { display: none }
   header .button.small { margin-left: auto }
-  .intro, .lead, .lead.flip, .pair, .install, .questions { grid-template-columns: minmax(0, 1fr) }
-  .intro { gap: 20px; padding-block: 56px 40px }
-  .hero { width: 100% }
-  .intro { margin-inline: 20px }
-  .screens { border-inline: 0; border-radius: 0 }
-  figure { padding: 32px 14px 12px }
-  .art { padding: 24px 16px }
-  .lead > .art { min-height: 0 }
-  .flip > .art { order: 0 }
-  .pair { gap: 56px; margin-top: 56px }
-  .more { grid-template-columns: 1fr 1fr; gap: 24px 20px; margin-top: 56px }
-  .tabs button { padding: 0 9px }
+  .intro { padding-top: 40px }
+  .features, .agents { display: grid; grid-template-columns: 1fr 1fr }
+  .features, .agents { column-gap: 32px }
+  footer nav { gap: 16px }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto }
-  .button, summary svg, .tabs::before, .notices > span, .swap svg, .glide { transition: none }
+  .team li, .hero-phone .screen, .button, summary svg { transition: none }
   details::details-content { transition: none }
   .button:active { transform: none }
+  .team li > i { animation: none !important }
 }
 @media (prefers-reduced-transparency: reduce) {
   header { background: var(--bg); backdrop-filter: none }
+}
+@media (max-width: 340px) {
+  .team li .word { font-size: .6875rem }
 }
