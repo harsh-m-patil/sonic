@@ -112,6 +112,7 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 #providerIntro p,.project-note {margin:6px 0;font-size:.875rem}
 #chatProvider {margin:0 auto 4px;color:var(--accent)}
 #chatProvider svg {width:16px;height:16px}
+#cold {margin:0 auto 8px;padding-inline:12px;font-size:.8125rem;color:var(--dim);text-align:center;text-wrap:balance}
 .inbox-strip {margin-inline:-4px;border:1px solid var(--line);border-radius:18px;background:var(--bg-elevated);overflow:hidden}
 .inbox-strip button {display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:1px 12px;width:100%;min-height:60px;padding:11px 14px;text-align:left;border-radius:0}
 .inbox-strip button:not([hidden])~button {border-top:1px solid var(--line)}
@@ -260,7 +261,7 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 [aria-checked=true]>.switch {background:var(--accent);box-shadow:none}
 [aria-checked=true]>.switch::after {transform:translateX(14px);background:var(--bg)}
 .settings-group .row>.setting-value {flex:0 1 auto;max-width:50%;text-align:right;font-size:.875rem;font-weight:400;color:var(--dim)}
-.settings-group .danger,.settings-group .danger>svg {color:var(--red)}
+.settings-group .danger,.settings-group .danger>svg,.settings-group .row>.setting-value.danger {color:var(--red)}
 .agent-row {display:flex;align-items:stretch}
 .agent-row+.agent-row {border-top:1px solid var(--line)}
 .agent-row>.row {flex:1;min-width:0}
@@ -396,7 +397,12 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .markdown table {border-collapse:collapse;font-size:.875em;min-width:100%}
 .markdown :is(th,td) {border:1px solid var(--soft);padding:8px 12px;min-width:80px;vertical-align:top}
 .markdown th {background:var(--panel);font-weight:600}
-.thought-line {font-size:.9375rem;color:var(--dim);margin:12px 0 6px}
+.thought-line,.thought {font-size:.9375rem;color:var(--dim);margin:12px 0 6px}
+.thought summary {list-style:none;min-height:32px;align-content:center;font-variant-numeric:tabular-nums;cursor:pointer}
+.thought summary::-webkit-details-marker {display:none}
+.thought summary::after {content:' ›'}
+.thought[open] summary::after {content:' ⌄'}
+.thought>div {border-left:3px solid var(--soft);padding-left:12px}
 #thought {flex:none;font-variant-numeric:tabular-nums}
 .author {gap:0;color:var(--soft);font-size:.8125rem;letter-spacing:0;margin-left:-12px}
 .author button,.block button:not(.preview-link) {color:var(--soft)}
@@ -557,6 +563,37 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #activity i {animation:pulse 900ms ease-in-out infinite alternate}
 @keyframes pulse {to {opacity:.35}}
 
+/* Dictation on this phone: the composer records until it stops. */
+#composer.dictating,#quickComposer.dictating {display:block;background:var(--bg-elevated)}
+.dictating>:not(.dictation) {display:none!important}
+/* The microphone stays laid out but unseen, or it would lose the finger that holds it. */
+.dictating>:is(#dictate,#quickMic) {display:block!important;position:absolute;right:6px;bottom:6px;opacity:0;pointer-events:none}
+#dictate,#quickMic {touch-action:none}
+.dictation-words {min-height:52px;max-height:144px;padding:6px 10px;overflow:auto;overflow-wrap:break-word;line-height:24px;scrollbar-width:none}
+.dictation-tail {color:var(--soft)}
+.dictation-strip {display:flex;align-items:center;gap:8px}
+:is(#composer,#quickComposer) .dictation .icon-btn {background:none;color:var(--dim)}
+.dictation-wave {display:flex;align-items:center;gap:2px;flex:1;height:28px;overflow:hidden}
+.dictation-wave i {flex:1;width:auto;height:100%;max-width:4px;border-radius:2px;background:var(--accent);transform:scaleY(.08);transition:transform 100ms linear}
+.dictation-time {flex:none;font-size:.8125rem;color:var(--dim);font-variant-numeric:tabular-nums}
+/* The ring fills while nobody speaks. Full, the recording ends. */
+:is(#composer,#quickComposer) .dictation .dictation-stop {flex:none;width:44px;height:44px;padding:0;border-radius:50%;color:var(--on-primary);background:radial-gradient(circle,var(--primary) 15.5px,var(--bg-elevated) 16.5px 17px,transparent 17px),conic-gradient(var(--ink) calc(var(--quiet,0)*360deg),transparent 0);-webkit-mask:radial-gradient(circle,#000 19px,transparent 20px);mask:radial-gradient(circle,#000 19px,transparent 20px)}
+.dictation-stop svg {width:15px;height:15px}
+.dictation-slide {display:none;align-items:center;gap:4px;flex:none;padding-left:8px;font-size:.875rem;color:var(--dim);transform:translateX(calc(var(--slide,0)*-.4px));opacity:calc(1 - var(--slide,0)/110)}
+.dictation-slide svg {width:16px;height:16px;transform:rotate(180deg)}
+.dictation.held .dictation-slide {display:flex}
+.dictation.held .dictation-cancel {display:none}
+:is(#composer,#quickComposer) .dictation.held .dictation-stop {-webkit-mask:none;mask:none;background:radial-gradient(circle,var(--primary) 19px,transparent 20px);box-shadow:0 0 0 calc(var(--loud,0)*8px) color-mix(in srgb,var(--primary) 30%,transparent);transition:box-shadow 100ms linear}
+.dictation.held .dictation-stop svg {width:18px;height:18px}
+.dictation-trouble {padding:2px 8px 8px}
+.dictation-trouble b {flex:1;font-size:.9375rem;line-height:1.35}
+.dictation-trouble .line {gap:10px}
+.dictation-trouble .line>svg {flex:none;color:var(--attention)}
+.dictation-trouble p {margin:0 0 12px;font-size:.875rem}
+:is(#composer,#quickComposer) .dictation-trouble .line>button:not(.icon-btn) {flex:1;margin:0;padding-inline:8px;font-size:.875rem}
+:is(#composer,#quickComposer) .dictation-trouble .secondary {background:var(--raised);color:var(--ink)}
+:is(#composer,#quickComposer) .dictation-trouble .primary {background:var(--primary);color:var(--on-primary)}
+
 /* Sheets */
 #veil,#shade {position:fixed;inset:0}
 #veil {z-index:2;display:flex;align-items:flex-end;justify-content:center;visibility:hidden;pointer-events:none;transition:visibility 0s 220ms}
@@ -586,6 +623,8 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 .sheet-close {margin-left:-4px;color:var(--dim)}
 #workspaceSettings {justify-self:end;margin-right:-4px;color:var(--dim)}
 /* Context usage */
+/* Last answers, while new ones are on their way. Color only, so nothing moves. */
+:is(.usage-card>b,.context-total)[aria-busy=true],.context-total[aria-busy=true] b,.limit-agent[aria-busy=true] .limit b {color:var(--dim)}
 .context-total {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin:4px 0 12px;font-variant-numeric:tabular-nums}
 .context-total b {font-size:1.0625rem}
 .context-total span,.context-count {color:var(--dim);font-size:.875rem}
@@ -719,11 +758,36 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 [data-view=threads] .search-field input {border-radius:var(--pill)}
 [data-view=threads] .threads .row {scroll-margin-top:56px}
 
-#toast {position:fixed;z-index:5;bottom:max(24px,env(safe-area-inset-bottom));left:50%;transform:translate(-50%,12px);opacity:0;pointer-events:none;padding:10px 16px;max-width:90%;width:max-content;text-align:center;overflow-wrap:anywhere;font-size:.875rem;border-radius:var(--radius);color:var(--bg);background:var(--ink);transition:transform 160ms var(--ease),opacity 160ms var(--ease)}
-#toast.action {display:flex;align-items:center;gap:4px;padding-block:0;padding-right:4px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 72px)}
-#toast.action.show {pointer-events:auto}
-#toast button {color:inherit;font-weight:650;text-decoration:underline;text-underline-offset:3px}
-#toast.show {transform:translate(-50%,0);opacity:1}
+/* A message slides out from behind the composer and makes room for itself.
+   Its lower edge, --tuck, stays behind. */
+#composer,#quickComposer {position:relative;z-index:1}
+#toast {--rise:0px;--pull:0px;--tuck:20px;position:relative;height:var(--tuck);margin:0 14px calc(var(--tuck)*-1);overflow:hidden;visibility:hidden;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:18px 18px 0 0;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);transition:height 260ms var(--ease),margin-top 260ms var(--ease),opacity 180ms var(--ease),transform 260ms var(--ease),visibility 0s 260ms}
+#toast.show {height:calc(var(--rise) + var(--tuck) - min(var(--pull),var(--rise)));visibility:visible;transition-delay:0s}
+#toast.brief.show {margin-top:calc(min(var(--pull),var(--rise)) - var(--rise))}
+#toast.held {transition:none}
+#toast[data-kind=failed] {background:color-mix(in srgb,var(--failed) 9%,var(--panel))}
+.toast-card {position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:12px;min-height:52px;padding:7px 8px 7px 14px;animation:toast-in 200ms var(--ease)}
+.toast-card>svg {flex:none;width:18px;height:18px;color:var(--tone)}
+.toast-card>.agent-mark {flex:none}
+#toast .agent-mark>svg[data-tone] {background:var(--panel)}
+.toast-words {flex:1;min-width:0;line-height:1.35}
+.toast-words b {display:block;font-size:.875rem;font-weight:550;letter-spacing:-.01em;overflow-wrap:anywhere}
+.toast-words small {display:block;margin:1px 0 0;font-size:.8125rem;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toast-act {position:relative;flex:none;min-height:36px;padding:0 14px;border-radius:var(--pill);font-size:.8125rem;font-weight:600;background:var(--raised)}
+.toast-act::after {content:'';position:absolute;inset:-6px -8px}
+.brief .toast-card {min-height:34px;gap:8px;padding:4px 14px}
+.brief .toast-card>svg {width:15px;height:15px}
+.brief .toast-words b {font-size:.8125rem;font-weight:500;color:var(--dim)}
+/* Never over something to answer, or the way back down. */
+:is(#approval,#chatProvider):not([hidden])~#toast.brief {margin-top:0}
+footer:has(>#toast.brief.show) #latest {bottom:calc(100% + 42px)}
+#toast.loose {position:fixed;z-index:5;inset:auto 12px var(--floor,max(24px,env(safe-area-inset-bottom)));width:max-content;max-width:min(480px,calc(100% - 24px));height:auto;margin:0 auto;border-radius:18px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line),0 8px 24px #0004;opacity:0;transform:translateY(12px)}
+#toast.loose.show {opacity:1;transform:translateY(var(--pull))}
+.loose .toast-card {position:static}
+.loose .toast-act {background:var(--panel)}
+#toast.loose .agent-mark>svg[data-tone] {background:var(--raised)}
+#toastSaid {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@keyframes toast-in {from {opacity:0;transform:translateY(4px)}}
 button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
 @media (hover:hover) and (pointer:fine) {
   .row:enabled:hover,header button:enabled:hover {background-color:var(--pressed)}
@@ -733,7 +797,8 @@ button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
   #sheet,.open #sheet {transform:none;transition:opacity 120ms var(--ease);opacity:0}
   .open #sheet {opacity:1}
   #veil[data-view=options] #sheet {transform:none}
-  #toast {transform:translate(-50%,0);transition-property:opacity}
+  #toast,#toast.loose {transition:opacity 120ms var(--ease);transform:none}
+  .toast-card {animation:none}
   .fold-body,.fold-head svg {transition:none}
 }
 @media (prefers-contrast:more) {
@@ -774,6 +839,13 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 .code-tools button.code-wrap {margin-left:auto;padding-inline:16px}
 .code-tools button.selected {background:var(--tint);color:var(--accent)}
 .code-tools output {min-width:3ch;text-align:center;font-size:.875rem;font-variant-numeric:tabular-nums}
+
+/* Pages agents show in the conversation */
+.visual {margin:12px 0;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--bg)}
+.visual figcaption {gap:8px;padding-left:12px;font-size:.875rem;color:var(--dim);border-bottom:1px solid var(--line)}
+.visual figcaption span {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.visual iframe {display:block;width:100%;border:0;background:var(--bg)}
+.visual .notice {margin:12px}
 
 /* Routines */
 .routine-prompt {max-height:9em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.875rem;color:var(--dim)}
@@ -822,7 +894,7 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 @keyframes routine-in {from {opacity:0;transform:translateY(6px)}}
 
 /* GitHub. States use GitHub's own colors: --tone for icons and text, --fill behind white. */
-[data-tone] {--tone:var(--gh-draft);--fill:var(--gh-draft-fill)}
+:where([data-tone]) {--tone:var(--gh-draft);--fill:var(--gh-draft-fill)}
 [data-tone=open],[data-tone=passed] {--tone:var(--gh-open);--fill:var(--gh-open-fill)}
 [data-tone=merged],[data-tone=completed] {--tone:var(--gh-merged);--fill:var(--gh-merged-fill)}
 [data-tone=closed],[data-tone=failed] {--tone:var(--gh-closed);--fill:var(--gh-closed-fill)}
@@ -844,7 +916,7 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 #content .gh-go {margin-top:16px}
 .gh-count {min-width:20px;padding:0 6px;border-radius:var(--pill);background:var(--raised);color:var(--dim);font:550 .75rem/20px Geist,sans-serif;text-align:center;font-variant-numeric:tabular-nums}
 
-.gh-tabs {display:flex;gap:4px;margin-inline:-16px;padding-inline:12px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.gh-tabs {position:relative;display:flex;gap:4px;margin-inline:-16px;padding-inline:12px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}
 .gh-tabs button {position:relative;flex:none;gap:6px;min-height:46px;padding:0 8px;border-radius:0;font-weight:500;color:var(--dim);white-space:nowrap}
 .gh-tabs .selected {font-weight:600;color:var(--ink)}
 .gh-tabs .selected::after {content:'';position:absolute;inset:auto 8px 0;height:2px;border-radius:2px 2px 0 0;background:var(--gh-running)}
@@ -896,7 +968,10 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 .gh-comment-top b {font-size:.875rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gh-comment-top small {flex:none}
 .gh-comment .answer {margin:0;padding:12px 14px;font-size:.9375rem;border-top:1px solid var(--line)}
-.gh-avatar {flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font-size:.75rem;font-weight:650;color:#fff;background:color-mix(in srgb,var(--face) 78%,#000)}
+.gh-avatar {flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font-size:.75rem;font-weight:650;color:#fff;background:color-mix(in srgb,var(--face) 78%,#000);position:relative;overflow:hidden}
+.gh-avatar img {position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.gh-avatar.photo {color:transparent;background:var(--panel)}
+.gh-avatar.photo img {opacity:1}
 .gh-avatar[data-slot="1"] {--face:var(--slot-1)} .gh-avatar[data-slot="2"] {--face:var(--slot-2)}
 .gh-avatar[data-slot="3"] {--face:var(--slot-3)} .gh-avatar[data-slot="4"] {--face:var(--slot-4)}
 .gh-avatar[data-slot="5"] {--face:var(--slot-5)} .gh-avatar[data-slot="6"] {--face:var(--slot-6)}
