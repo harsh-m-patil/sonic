@@ -57,21 +57,26 @@ function agyAllowed(cwd: string, call: AgyCall, mode: string): boolean {
 }
 
 // A session with no prompt reports the account's models.
-async function listAntigravityModels(): Promise<ModelInfo[]> {
-  const cwd = agyProfile(), acp = await agyStart(cwd);
-  try {
-    const session = await acp.request<AgySessionOpened>('session/new', {cwd, mcpServers: []}, 90_000);
-    return (agyModelOption(session.configOptions)?.choices || []).map(agyModel);
-  } finally {
-    acp.close();
-  }
+const listAntigravityModelsEffect = Effect.suspend(() => {
+  const cwd = agyProfile();
+  return Effect.acquireUseRelease(
+    attempt(() => agyStart(cwd)),
+    acp => attempt(() => acp.request<AgySessionOpened>('session/new', {cwd, mcpServers: []}, 90_000)).pipe(
+      Effect.map((session): ModelInfo[] => (agyModelOption(session.configOptions)?.choices || []).map(agyModel))),
+    acp => Effect.sync(() => acp.close()),
+  );
+});
+function listAntigravityModels(): Promise<ModelInfo[]> {
+  return Effect.runPromise(listAntigravityModelsEffect);
 }
 
-async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, deps: HarnessDeps) {
+const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: HarnessDeps) => Effect.gen(function*() {
   const {cwd, session} = thread;
   const {format} = deps;
-  const save = (change: Partial<AgySaved>) => writeMeta(dir, session, {...readMeta(dir, session), harness: 'antigravity', ...change});
-  let {modelId, level, antigravitySessionId, antigravityContext: usage} = readMeta(dir, session) as AgySaved;
+  const save = (change: Partial<AgySaved>) => Effect.gen(function*() {
+    return yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), harness: 'antigravity', ...change});
+  }).pipe(trapped);
+  let {modelId, level, antigravitySessionId, antigravityContext: usage} = (yield* readMeta(dir, session)) as AgySaved;
   const transcript = path.join(dir, `${session}.antigravity.jsonl`);
   const record = (row: FmtRow) => {
     const {images, ...saved} = row;
@@ -79,8 +84,9 @@ async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, de
     emit(row);
   };
 
-  let acp: AgyClient | null | undefined, starting: Promise<void> | null | undefined, endpoint: HarnessEndpoint | undefined,
-    options: AgyConfigOption[] | undefined, models: ModelInfo[] | undefined, stopTimer: NodeJS.Timeout | undefined;
+  let acp: AgyClient | null | undefined, endpoint: HarnessEndpoint | undefined,
+    options: AgyConfigOption[] | undefined, models: ModelInfo[] | undefined, stopTimer: Fiber.Fiber<void> | undefined;
+  const clearStopTimer = () => stopTimer?.interruptUnsafe();
   let busy = false, stopping = false, closing = false, granted = false;
   let inFlight = 0, replied = false, text = '';
   const tools = new Map<string, AgyCall>(); // Call id -> what is known about it so far.
@@ -98,7 +104,7 @@ async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, de
     item.resolve(allow);
     if (index === 0) showApproval();
   }
-  async function permission({toolCall, options: choices = []}: AgyPermissionRequest) {
+  const permission = ({toolCall, options: choices = []}: AgyPermissionRequest) => Effect.gen(function*() {
     const call: AgyCall = {...tools.get(toolCall.toolCallId), ...toolCall};
     const pick = (kind: string) => choices.find(c => c.kind === kind);
     const once = pick('allow_once'), reject = pick('reject_once');
@@ -107,21 +113,22 @@ async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, de
     if (!once || !reject || stopping || closing) return {outcome: 'cancelled'};
     if (granted || agyAllowed(cwd, call, thread.mode)) return select(once);
     const input: AgyRawInput = call.rawInput || {};
-    const allow = await new Promise<boolean>(resolve => {
+    const allow = yield* Effect.callback<boolean>(resume => {
       const command = input.CommandLine || input.command_line || input.command;
       const diffs = call.kind === 'edit' ? (call.content || []).filter(c => c.type === 'diff') : [];
-      approvals.push({id: session+':'+call.toolCallId, resolve, action: !command, body: command || [call.title || call.kind || AGY_DENIED, JSON.stringify(input).slice(0, 2000)].join(': '),
+      approvals.push({id: session+':'+call.toolCallId, resolve: allowed => resume(Effect.succeed(allowed)), action: !command,
+        body: command || [call.title || call.kind || AGY_DENIED, JSON.stringify(input).slice(0, 2000)].join(': '),
         ...(diffs.length === 1 && editReview(cwd, diffs[0].path!, [[diffs[0].oldText, diffs[0].newText]]))});
       if (approvals.length === 1) showApproval();
     });
     return stopping || closing ? {outcome: 'cancelled'} : select(allow ? once : reject);
-  }
+  });
 
   function flush() {
     if (text) record({kind: 'answer', body: text});
     text = '';
   }
-  function update({sessionId, update: event}: AgyUpdateParams) {
+  const update = ({sessionId, update: event}: AgyUpdateParams) => Effect.gen(function*() {
     if (closing || sessionId !== antigravitySessionId) return;
     const type = event.sessionUpdate;
     if (type === 'usage_update') {
@@ -149,58 +156,63 @@ async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, de
       call.done = true;
       record(agyResult(format, call));
     }
-  }
+  });
 
   function stop() {
     const own = acp;
     acp = null;
     own?.close();
   }
-  function settle(error?: string) {
+  const settle = (error?: string) => Effect.gen(function*() {
     if (!busy) return;
-    clearTimeout(stopTimer);
+    clearStopTimer();
     const aborted = stopping;
     flush();
     busy = stopping = granted = false;
     inFlight = 0;
     tools.clear();
     for (const item of approvals.splice(0)) item.resolve(false);
-    if (usage) save({antigravityContext: usage});
-    if (error && !aborted) record({kind: 'answer', body: '', error});
-    // A stopped prompt can wedge the process. The next message starts a fresh one.
-    if (aborted) stop();
-    emit({kind: 'idle', aborted, failed: !!error && !aborted});
-  }
+    if (usage) yield* save({antigravityContext: usage});
+    // A transcript that can't be written must not leave the app waiting.
+    try {
+      if (error && !aborted) record({kind: 'answer', body: '', error});
+      // A stopped prompt can wedge the process. The next message starts a fresh one.
+      if (aborted) stop();
+    } finally {
+      emit({kind: 'idle', aborted, failed: !!error && !aborted});
+    }
+  }).pipe(trapped);
 
-  async function setOption(option: AgyOption, value: string | null | undefined) {
-    const result = await acp!.request<{configOptions?: AgyConfigOption[]}>('session/set_config_option',
-      {sessionId: antigravitySessionId, configId: option.id, value}, 60_000);
+  const setOption = (option: AgyOption, value: string | null | undefined) => Effect.gen(function*() {
+    const result = yield* attempt(() => acp!.request<{configOptions?: AgyConfigOption[]}>('session/set_config_option',
+      {sessionId: antigravitySessionId, configId: option.id, value}, 60_000));
     options = result.configOptions || options;
-  }
+  });
   // Antigravity can show a model it has not bound yet, so always send it.
-  async function applySelection() {
+  const applySelection = Effect.gen(function*() {
     const model = agyModelOption(options);
     if (model) {
       modelId ||= model.current;
-      await setOption(model, modelId);
+      yield* setOption(model, modelId);
     }
     const thought = agyLevelOption(options);
-    if (thought?.choices.some(c => c.value === level)) await setOption(thought, level);
+    if (thought?.choices.some(c => c.value === level)) yield* setOption(thought, level);
     else level = thought?.current;
-    save({modelId, level});
-  }
+    yield* save({modelId, level});
+  });
 
-  async function start() {
-    const own: AgyClient = await agyStart(cwd, {update: params => acp === own && update(params), permission,
+  const start = Effect.gen(function*() {
+    const own: AgyClient = yield* attempt(() => agyStart(cwd, {update: params => {if (acp === own) Effect.runSync(update(params));},
+      permission: params => Effect.runPromise(permission(params)),
       closed: why => {
         if (acp !== own) return;
         acp = null;
-        settle('Antigravity stopped. Send your message again to resume. '+why);
-      }});
+        Effect.runSync(settle('Antigravity stopped. Send your message again to resume. '+why));
+      }}));
     if (closing || stopping) return own.close();
     acp = own;
-    try {
-      if (thread.tools.length) endpoint ??= await subagentEndpoint(thread.tools);
+    yield* Effect.gen(function*() {
+      if (thread.tools.length) endpoint ??= yield* attempt(() => subagentEndpoint(thread.tools));
       const params = {
         cwd,
         mcpServers: endpoint ? [{type: 'http', name: 'sonic', url: endpoint.url,
@@ -209,36 +221,38 @@ async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, de
           'You are running inside Sonic, an Android app, in Termux. Never retry a denied command.'+thread.note}}},
       };
       let opened: AgySessionOpened | undefined, lost = false;
-      if (antigravitySessionId) {
-        try {
-          opened = await own.request<AgySessionOpened>('session/resume', {...params, sessionId: antigravitySessionId}, 90_000);
-          own.notify('session/cancel', {sessionId: antigravitySessionId}); // It restarts interrupted work by itself.
-        } catch {
-          lost = true;
-        }
+      const previous = antigravitySessionId;
+      if (previous) {
+        opened = yield* attempt(() => own.request<AgySessionOpened>('session/resume', {...params, sessionId: previous}, 90_000)).pipe(
+          Effect.tap(() => Effect.sync(() => own.notify('session/cancel', {sessionId: previous}))), // It restarts interrupted work by itself.
+          Effect.catch(() => Effect.sync(() => {lost = true;return undefined;})));
       }
       if (!opened) {
-        opened = await own.request<AgySessionOpened>('session/new', params, 90_000);
+        opened = yield* attempt(() => own.request<AgySessionOpened>('session/new', params, 90_000));
         antigravitySessionId = opened.sessionId;
-        save({antigravitySessionId});
-        if (lost) record({kind: 'notice', body: 'Antigravity could not resume this conversation, so it started a new one.'});
+        yield* attemptSync(() => {
+          Effect.runSync(save({antigravitySessionId}));
+          if (lost) record({kind: 'notice', body: 'Antigravity could not resume this conversation, so it started a new one.'});
+        });
       }
       options = opened.configOptions;
       models = agyModelOption(options)?.choices.map(agyModel);
       if (opened.modes?.availableModes.some(m => m.id === 'default')) {
-        await own.request('session/set_mode', {sessionId: antigravitySessionId, modeId: 'default'}, 60_000);
+        yield* attempt(() => own.request('session/set_mode', {sessionId: antigravitySessionId, modeId: 'default'}, 60_000));
       }
-      await applySelection();
-    } catch (err) {
-      stop();
-      throw err;
-    }
-  }
+      yield* applySelection;
+    }).pipe(Effect.onError(() => Effect.sync(stop)));
+  });
   // A prompt and the model picker can both start Antigravity. Start it once.
-  const ready = async () => {
-    if (!acp || starting) await (starting ??= start().finally(() => { starting = null; }));
+  let starting = false;
+  const startOnce = singleFlight(Effect.suspend(() => {
+    starting = true;
+    return start.pipe(Effect.ensuring(Effect.sync(() => { starting = false; })));
+  }));
+  const ready = Effect.gen(function*() {
+    if (!acp || starting) yield* startOnce;
     return !!acp;
-  };
+  });
 
   const blocks = ({message, images}: SonicRequest) => [
     ...(images || []).map(({data, mimeType}) => ({type: 'image', data, mimeType})),
@@ -248,38 +262,39 @@ async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, de
   function send(req: SonicRequest) {
     const own = acp!;
     inFlight++;
-    own.request<AgyPromptResult>('session/prompt', {sessionId: antigravitySessionId, prompt: blocks(req)}).then(result => {
-      if (acp !== own || !busy) return;
-      const u = result.usage;
-      const tokens = u ? u.totalTokens || (u.inputTokens || 0)+(u.outputTokens || 0)+(u.cachedReadTokens || 0) : 0;
-      flush();
-      if (tokens) {
-        const input = u!.inputTokens || 0, cacheRead = u!.cachedReadTokens || 0, cacheWrite = u!.cachedWriteTokens || 0;
-        recordUsage({harness: 'antigravity', session, model: modelId!, input, cacheRead, cacheWrite,
-          output: Math.max(u!.outputTokens || 0, tokens-input-cacheRead-cacheWrite)}); // Includes thinking.
-      }
-      if (tokens) record({kind: 'answer', body: '', tokens});
-      if (--inFlight > 0 && !stopping) return;
-      const reason = result.stopReason;
-      if (reason === 'cancelled') stopping = true;
-      settle(reason && reason !== 'end_turn' && reason !== 'cancelled' ? `Antigravity stopped: ${reason.replaceAll('_', ' ')}.` :
-        replied ? '' : 'Antigravity sent no reply. Your quota may be used up, or the sign-in expired.');
-    }, (err: Error) => { if (acp === own) settle(err.message); });
+    Effect.runFork(attempt(() => own.request<AgyPromptResult>('session/prompt', {sessionId: antigravitySessionId, prompt: blocks(req)})).pipe(
+      Effect.flatMap(result => replyDone(own, result)),
+      Effect.catch(err => Effect.sync(() => { if (acp === own) Effect.runSync(settle(err.message)); })),
+    ));
   }
+  const replyDone = (own: AgyClient, result: AgyPromptResult) => Effect.gen(function*() {
+    if (acp !== own || !busy) return;
+    const u = result.usage;
+    const tokens = u ? u.totalTokens || (u.inputTokens || 0)+(u.outputTokens || 0)+(u.cachedReadTokens || 0) : 0;
+    flush();
+    if (tokens) {
+      const input = u!.inputTokens || 0, cacheRead = u!.cachedReadTokens || 0, cacheWrite = u!.cachedWriteTokens || 0;
+      yield* recordUsage({harness: 'antigravity', session, model: modelId!, input, cacheRead, cacheWrite,
+        output: Math.max(u!.outputTokens || 0, tokens-input-cacheRead-cacheWrite)}); // Includes thinking.
+    }
+    if (tokens) record({kind: 'answer', body: '', tokens});
+    if (--inFlight > 0 && !stopping) return;
+    const reason = result.stopReason;
+    if (reason === 'cancelled') stopping = true;
+    yield* settle(reason && reason !== 'end_turn' && reason !== 'cancelled' ? `Antigravity stopped: ${reason.replaceAll('_', ' ')}.` :
+      replied ? '' : 'Antigravity sent no reply. Your quota may be used up, or the sign-in expired.');
+  }).pipe(trapped);
 
-  async function prompt(req: SonicRequest) {
+  const prompt = (req: SonicRequest) => Effect.gen(function*() {
     busy = true;
     replied = false;
-    record({kind: 'user', body: req.message ?? '', images: req.images});
-    emit({kind: 'activity', body: acp ? 'Waiting for Antigravity…' : 'Starting Antigravity…', thinking: false});
-    try {
-      if (!await ready()) return settle();
-      if (stopping) return settle();
-      send(req);
-    } catch (err) {
-      settle((err as Error).message);
-    }
-  }
+    yield* Effect.gen(function*() {
+      record({kind: 'user', body: req.message ?? '', images: req.images});
+      emit({kind: 'activity', body: acp ? 'Waiting for Antigravity…' : 'Starting Antigravity…', thinking: false});
+      if (!(yield* ready) || stopping) return yield* settle();
+      yield* attemptSync(() => send(req));
+    }).pipe(Effect.catchCause(cause => settle((Cause.squash(cause) as Error).message)));
+  });
 
   function abort() {
     if (!busy) return;
@@ -288,24 +303,20 @@ async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, de
     if (!acp || !inFlight) return; // prompt() is still starting it and will settle.
     acp.notify('session/cancel', {sessionId: antigravitySessionId});
     // Don't leave the thread stuck if it can't end the turn.
-    clearTimeout(stopTimer);
-    stopTimer = setTimeout(() => { if (stopping) settle(); }, 10_000);
+    clearStopTimer();
+    stopTimer = Effect.runFork(Effect.sync(() => { if (stopping) Effect.runSync(settle()); }).pipe(Effect.delay('10 seconds')));
   }
 
   // Antigravity stores the conversation. Never let two bridges resume it at once.
-  const lock: import('node:sqlite').DatabaseSync = new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(path.join(dir, `${session}.lock`));
-  try {
-    lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
-  } catch (err) {
-    lock.close();
-    throw err;
-  }
+  const lock = yield* lockSession(path.join(dir, `${session}.lock`));
 
   const current = () => agyModel(agyModelOption(options)?.choices.find(c => c.value === modelId) || {value: modelId!});
   const state = () => emit({kind: 'state', model: modelId ? current() : undefined, level: level || null, harness: 'antigravity'});
-  const catalog = async () => models || (models = await listAntigravityModels());
+  const catalog = Effect.gen(function*() {
+    return models || (models = yield* listAntigravityModelsEffect);
+  });
 
-  async function replay() {
+  const replay = Effect.sync(() => {
     state();
     let rows: FmtRow[] = [];
     try {
@@ -317,36 +328,36 @@ async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, de
     for (const row of rows) emit({...row, history: true, tokens: 0});
     emit({kind: 'ready', busy, stopping});
     showApproval();
-  }
+  });
 
-  async function command(req: SonicRequest) {
+  const command = (req: SonicRequest) => Effect.gen(function*() {
     switch (req.type) {
       case 'get_state':
         return state();
       case 'get_available_models':
-        return emit({kind: 'models', models: await catalog()});
+        return emit({kind: 'models', models: yield* catalog});
       case 'get_available_thinking_levels':
         return emit({kind: 'levels', levels: agyLevelOption(options)?.choices.map(c => c.value) || []});
       case 'set_model': {
-        if (busy) throw Error('Wait for the current turn to finish.');
-        if (!(await catalog()).some(m => m.id === req.modelId)) throw Error('Unknown model');
+        if (busy) return yield* fail('Wait for the current turn to finish.');
+        if (!(yield* catalog).some(m => m.id === req.modelId)) return yield* fail('Unknown model');
         modelId = req.modelId;
-        save({modelId});
-        if (acp) await applySelection();
-        else await ready(); // Its thinking levels are only known from a session.
+        yield* save({modelId});
+        if (acp) yield* applySelection;
+        else yield* ready; // Its thinking levels are only known from a session.
         return emit({kind: 'changed'});
       }
       case 'set_thinking_level': {
-        if (busy) throw Error('Wait for the current turn to finish.');
-        await ready();
-        if (!agyLevelOption(options)?.choices.some(c => c.value === req.level)) throw Error('Unsupported reasoning level');
+        if (busy) return yield* fail('Wait for the current turn to finish.');
+        yield* ready;
+        if (!agyLevelOption(options)?.choices.some(c => c.value === req.level)) return yield* fail('Unsupported reasoning level');
         level = req.level;
-        await applySelection();
+        yield* applySelection;
         return emit({kind: 'changed'});
       }
       case 'decision': {
         const item = approvals[0];
-        if (!item || item.id !== req.request) throw Error('This approval is no longer pending.');
+        if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
         granted = req.value === 'Allow for task';
         if (granted) for (const next of approvals.slice(1)) answerApproval(next, true);
         return answerApproval(item, granted || req.value === 'Allow once');
@@ -354,31 +365,37 @@ async function openAntigravity(dir: string, thread: BridgeThread, emit: Emit, de
       case 'abort':
         return abort();
       case 'prompt':
-        if (busy) throw Error('Wait for the current turn to finish or steer.');
-        void prompt(req);
+        if (busy) return yield* fail('Wait for the current turn to finish or steer.');
+        yield* Effect.forkDetach(prompt(req), {startImmediately: true});
         return;
       case 'steer':
-        if (!busy || stopping || !inFlight) throw Error('Antigravity is not ready for directions. Send it as a message instead.');
-        send(req);
-        record({kind: 'user', body: req.message ?? '', images: req.images});
+        if (!busy || stopping || !inFlight) return yield* fail('Antigravity is not ready for directions. Send it as a message instead.');
+        yield* attemptSync(() => {
+          send(req);
+          record({kind: 'user', body: req.message ?? '', images: req.images});
+        });
         return emit({kind: 'steered', id: req.id, queued: true});
     }
-  }
+  });
 
   return {
-    command, replay,
+    command: (req: SonicRequest) => Effect.runPromise(command(req)),
+    replay: () => Effect.runPromise(replay),
     context: async () => ({used: usage?.used || 0, max: usage?.max, rows: []}),
     selection: () => ({model: modelId ? current() : undefined, level}),
     isBusy: () => busy,
     close: async () => {
       closing = true;
-      clearTimeout(stopTimer);
+      clearStopTimer();
       for (const item of approvals.splice(0)) item.resolve(false);
       stop();
       endpoint?.close();
       lock.close();
     },
   };
+});
+function openAntigravity(...args: Parameters<typeof openAntigravityEffect>) {
+  return Effect.runPromise(openAntigravityEffect(...args));
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

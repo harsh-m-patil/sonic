@@ -41,16 +41,19 @@ function scanSkills(harness: string, cwd: string): ComposerSkill[] {
   return [...found.values()];
 }
 
-const composerOffers = async (thread: BridgeThread): Promise<ComposerOffers> => thread.offers ? thread.offers() : {skills: scanSkills(thread.harness, thread.cwd), commands: []};
-async function listOffers(thread: BridgeThread) {
-  const {skills, commands} = await composerOffers(thread);
+const composerOffers = (thread: BridgeThread) => thread.offers ? attempt(async () => thread.offers!()) :
+  Effect.sync((): ComposerOffers => ({skills: scanSkills(thread.harness, thread.cwd), commands: []}));
+const listOffersEffect = (thread: BridgeThread) => composerOffers(thread).pipe(Effect.map(({skills, commands}) => {
   const brief = <T extends ComposerCommand>(list: T[]) => list.filter(item => !/\s/.test(item.name)).map(({name, description}) => ({name, description: String(description || '').slice(0, 200)}));
   return {skills: brief(skills), commands: brief(commands)};
+}));
+function listOffers(thread: BridgeThread) {
+  return Effect.runPromise(listOffersEffect(thread));
 }
 
 // The model gets the skills after the message. visibleText() hides them from the transcript.
-async function withSkills(thread: BridgeThread, message: string, names: string[] | undefined): Promise<string> {
-  if (!Array.isArray(names) || names.length > 20 || !names.every(name => typeof name === 'string')) throw Error('Invalid skills');
+const withSkillsEffect = (thread: BridgeThread, message: string, names: string[] | undefined) => Effect.gen(function*() {
+  if (!Array.isArray(names) || names.length > 20 || !names.every(name => typeof name === 'string')) return yield* fail('Invalid skills');
   let note: string;
   if (thread.harness === 'claude') {
     // Claude expands a leading /skill itself, and has a tool for the rest.
@@ -58,24 +61,28 @@ async function withSkills(thread: BridgeThread, message: string, names: string[]
     if (!rest.length) return message;
     note = 'The user invoked these skills. Load each with the Skill tool before you continue: '+rest.join(', ');
   } else {
-    const {skills} = await composerOffers(thread);
-    note = 'The user invoked these skills. Follow their instructions.\n'+names.map(name => {
+    const {skills} = yield* composerOffers(thread);
+    const loaded = yield* Effect.forEach(names, name => Effect.gen(function*() {
       const skill = skills.find(s => s.name === name);
-      if (!skill) throw Error(`The skill “${name}” is no longer available.`);
-      const body = skill.content ?? fs.readFileSync(skill.path, 'utf8');
+      if (!skill) return yield* fail(`The skill “${name}” is no longer available.`);
+      const body = skill.content ?? (yield* attemptSync(() => fs.readFileSync(skill.path, 'utf8')));
       return `<skill name="${name}" location="${skill.path}">\nReferences are relative to ${path.dirname(skill.path)}.\n\n${skillBody(body)}\n</skill>`;
-    }).join('\n');
+    }));
+    note = 'The user invoked these skills. Follow their instructions.\n'+loaded.join('\n');
   }
   return `${message}\n\n<sonic-skills>\n${note}\n</sonic-skills>`;
+});
+function withSkills(thread: BridgeThread, message: string, names: string[] | undefined): Promise<string> {
+  return Effect.runPromise(withSkillsEffect(thread, message, names));
 }
 const visibleText = (body: string) => body.replace(SKILL_NOTE, '');
 
 // Folders without Git, or that Git can't list. Hidden folders are skipped and links are not followed.
-async function walkFiles(cwd: string, limit = 20000): Promise<string[]> {
+const walkFiles = (cwd: string, limit = 20000) => Effect.gen(function*() {
   const files: string[] = [], queue: string[] = [''];
   for (let i = 0; i < queue.length && files.length < limit && i < limit; i++) {
-    let entries: import('node:fs').Dirent[];
-    try {entries = await fs.promises.readdir(path.join(cwd, queue[i]), {withFileTypes: true});} catch {continue;}
+    const entries = yield* attempt(() => fs.promises.readdir(path.join(cwd, queue[i]), {withFileTypes: true})).pipe(
+      Effect.orElseSucceed((): import('node:fs').Dirent[] => []));
     for (const entry of entries) {
       const file = path.join(queue[i], entry.name);
       if (!entry.isDirectory()) files.push(file);
@@ -83,21 +90,24 @@ async function walkFiles(cwd: string, limit = 20000): Promise<string[]> {
     }
   }
   return files.slice(0, limit);
-}
-async function listFiles(cwd: string): Promise<string[]> {
-  const tracked = await git(cwd, 'ls-files', '-co', '--exclude-standard', '-z').catch(() => '');
-  const files = tracked ? [...new Set(tracked.split('\0').filter(Boolean))] : await walkFiles(cwd), folders = new Set<string>();
+});
+const listFiles = (cwd: string) => Effect.gen(function*() {
+  const tracked = yield* attempt(() => git(cwd, 'ls-files', '-co', '--exclude-standard', '-z')).pipe(Effect.orElseSucceed(() => ''));
+  const files = tracked ? [...new Set(tracked.split('\0').filter(Boolean))] : yield* walkFiles(cwd), folders = new Set<string>();
   for (const file of files) for (let dir = path.dirname(file); dir !== '.' && !folders.has(dir); dir = path.dirname(dir)) folders.add(dir);
   const depth = (file: string) => file.split('/').length;
   return [...files, ...[...folders].map(dir => dir+'/')].map(file => ({file, depth: depth(file.replace(/\/$/, ''))}))
     .sort((a, b) => a.depth-b.depth || (a.file < b.file ? -1 : 1)).map(row => row.file);
-}
-async function findFiles(thread: BridgeThread, query: unknown) {
-  if (typeof query !== 'string' || query.length > 200) throw Error('Invalid search');
+});
+const findFilesEffect = (thread: BridgeThread, query: unknown) => Effect.gen(function*() {
+  if (typeof query !== 'string' || query.length > 200) return yield* fail('Invalid search');
   // Typing sends a search per letter. Agents add files, so don't keep the list for long.
-  if (!thread.files || Date.now()-thread.files.time > 10_000) thread.files = {time: Date.now(), list: listFiles(thread.cwd)};
-  const list = await thread.files.list;
+  if (!thread.files || Date.now()-thread.files.time > 10_000) thread.files = {time: Date.now(), list: Effect.runPromise(listFiles(thread.cwd))};
+  const found = thread.files.list, list = yield* attempt(() => found);
   return {files: fuzzyFilter(query, list, (file: string) => file, 60).filter((file: string) => fs.existsSync(path.join(thread.cwd, file))).slice(0, 40)};
+});
+function findFiles(thread: BridgeThread, query: unknown) {
+  return Effect.runPromise(findFilesEffect(thread, query));
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

@@ -53,9 +53,13 @@ function opencodeCliCandidates(): string[] {
 }
 
 let opencodeCli: string | undefined; // The candidate that turned out to run OpenCode 2.
-async function findOpencodeCli(): Promise<string | undefined> {
+const findOpencodeCliEffect = Effect.gen(function*() {
   if (opencodeCli && fs.existsSync(opencodeCli)) return opencodeCli;
-  for (const file of opencodeCliCandidates()) if (await verifyOpencodeCli(file)) return opencodeCli = file;
+  for (const file of opencodeCliCandidates()) if (yield* verifyOpencodeCli(file)) return opencodeCli = file;
+  return undefined;
+});
+function findOpencodeCli(): Promise<string | undefined> {
+  return Effect.runPromise(findOpencodeCliEffect);
 }
 
 function opencodeSdkInstalled(): boolean {
@@ -66,14 +70,10 @@ function opencodeSdkInstalled(): boolean {
   }
 }
 
-async function verifyOpencodeCli(file: string): Promise<boolean> {
-  try {
-    const {stdout} = await run(file, ['--version'], {timeout: 30_000, env: process.env}) as {stdout: string};
-    return /(\d+)\.\d+\.\d+/.exec(stdout)?.[1] === OPENCODE_VERSION.split('.')[0];
-  } catch {
-    return false;
-  }
-}
+const verifyOpencodeCli = (file: string) => execute(file, ['--version'], {timeout: 30_000, env: process.env}).pipe(
+  Effect.map(({stdout}) => /(\d+)\.\d+\.\d+/.exec(stdout)?.[1] === OPENCODE_VERSION.split('.')[0]),
+  Effect.orElseSucceed(() => false),
+);
 
 function installOpencodeCliBinary(source: string, target: string = opencodeManagedCli()): void {
   fs.mkdirSync(path.dirname(target), {recursive: true, mode: 0o700});
@@ -86,73 +86,64 @@ function installOpencodeCliBinary(source: string, target: string = opencodeManag
   fs.chmodSync(target, 0o755);
 }
 
-async function npmInstallPrefix(prefix: string, packages: string[]): Promise<void> {
-  const npmRoot = process.env.PREFIX;
-  if (!npmRoot) throw Error('No npm runtime is available to install OpenCode.');
-  const npmCli = [path.join(npmRoot, 'npm'), path.join(npmRoot, 'lib', 'node_modules', 'npm')]
-    .map(dir => path.join(dir, 'bin', 'npm-cli.js')).find(file => fs.existsSync(file));
-  if (!npmCli) throw Error('npm was not found. In Termux run `pkg install nodejs`, then try again.');
-  const args = ['install', '--prefix', prefix, '--ignore-scripts'];
-  args.push('--save-exact', ...packages);
-  await run(process.execPath, [npmCli, ...args], {env: process.env, cwd: prefix, maxBuffer: 64 * 1024 * 1024});
-}
+const npmInstallOpencode = (prefix: string, packages: string[]) => npmInstall(prefix, packages, 'OpenCode', {maxBuffer: 64*1024*1024});
 
-async function ensureOpencodeCliInstalled(): Promise<void> {
-  if (await findOpencodeCli()) return;
+// npm refuses OpenCode's Linux builds on Android. Termux packages its own.
+const installTermuxOpencode = Effect.gen(function*() {
+  const report = (label: string) => (detail?: string) => setupProgress.send('opencode', {label, detail});
+  const step = (label: string, packages: string[], failed: string) => {
+    report(label)();
+    return termuxPackagesEffect(report(label), packages).pipe(Effect.catch(err => fail(failed+err.message, err)));
+  };
+  yield* step('Installing OpenCode', ['install', 'opencode'], 'Termux could not install OpenCode. ');
+  if (yield* findOpencodeCliEffect) return;
+  // It may need newer libraries than the ones installed.
+  yield* step('Upgrading Termux packages', ['full-upgrade'], 'Termux could not upgrade its packages. ');
+  if (!(yield* findOpencodeCliEffect)) return yield* fail('OpenCode 2 did not start. Run `opencode --version` in Termux to see why, then try again.');
+});
+
+const installOpencodeCli = singleFlight(Effect.gen(function*() {
+  if (yield* findOpencodeCliEffect) return;
   const base = opencodeInstallRoot();
-  fs.mkdirSync(base, {recursive: true, mode: 0o700});
-  // npm refuses OpenCode's Linux builds on Android. Termux packages its own.
-  if (process.platform === 'android') {
-    const report = (detail?: string) => setupProgress.send('opencode', {label: 'Installing OpenCode', detail});
-    report();
-    await termuxPackages(report, ['install', 'opencode']).catch((err: Error) => {
-      throw Error('Termux could not install OpenCode. '+err.message);
-    });
-    if (await findOpencodeCli()) return;
-    // It may need newer libraries than the ones installed.
-    setupProgress.send('opencode', {label: 'Upgrading Termux packages'});
-    await termuxPackages((detail?: string) => setupProgress.send('opencode', {label: 'Upgrading Termux packages', detail}), ['full-upgrade']).catch((err: Error) => {
-      throw Error('Termux could not upgrade its packages. '+err.message);
-    });
-    if (await findOpencodeCli()) return;
-    throw Error('OpenCode 2 did not start. Run `opencode --version` in Termux to see why, then try again.');
-  }
-  let lastError: unknown;
+  yield* makeDirectory(base);
+  if (process.platform === 'android') return yield* installTermuxOpencode;
+  // The first platform package that runs wins.
+  let lastError: Error | undefined;
   for (const name of opencodePlatformPackages()) {
-    try {
-      await npmInstallPrefix(base, [`${name}@${OPENCODE_VERSION}`]);
+    const installed = yield* Effect.gen(function*() {
+      yield* npmInstallOpencode(base, [`${name}@${OPENCODE_VERSION}`]);
       const source = path.join(base, 'node_modules', name, 'bin', process.platform === 'win32' ? 'opencode.exe' : 'opencode');
-      if (!fs.existsSync(source)) continue;
-      installOpencodeCliBinary(source);
-      if (await findOpencodeCli()) return;
-    } catch (err) {
-      lastError = err;
-    }
+      if (!fs.existsSync(source)) return false;
+      yield* attemptSync(() => installOpencodeCliBinary(source));
+      return !!(yield* findOpencodeCliEffect);
+    }).pipe(Effect.catch(err => Effect.sync(() => {lastError = err;return false;})));
+    if (installed) return;
   }
-  throw Error((lastError as SonicErrorLike | undefined)?.message || 'OpenCode 2 did not start. In Termux run `pkg install opencode` or `pkg upgrade opencode`, then try again.');
+  return yield* fail(lastError?.message || 'OpenCode 2 did not start. In Termux run `pkg install opencode` or `pkg upgrade opencode`, then try again.');
+}));
+function ensureOpencodeCliInstalled(): Promise<void> {
+  return Effect.runPromise(installOpencodeCli);
 }
 
-async function ensureOpencodeSdkInstalled(): Promise<void> {
+const installOpencodeSdk = singleFlight(Effect.gen(function*() {
   if (opencodeSdkInstalled()) return;
   const base = opencodeInstallRoot();
-  fs.mkdirSync(base, {recursive: true, mode: 0o700});
+  yield* makeDirectory(base);
   setupProgress.send('opencode', {label: 'Connecting OpenCode to Sonic'});
-  await npmInstallPrefix(base, [`@opencode/client@${OPENCODE_VERSION}`]);
-  if (!opencodeSdkInstalled()) throw Error('OpenCode client install did not finish. Check network access, then try again.');
+  yield* npmInstallOpencode(base, [`@opencode/client@${OPENCODE_VERSION}`]);
+  if (!opencodeSdkInstalled()) return yield* fail('OpenCode client install did not finish. Check network access, then try again.');
+}));
+
+const installOpencode = installOpencodeSdk.pipe(
+  Effect.andThen(Effect.suspend(() => process.env.OPENCODE_SERVER_URL?.trim() ? Effect.void : installOpencodeCli)));
+function ensureOpencodeInstalled(): Promise<void> {
+  return Effect.runPromise(installOpencode);
 }
 
-async function ensureOpencodeInstalled(): Promise<void> {
-  await ensureOpencodeSdkInstalled();
-  if (!process.env.OPENCODE_SERVER_URL?.trim()) await ensureOpencodeCliInstalled();
-}
-
-async function loadOpencodeSdk(): Promise<OpencodeSdk> {
-  await ensureOpencodeInstalled();
-  try {
-    return await import(pathToFileURL(path.join(opencodeClientDir(), 'dist', 'promise', 'index.js')).href) as OpencodeSdk;
-  } catch (err) {
-    throw Error('Could not load OpenCode. Check network access, then try again. '+(err as SonicErrorLike).message);
-  }
-}
+const loadOpencodeSdk = Effect.gen(function*() {
+  yield* installOpencode;
+  return yield* importModule<OpencodeSdk>(path.join(opencodeClientDir(), 'dist', 'promise', 'index.js')).pipe(
+    Effect.catch(err => fail('Could not load OpenCode. Check network access, then try again. '+err.message, err)));
+});
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

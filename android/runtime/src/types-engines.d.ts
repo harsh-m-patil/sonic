@@ -508,7 +508,7 @@ interface UsageSqliteDatabase {
   close(): void;
   prepare(sql: string): UsageSqliteStatement;
 }
-type UsageReader = (file: string) => UsageRawRow[] | Promise<UsageRawRow[]>;
+type UsageReader = (file: string) => Effect.Effect<UsageRawRow[], Error>;
 interface UsageSource { harness: string; read: UsageReader; file: string }
 
 /** SQLite database handle from node:sqlite, as the runtime uses it. */

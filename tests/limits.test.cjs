@@ -2,12 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = require('../android/runtime/source.cjs').read('limits.ts');
+const {read} = require('../android/runtime/source.cjs');
+const source = ['effect.js', 'sonic-path.ts', 'limits.ts'].map(read).join('\n');
 
 function setup(deps) {
   const all = {projects: '/p', fs: {existsSync: () => true}, agyProfile: () => '/profile', availableHarnesses: () => ['pi', 'cursor', 'opencode', 'claude', 'antigravity'],
     harnessReady: () => true, claudeProbe: null, agyStart: null, acquireOpencodeRuntime: null, releaseOpencodeRuntime() {}, ...deps};
-  return new Function(...Object.keys(all), source+'\nreturn {claudeLimits,agyLimits,opencodeLimits,reportLimits};')(...Object.values(all));
+  return new Function(...Object.keys(all), source+'\nconst run=source=>()=>Effect.runPromise(source);'+
+    'return {claudeLimits:run(claudeLimits),agyLimits:run(agyLimits),opencodeLimits:run(opencodeLimits),reportLimits};')(...Object.values(all));
 }
 const claude = usage => ({claudeProbe: async (cwd, ask) => ask({usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => usage})});
 
@@ -76,4 +78,12 @@ test('only agents that are set up are asked, one failure stays with its agent, a
   assert.deepEqual(rest.find(r => r.harness === 'claude'), {harness: 'claude', plan: 'Max', limits: []});
   await read();assert.equal(starts, 1);
   await api.reportLimits({cursor: {signedIn: false}, fresh: true}, () => {});assert.equal(starts, 2); // Retry skips the recent answer.
+});
+
+test('an unexpected reply from one agent does not hide the others', async () => {
+  const api = setup({availableHarnesses: () => ['codex', 'claude'], claudeProbe: claude({subscription_type: 'max', rate_limits: {}}).claudeProbe,
+    codexStart: async () => ({request: async () => ({}), close() {}}), codexAccount: () => null});
+  const out = [];
+  await api.reportLimits({cursor: {signedIn: false}}, data => out.push(data));
+  assert.equal(out.find(r => r.harness === 'claude').plan, 'Max');
 });

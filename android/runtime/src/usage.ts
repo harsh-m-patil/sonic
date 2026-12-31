@@ -6,14 +6,14 @@ const usageLog = (): string => path.join(sonicHome(), 'usage.jsonl');
 const priceFile = (): string => path.join(sonicHome(), 'prices.json');
 const usageCount = (n: number | undefined): number => Number.isFinite(n) && n! > 0 ? n! : 0;
 
-function recordUsage(row: UsageLogInput): void {
+const recordUsage = (row: UsageLogInput) => attemptSync(() => {
   try {
     fs.mkdirSync(sonicHome(), {recursive: true, mode: 0o700});
     fs.appendFileSync(usageLog(), JSON.stringify({at: Date.now(), ...row})+'\n', {mode: 0o600});
   } catch (err) {
     console.error('Could not log usage: '+(err as SonicErrorLike).message); // Never fail the turn over it.
   }
-}
+});
 
 // Each parser returns {key, at, session, model, input, output, cacheRead, cacheWrite}.
 // `key` identifies one reply, because forked and imported threads repeat it.
@@ -37,27 +37,25 @@ function opencodeUsageRow({id, session_id: session, time_created: at, data}: Usa
     output: usageCount(t.output)+usageCount(t.reasoning), cacheRead: t.cache?.read, cacheWrite: t.cache?.write};
 }
 
-async function usageLines<T>(file: string, parse: (line: T) => UsageRawRow | undefined): Promise<UsageRawRow[]> {
-  const rows: UsageRawRow[] = [];
-  for await (const line of lines(fs.createReadStream(file))) {
-    if (!line.includes('"usage"') && !line.includes('"harness"')) continue;
-    try {
-      const row = parse(JSON.parse(line) as T);
+const usageLines = <T>(file: string, parse: (line: T) => UsageRawRow | undefined) => Effect.suspend(() =>
+  streamOf(lines(fs.createReadStream(file))).pipe(
+    Stream.filter(line => line.includes('"usage"') || line.includes('"harness"')),
+    // A line still being written does not parse.
+    Stream.mapEffect(line => attemptSync(() => parse(JSON.parse(line) as T)).pipe(Effect.orElseSucceed(() => undefined))),
+    Stream.runFold((): UsageRawRow[] => [], (rows, row) => {
       if (row) rows.push(row);
-    } catch {} // A line still being written.
-  }
-  return rows;
-}
+      return rows;
+    }),
+  ));
 type UsageRowResult = UsageRawRow | undefined | (UsageRawRow | undefined)[];
-function usageQuery<T>(file: string, sql: string, parse: (row: T) => UsageRowResult): UsageRawRow[] {
-  const db: UsageSqliteDatabase = new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(file, {readOnly: true});
-  try {
+const usageQuery = <T>(file: string, sql: string, parse: (row: T) => UsageRowResult) => Effect.acquireUseRelease(
+  attemptSync((): UsageSqliteDatabase => new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(file, {readOnly: true})),
+  db => attemptSync(() => {
     db.exec('PRAGMA busy_timeout=1000');
     return db.prepare(sql).all<T>().flatMap(parse).filter(Boolean) as UsageRawRow[];
-  } finally {
-    db.close();
-  }
-}
+  }),
+  db => Effect.sync(() => db.close()),
+);
 const piLines = (file: string) => usageLines(file, (line: UsagePiLine) => piUsageRow(line.message, path.basename(file, '.jsonl').split('_').pop()));
 const piStore = (file: string) => usageQuery(file, `SELECT record FROM entries WHERE record LIKE '%"usage"%'`,
   ({record}: UsagePiSqlRow) => ((JSON.parse(record) as UsagePiRecord).model || []).map(m => piUsageRow(m, path.basename(file, '.sqlite'))));
@@ -114,52 +112,61 @@ function usageCost(row: UsageRow, price: UsagePrice): number {
   return (row.input*input+row.output*output+row.cacheRead*read+(row.cacheWrite-hour)*write+hour*input*2) / 1e6;
 }
 
-let priceFetch: Promise<UsagePriceTable> | null | undefined;
-function fetchPrices(): Promise<UsagePriceTable> {
-  return priceFetch ??= (async () => {
-    const response = await fetch('https://models.dev/api.json', {signal: AbortSignal.timeout(20_000)});
+const downloadPrices = Effect.gen(function*() {
+  const table = yield* attempt(async signal => {
+    const response = await fetch('https://models.dev/api.json', {signal});
     if (!response.ok) throw Error(`models.dev answered HTTP ${response.status}`);
-    const table = priceTable(await response.json() as UsageCatalog);
-    if (!Object.keys(table).length) throw Error('models.dev sent no prices');
+    return priceTable(await response.json() as UsageCatalog);
+  }).pipe(Effect.timeout('20 seconds'));
+  if (!Object.keys(table).length) return yield* fail('models.dev sent no prices');
+  yield* attemptSync(() => {
     fs.mkdirSync(sonicHome(), {recursive: true, mode: 0o700});
     fs.writeFileSync(priceFile()+'.tmp', JSON.stringify(table), {mode: 0o600});
     fs.renameSync(priceFile()+'.tmp', priceFile());
-    return table;
-  })().finally(() => {priceFetch = null;});
-}
+  });
+  return table;
+});
+// Nothing is kept here: it only makes visits that overlap share one download.
+const priceFlight = Effect.runSync(Cache.makeWith((_: 'prices') => downloadPrices, {capacity: 1, timeToLive: () => 0}));
 // Only the first visit waits for the download. Later ones refresh it once a day, for next time.
-async function loadPrices(): Promise<UsagePriceTable | null> {
-  try {
-    const table = JSON.parse(fs.readFileSync(priceFile(), 'utf8')) as UsagePriceTable;
-    if (Date.now()-fs.statSync(priceFile()).mtimeMs > 86_400_000) fetchPrices().catch(() => {});
-    return table;
-  } catch {}
-  return fetchPrices().catch((err: Error) => {console.error(err.message);return null;});
-}
+const loadPrices = Effect.gen(function*() {
+  const fetchPrices = Cache.get(priceFlight, 'prices');
+  const saved = yield* Effect.gen(function*() {
+    const table = yield* decodeJson(anyObject())(yield* attemptSync(() => fs.readFileSync(priceFile(), 'utf8')));
+    return {table: table as UsagePriceTable, age: Date.now()-(yield* attemptSync(() => fs.statSync(priceFile()))).mtimeMs};
+  }).pipe(trapped, Effect.option, Effect.map(Option.getOrUndefined));
+  if (saved) {
+    if (saved.age > 86_400_000) yield* Effect.forkDetach(Effect.ignore(fetchPrices));
+    return saved.table;
+  }
+  return yield* fetchPrices.pipe(Effect.catch(err => Effect.sync(() => {console.error((err as Error).message);return null;})));
+});
 
 const usageCache = new Map<string, {stamp: string; rows: UsageRawRow[]}>(); // file → rows, until it changes
-async function usageRows(source: UsageSource, since: number): Promise<UsageRawRow[]> {
-  const stat: (import('node:fs').Stats | undefined)[] = [source.file, source.file+'-wal'].map(file => fs.statSync(file, {throwIfNoEntry: false}));
+const usageRows = (source: UsageSource, since: number) => Effect.gen(function*() {
+  const stat = yield* attemptSync(() => [source.file, source.file+'-wal'].map(file => fs.statSync(file, {throwIfNoEntry: false})));
   if (!stat[0] || Math.max(...stat.map(s => s?.mtimeMs || 0)) < since) return [];
   const stamp = stat.map(s => s ? `${s.mtimeMs}:${s.size}` : '').join();
   const cached = usageCache.get(source.file);
   if (cached?.stamp === stamp) return cached.rows;
-  const rows = await source.read(source.file);
+  const rows = yield* source.read(source.file);
   usageCache.set(source.file, {stamp, rows});
   return rows;
-}
+});
 
 // `starts` holds the phone's local midnights, oldest first. Returns one row per
 // day, harness and model. Each session is counted once, on its last active day,
 // so adding up the days of any range that ends today gives its sessions.
-async function usageReport({starts}: SonicRequest & {starts?: number[]}) {
-  if (!Array.isArray(starts) || !starts.length || starts.length > 400 || !starts.every(Number.isFinite)) throw Error('Invalid range');
-  const pricing = loadPrices(), replies = new Map<string, UsageRawRow>();
+const usageReportEffect = ({starts}: SonicRequest & {starts?: number[]}) => Effect.gen(function*() {
+  if (!Array.isArray(starts) || !starts.length || starts.length > 400 || !starts.every(Number.isFinite)) return yield* fail('Invalid range');
+  const pricing = yield* Effect.forkChild(loadPrices, {startImmediately: true}), replies = new Map<string, UsageRawRow>();
   let skipped = 0;
   for (const source of usageSources()) {
-    let rows: UsageRawRow[];
-    try {rows = await usageRows(source, starts[0]);}
-    catch (err) {skipped++;console.error(`Could not read usage from ${source.file}: ${(err as SonicErrorLike).message}`);continue;}
+    const rows = yield* usageRows(source, starts[0]).pipe(Effect.catch(err => Effect.sync(() => {
+      skipped++;
+      console.error(`Could not read usage from ${source.file}: ${(err as SonicErrorLike).message}`);
+      return [] as UsageRawRow[];
+    })));
     rows.forEach((row, i) => {
       if (!(row.at >= starts[0])) return;
       const harness = (source.harness || row.harness) as string;
@@ -169,7 +176,7 @@ async function usageReport({starts}: SonicRequest & {starts?: number[]}) {
       if (!seen || usageCount(row.output) > usageCount(seen.output)) replies.set(key, {...row, harness, at: seen?.at ?? row.at, session: seen?.session ?? row.session});
     });
   }
-  const prices = await pricing, days = new Map<string, UsageDay>(), last = new Map<string, number>();
+  const prices = yield* Fiber.join(pricing), days = new Map<string, UsageDay>(), last = new Map<string, number>();
   for (const reply of replies.values()) {
     const row = {...reply} as UsageRow;
     for (const part of ['input', 'output', 'cacheRead', 'cacheWrite', 'cacheWrite1h'] as const) row[part] = usageCount(row[part]);
@@ -191,6 +198,7 @@ async function usageReport({starts}: SonicRequest & {starts?: number[]}) {
     (sessions[harness] ??= {})[day] = (sessions[harness][day] || 0)+1;
   }
   return {rows: [...days.values()], sessions, priced: !!prices, skipped};
-}
+});
+const usageReport = (request: SonicRequest & {starts?: number[]}) => Effect.runPromise(usageReportEffect(request));
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

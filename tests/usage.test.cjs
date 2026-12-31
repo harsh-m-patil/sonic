@@ -6,8 +6,8 @@ const path = require('node:path');
 const {DatabaseSync} = require('node:sqlite');
 const {read} = require('../android/runtime/source.cjs');
 const bridge = read('bridge.ts');
-const source = [...['runtime-prelude.ts', 'sonic-path.ts', 'harness.ts', 'usage.ts'].map(read),
-  bridge.slice(bridge.indexOf('async function* lines'), bridge.indexOf('function folder('))].join('\n');
+const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'harness.ts', 'usage.ts'].map(read),
+  bridge.slice(bridge.indexOf('async function* lines'), bridge.indexOf('const folder ='))].join('\n');
 
 const DAY = 86_400_000, starts = [0, 1, 2].map(i => Date.UTC(2026, 11, 26)+i*DAY);
 const catalog = {
@@ -19,7 +19,7 @@ const catalog = {
 function setup(t, fetch = async () => ({ok: true, json: async () => catalog})) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'));
   t.after(() => fs.rmSync(home, {recursive: true, force: true}));
-  const api = new Function('require', 'process', 'fetch', 'console', source+'\nreturn {usageReport,recordUsage,priceTable,modelPrice,usageCost};')(
+  const api = new Function('require', 'process', 'fetch', 'console', source+'\nreturn {usageReport,recordUsage:row=>Effect.runSync(recordUsage(row)),priceTable,modelPrice,usageCost};')(
     require, {...process, env: {HOME: home}}, fetch, {error() {}});
   const write = (file, rows) => {
     const target = path.join(home, file);

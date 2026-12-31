@@ -53,16 +53,19 @@ const opencodeModels = (data: OpencodeModelEntry[]): OpencodeModel[] => data.fil
 
 // For a few seconds after a folder is first used, OpenCode lists no models or only some.
 // Wait until it holds the wanted one, or until it is loaded and stops changing.
-async function listOpencodeModels({client, loaded, server}: OpencodeRuntime, directory: string, wanted?: string): Promise<OpencodeModel[]> {
+const listOpencodeModelsEffect = ({client, loaded, server}: OpencodeRuntime, directory: string, wanted?: string) => Effect.gen(function*() {
   const deadline = Date.now()+10_000;
   for (let previous: string | undefined;;) {
-    const models = opencodeModels((await client.model.list({location: {directory}})).data);
+    const models = opencodeModels((yield* attempt(() => client.model.list({location: {directory}}))).data);
     const ids = models.map(m => m.id).sort().join('\n');
     const settled = models.length && ids === previous && (loaded.has(directory) || !server);
     if (settled || Date.now() > deadline || models.some(m => m.id === wanted)) return models;
     previous = ids;
-    await new Promise(resolve => setTimeout(resolve, 400));
+    yield* Effect.sleep('400 millis');
   }
+});
+function listOpencodeModels(runtime: OpencodeRuntime, directory: string, wanted?: string): Promise<OpencodeModel[]> {
+  return Effect.runPromise(listOpencodeModelsEffect(runtime, directory, wanted));
 }
 
 // OpenCode reports only each request's total. Estimate the visible parts of what it
@@ -89,22 +92,25 @@ function opencodeContext(messages: OpencodeMessage[], max: number | undefined) {
   return {used, max, sizes, rest: 'System prompt and tools'};
 }
 
-function pickModelId(models: OpencodeModel[], preferred: string | undefined): string {
+const pickModelId = (models: OpencodeModel[], preferred: string | undefined) => Effect.gen(function*() {
   if (!models.length) {
-    throw Error('No OpenCode models are available. Configure providers with the OpenCode CLI, then reopen the thread.');
+    return yield* fail('No OpenCode models are available. Configure providers with the OpenCode CLI, then reopen the thread.');
   }
   if (preferred && models.some(m => m.id === preferred)) return preferred;
   return models[0].id;
-}
+}).pipe(trapped);
 
-async function openOpencode(dir: string, thread: SonicThread, emit: Emit, deps: {format: SonicFormat}) {
+const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: {format: SonicFormat}) => Effect.gen(function*() {
   const {cwd, session} = thread;
   const {format} = deps;
   const location: OpencodeLocation = {directory: cwd};
-  const save = (change: Partial<OpencodeMeta>) => writeMeta(dir, session, {...readMeta(dir, session), harness: 'opencode', ...change});
+  const save = (change: Partial<OpencodeMeta>) => Effect.gen(function*() {
+    return yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), harness: 'opencode', ...change});
+  }).pipe(trapped);
 
-  let {modelId, opencodeSessionId} = readMeta(dir, session) as OpencodeMeta;
-  let modelRecord: OpencodeModel | undefined, endpoint: OpencodeEndpoint | undefined, stopTimer: ReturnType<typeof setTimeout> | undefined;
+  let {modelId, opencodeSessionId} = (yield* readMeta(dir, session)) as OpencodeMeta;
+  let modelRecord: OpencodeModel | undefined, endpoint: OpencodeEndpoint | undefined, stopTimer: Fiber.Fiber<void> | undefined;
+  const clearStopTimer = () => stopTimer?.interruptUnsafe();
   let threadTokens = 0, turnTokens = 0;
   let sent = false; // The running turn has reached the server.
   let busy = false, stopping = false, closing = false, compacting = false;
@@ -125,58 +131,62 @@ async function openOpencode(dir: string, thread: SonicThread, emit: Emit, deps: 
     rule('sonic_*', 'deny'), rule(mcpName+'_*', 'allow')];
 
   // The server may have restarted since the last turn.
-  const connect = async () => (await opencodeRuntime()).client;
+  const connect = () => opencodeRuntime().then(runtime => runtime.client);
+  const connected = attempt(() => connect());
 
-  async function ensureSession(client: OpencodeClient): Promise<OpencodeSession> {
+  const ensureSession = (client: OpencodeClient) => Effect.gen(function*() {
     const model = parseModelRef(modelId);
     if (opencodeSessionId) {
-      try {
-        const found = await client.session.get({sessionID: opencodeSessionId});
+      const sessionID = opencodeSessionId;
+      const found = yield* Effect.gen(function*() {
+        const found = yield* attempt(() => client.session.get({sessionID}));
         if (JSON.stringify(found.permissions) !== JSON.stringify(permissions(thread.mode))) {
-          await client.session.update({sessionID: opencodeSessionId, permissions: permissions(thread.mode)});
+          yield* attempt(() => client.session.update({sessionID, permissions: permissions(thread.mode)}));
         }
         if (model && (found.model?.id !== model.id || found.model!.providerID !== model.providerID)) {
-          await client.session.switchModel({sessionID: opencodeSessionId, model});
+          yield* attempt(() => client.session.switchModel({sessionID, model}));
         }
         return found;
-      } catch (err) {
-        if ((err as {_tag?: string} | undefined)?._tag !== 'SessionNotFoundError') throw err;
-      }
+      }).pipe(Effect.catchIf(err => (err as {_tag?: string})._tag === 'SessionNotFoundError', () => Effect.succeed(null)));
+      if (found) return found as OpencodeSession;
     }
-    const created = await client.session.create({location, title: 'Sonic '+session.slice(0, 8), model, permissions: permissions(thread.mode)});
+    const created = yield* attempt(() => client.session.create({location, title: 'Sonic '+session.slice(0, 8), model, permissions: permissions(thread.mode)}));
     opencodeSessionId = created.id;
-    save({opencodeSessionId, modelId});
-    await client.experimental.session.instructions.entry.put({sessionID: created.id, key: 'sonic', value: system});
+    yield* save({opencodeSessionId, modelId});
+    yield* attempt(() => client.experimental.session.instructions.entry.put({sessionID: created.id, key: 'sonic', value: system}));
     subscribe(created.id);
-    return created;
-  }
+    return created as OpencodeSession;
+  });
 
   // OpenCode forgets added servers when it restarts or a folder goes idle. Adding again is free.
-  async function offerSubagents(client: OpencodeClient) {
+  const offerSubagents = (client: OpencodeClient) => Effect.gen(function*() {
     if (!thread.tools.length) return;
-    endpoint ??= await subagentEndpoint(thread.tools);
+    endpoint ??= yield* attempt(() => subagentEndpoint(thread.tools));
     const {url, headers} = endpoint;
     // An external server may not reach this one. The thread still works without subagents.
-    await client.experimental.mcp.add({server: mcpName, location, config: {
+    yield* attempt(() => client.experimental.mcp.add({server: mcpName, location, config: {
       type: 'remote', url, headers, oauth: false, codemode: false, timeout: {execution: SUBAGENT_WAIT},
-    }}).catch((err: Error) => console.error(err.message));
-  }
+    }})).pipe(Effect.catch(err => Effect.sync(() => console.error(err.message))));
+  });
 
   const showApproval = () => {
     if (!approvals.length) return;
     const {id, body, title, action, grant} = approvals[0];
     emit({kind: 'approval', id, body, ...(title && {title}), ...(action && {action, grant})});
   };
-  async function reply({sessionID, requestID, kind}: OpencodeRequestRef, allow: boolean) {
+  const reply = ({sessionID, requestID, kind}: OpencodeRequestRef, allow: boolean) => Effect.gen(function*() {
+    const client = yield* attempt(async () => connect());
     // Saved grants would outlive the task, so only ever allow this call.
-    await (await connect()).permission.reply({sessionID, requestID, decision: allow ? 'once' : 'reject',
-      ...(allow ? {} : {message: deniedNote(kind)})});
-  }
-  const quietly = (work: Promise<unknown>) => void work.catch((err: Error) => console.error(err.message));
+    yield* attempt(() => client.permission.reply({sessionID, requestID, decision: allow ? 'once' : 'reject',
+      ...(allow ? {} : {message: deniedNote(kind)})}));
+  });
+  // Runs on its own, and only logs what went wrong.
+  const quietly = (work: Effect.Effect<unknown, Error>) =>
+    void Effect.runFork(work.pipe(Effect.catch(err => Effect.sync(() => console.error(err.message)))));
 
   function settle(error?: string) {
     if (!busy) return;
-    clearTimeout(stopTimer);
+    clearStopTimer();
     const aborted = stopping;
     busy = sent = stopping = compacting = false;
     granted.clear();
@@ -189,33 +199,33 @@ async function openOpencode(dir: string, thread: SonicThread, emit: Emit, deps: 
   }
 
   // Events sent while the stream was down are gone. Look at where the turn got to.
-  async function recheck() {
-    const client = await connect(), sessionID = opencodeSessionId!;
-    if (sessionID in await client.session.active()) return;
-    const {data: [last]} = (await client.message.list({sessionID, order: 'desc', limit: 1, type: 'assistant'})) as OpencodePage<OpencodeAssistantMessage>;
+  const recheck = Effect.gen(function*() {
+    const client = yield* connected, sessionID = opencodeSessionId!;
+    if (sessionID in (yield* attempt(() => client.session.active()))) return;
+    const {data: [last]} = (yield* attempt(() => client.message.list({sessionID, order: 'desc', limit: 1, type: 'assistant'}))) as OpencodePage<OpencodeAssistantMessage>;
     if (!sent) return;
     const body = last?.content.findLast((part): part is OpencodeTextPart => part.type === 'text')?.text;
     if (body) emit({kind: 'answer', body});
     settle(last?.error?.message);
-  }
+  });
 
+  const handleEvent = (id: string, {type, data}: OpencodeEvent) => Effect.gen(function*() {
+    if (closing) return;
+    if (type === 'permission.asked') return yield* ask(data as OpencodePermissionAsked);
+    if (type === 'form.created') {
+      return quietly(connected.pipe(Effect.flatMap(client => attempt(() => client.session.form.cancel({sessionID: id, formID: data.form!.id})))));
+    }
+    // An approval lists the parts of a command. Keep the call to show it as written.
+    if (type === 'session.tool.input.started') tools.set(data.id, {name: data.name});
+    if (type === 'session.tool.called') tools.set(data.id, {...tools.get(data.id), input: data.input});
+    yield* receive(type, data);
+    if (type === 'session.tool.success' || type === 'session.tool.failed') tools.delete(data.id);
+  });
   function subscribe(id: string) {
-    subscriptions.push(subscribeOpencodeSession(id, event => {
-      if (closing) return;
-      const {type, data} = event;
-      if (type === 'permission.asked') return ask(data as OpencodePermissionAsked);
-      if (type === 'form.created') {
-        return quietly(connect().then(client => client.session.form.cancel({sessionID: id, formID: data.form!.id})));
-      }
-      // An approval lists the parts of a command. Keep the call to show it as written.
-      if (type === 'session.tool.input.started') tools.set(data.id, {name: data.name});
-      if (type === 'session.tool.called') tools.set(data.id, {...tools.get(data.id), input: data.input});
-      receive(type, data);
-      if (type === 'session.tool.success' || type === 'session.tool.failed') tools.delete(data.id);
-    }));
+    subscriptions.push(subscribeOpencodeSession(id, event => Effect.runSync(handleEvent(id, event))));
   }
 
-  function ask({id: requestID, sessionID, action, resources, source}: OpencodePermissionAsked) {
+  const ask = ({id: requestID, sessionID, action, resources, source}: OpencodePermissionAsked) => Effect.gen(function*() {
     const kind = ({shell: 'commands', edit: 'edits'} as Partial<Record<string, string>>)[action] || 'actions', request = {sessionID, requestID, kind};
     if (stopping || granted.has(kind) || !mustAsk(thread.mode, kind)) return quietly(reply(request, !stopping));
     const input = tools.get(source?.id)?.input, files = resources.join('\n');
@@ -225,9 +235,9 @@ async function openOpencode(dir: string, thread: SonicThread, emit: Emit, deps: 
         [[input?.oldString, input?.newString ?? input?.content ?? files]]) :
       {action: true, grant: 'other actions', body: action+': '+files})});
     if (approvals.length === 1) showApproval();
-  }
+  });
 
-  function receive(type: string, data: OpencodeEventData) {
+  const receive = (type: string, data: OpencodeEventData) => Effect.gen(function*() {
     // OpenCode can start a turn itself, such as when a background command finishes.
     if (type === 'session.execution.started' && !busy) {
       busy = sent = true;
@@ -235,7 +245,7 @@ async function openOpencode(dir: string, thread: SonicThread, emit: Emit, deps: 
     }
     switch (type) {
       case 'server.connected':
-        if (sent) quietly(recheck());
+        if (sent) quietly(recheck);
         break;
       case 'server.exited':
         settle('OpenCode stopped. Send your message again to resume.');
@@ -288,174 +298,185 @@ async function openOpencode(dir: string, thread: SonicThread, emit: Emit, deps: 
         settle(data.error!.message);
         break;
     }
-  }
+  });
 
-  async function send({message, images, command, compact}: OpencodeRequest, delivery?: string) {
-    const {session: api} = await connect(), sessionID = opencodeSessionId!;
+  const send = ({message, images, command, compact}: OpencodeRequest, delivery?: string) => Effect.gen(function*() {
+    const {session: api} = yield* connected, sessionID = opencodeSessionId!;
     if (compact) {
       compacting = true;
-      return api.compact({sessionID});
+      return yield* attempt(() => api.compact({sessionID}));
     }
     const input = {sessionID, delivery, files: images?.map(image => ({uri: `data:${image.mimeType};base64,${image.data}`}))};
-    if (command) return api.command({...input, name: command, text: message!.slice(command.length+1).trim()});
-    return api.prompt({...input, text: message ?? ''});
-  }
+    if (command) return yield* attempt(() => api.command({...input, name: command, text: message!.slice(command.length+1).trim()}));
+    return yield* attempt(() => api.prompt({...input, text: message ?? ''}));
+  });
 
-  async function prompt(req: OpencodeRequest) {
+  const prompt = (req: OpencodeRequest) => Effect.gen(function*() {
     busy = true;
     emit({kind: 'user', body: req.message ?? '', images: req.images});
     emit({kind: 'activity', body: 'Waiting for OpenCode…', thinking: false});
-    try {
-      const client = await connect();
-      await ensureSession(client);
-      await offerSubagents(client);
+    yield* Effect.gen(function*() {
+      const client = yield* connected;
+      yield* ensureSession(client);
+      yield* offerSubagents(client);
       if (stopping) return settle();
-      await send(req);
+      yield* send(req);
       sent = busy;
-      if (stopping) await interrupt();
-    } catch (err) {
-      settle((err as SonicErrorLike).message || String(err));
-    }
-  }
+      if (stopping) yield* interrupt;
+    }).pipe(Effect.catchCause(cause => Effect.sync(() => {
+      const err = Cause.squash(cause) as SonicErrorLike;
+      settle(err.message || String(err));
+    })));
+  });
 
-  const interrupt = async () => (await connect()).session.interrupt({sessionID: opencodeSessionId!});
-  async function abort() {
+  const interrupt = Effect.gen(function*() {
+    const client = yield* connected;
+    yield* attempt(() => client.session.interrupt({sessionID: opencodeSessionId!}));
+  });
+  const abort = Effect.gen(function*() {
     if (!busy) return;
     stopping = true;
     for (const item of approvals.splice(0)) quietly(reply(item, false));
     // OpenCode normally ends the turn itself. Don't leave the thread stuck if it can't.
-    clearTimeout(stopTimer);
-    stopTimer = setTimeout(() => { if (stopping) settle(); }, 10_000);
-    if (opencodeSessionId) await interrupt();
-  }
+    clearStopTimer();
+    stopTimer = Effect.runFork(Effect.sync(() => { if (stopping) settle(); }).pipe(Effect.delay('10 seconds')));
+    if (opencodeSessionId) yield* interrupt;
+  });
 
-  async function savedMessages(client: OpencodeClient) {
+  const savedMessages = (client: OpencodeClient) => Effect.gen(function*() {
     const messages: OpencodeMessage[] = [];
     let cursor: string | null | undefined;
     do {
-      const page = await client.message.list({sessionID: opencodeSessionId!, limit: 100, ...(cursor ? {cursor} : {order: 'asc'})});
+      const after: {cursor: string} | {order: 'asc'} = cursor ? {cursor} : {order: 'asc'};
+      const page = yield* attempt(() => client.message.list({sessionID: opencodeSessionId!, limit: 100, ...after}));
       messages.push(...page.data);
       cursor = page.data.length ? page.cursor.next : null;
     } while (cursor);
     return messages;
-  }
+  });
 
-  async function close() {
+  // Leaves the shared server as it was found. Nothing here may stop the rest.
+  const leaveServer = Effect.gen(function*() {
+    if (!shared) return; // Never start a server just to clean up.
+    const {client} = shared;
+    if (busy) yield* Effect.ignore(attempt(() => client.session.interrupt({sessionID: opencodeSessionId!})));
+    if (endpoint) yield* Effect.ignore(attempt(() => client.experimental.mcp.remove({server: mcpName, location})));
+  });
+  const close = Effect.suspend(() => {
     closing = true;
-    clearTimeout(stopTimer);
+    clearStopTimer();
     for (const unsubscribe of subscriptions) unsubscribe();
-    try {
-      if (!shared) return; // Never start a server just to clean up.
-      const {client} = shared;
-      if (busy) await client.session.interrupt({sessionID: opencodeSessionId!}).catch(() => {});
-      if (endpoint) await client.experimental.mcp.remove({server: mcpName, location}).catch(() => {});
-    } finally {
-      endpoint?.close();
-      releaseOpencodeRuntime();
-      lock.close();
-    }
-  }
+    return leaveServer;
+  }).pipe(Effect.ensuring(Effect.sync(() => {
+    endpoint?.close();
+    releaseOpencodeRuntime();
+    lock.close();
+  })));
 
-  const lock: SqliteDatabaseLike = new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(path.join(dir, `${session}.lock`));
-  try {
-    lock.exec('PRAGMA busy_timeout=3000; BEGIN EXCLUSIVE');
-  } catch (err) {
-    lock.close();
-    throw err;
-  }
-  try {
-    await acquireOpencodeRuntime();
-  } catch (err) {
-    lock.close();
-    throw err;
-  }
-  const listModels = async () => listOpencodeModels(await opencodeRuntime(), cwd, modelId);
-  try {
-    const models = await listModels(), client = await connect();
-    const picked = pickModelId(models, modelId);
+  const lock = yield* lockSession(path.join(dir, `${session}.lock`));
+  yield* attempt(() => acquireOpencodeRuntime()).pipe(Effect.onError(() => Effect.sync(() => lock.close())));
+  const listModels = Effect.gen(function*() {
+    const runtime = yield* attempt(() => opencodeRuntime());
+    return yield* listOpencodeModelsEffect(runtime, cwd, modelId);
+  });
+  yield* Effect.gen(function*() {
+    const models = yield* listModels, client = yield* connected;
+    const picked = yield* pickModelId(models, modelId);
     if (picked !== modelId) {
       modelId = picked;
-      save({modelId});
+      yield* save({modelId});
     }
     modelRecord = models.find(m => m.id === modelId);
     if (opencodeSessionId) subscribe(opencodeSessionId);
-    threadTokens = opencodeTokens((await ensureSession(client)).tokens);
-    busy = sent = opencodeSessionId! in await client.session.active();
-  } catch (err) {
-    await close();
-    throw err;
-  }
+    threadTokens = opencodeTokens((yield* ensureSession(client)).tokens);
+    busy = sent = opencodeSessionId! in (yield* attempt(() => client.session.active()));
+  }).pipe(Effect.onError(() => Effect.ignore(close)));
 
   const state = () => emit({kind: 'state', model: format.model(modelRecord), level: null, harness: 'opencode'});
 
-  async function replay() {
+  const replay = Effect.gen(function*() {
     state();
-    const rows = opencodeHistory(await savedMessages(await connect()), format);
+    const rows = opencodeHistory(yield* savedMessages(yield* connected), format);
     emit({kind: 'history', partial: false, tokens: threadTokens+turnTokens});
     for (const row of rows) emit(row);
     emit({kind: 'ready', busy, stopping});
     showApproval();
-  }
+  });
 
-  async function context() {
-    const client = await connect();
-    return opencodeContext(await client.session.context({sessionID: opencodeSessionId!}), modelRecord?.context);
-  }
+  const context = Effect.gen(function*() {
+    const client = yield* connected;
+    return opencodeContext(yield* attempt(() => client.session.context({sessionID: opencodeSessionId!})), modelRecord?.context);
+  });
 
-  async function offers() {
-    const client = await connect();
-    const [skills, commands] = await Promise.all([client.skill.list({location}), client.command.list({location})]);
+  const offers = Effect.gen(function*() {
+    const client = yield* connected;
+    const [skills, commands] = yield* Effect.all([attempt(() => client.skill.list({location})), attempt(() => client.command.list({location}))],
+      {concurrency: 'unbounded'});
     return {skills: skills.data, commands: commands.data};
-  }
+  });
 
-  async function command(req: OpencodeRequest) {
+  const command = (req: OpencodeRequest) => Effect.gen(function*() {
     switch (req.type) {
       case 'get_state':
         return state();
       case 'get_available_models':
-        return emit({kind: 'models', models: await listModels()});
+        return emit({kind: 'models', models: yield* listModels});
       case 'get_available_thinking_levels':
         return emit({kind: 'levels', levels: []});
       case 'set_model': {
-        const m = (await listModels()).find(x => x.id === req.modelId);
-        if (!m) throw Error('Unknown model');
+        const m = (yield* listModels).find(x => x.id === req.modelId);
+        if (!m) return yield* fail('Unknown model');
         modelId = m.id; // Applies from the next message.
         modelRecord = m;
-        save({modelId});
+        yield* save({modelId});
         return emit({kind: 'changed'});
       }
       case 'set_thinking_level':
         return;
       case 'decision': {
         const item = approvals[0];
-        if (!item || item.id !== req.request) throw Error('This approval is no longer pending.');
+        if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
         const all = req.value === 'Allow for task';
         if (all) granted.add(item.kind);
         const answered = approvals.filter(a => a === item || all && a.kind === item.kind);
         for (const each of answered) approvals.splice(approvals.indexOf(each), 1);
-        for (const each of answered) await reply(each, all || req.value === 'Allow once');
+        for (const each of answered) yield* reply(each, all || req.value === 'Allow once');
         return showApproval();
       }
       case 'abort':
-        return abort();
+        return yield* abort;
       case 'prompt':
-        if (busy) throw Error('Wait for the current turn to finish or steer.');
-        void prompt(req);
+        if (busy) return yield* fail('Wait for the current turn to finish or steer.');
+        yield* Effect.forkDetach(prompt(req), {startImmediately: true});
         return;
       case 'steer':
-        if (!busy || stopping) throw Error('OpenCode is not ready for directions. Send it as a message instead.');
-        await send(req, 'steer');
+        if (!busy || stopping) return yield* fail('OpenCode is not ready for directions. Send it as a message instead.');
+        yield* send(req, 'steer');
         emit({kind: 'user', body: req.message ?? '', images: req.images});
         return emit({kind: 'steered', id: req.id, queued: true});
     }
-  }
+  });
 
   // Edits are only asked about in ask mode. Other changes apply as each question arrives.
-  async function applyMode(mode: ApprovalMode) {
-    if (opencodeSessionId) await (await connect()).session.update({sessionID: opencodeSessionId, permissions: permissions(mode)});
-  }
+  const applyMode = (mode: ApprovalMode) => Effect.gen(function*() {
+    if (!opencodeSessionId) return;
+    const client = yield* connected;
+    yield* attempt(() => client.session.update({sessionID: opencodeSessionId!, permissions: permissions(mode)}));
+  });
 
-  return {command, replay, context, offers, close, applyMode, selection: () => ({model: modelRecord}), isBusy: () => busy};
+  return {
+    command: (req: OpencodeRequest) => Effect.runPromise(command(req)),
+    replay: () => Effect.runPromise(replay),
+    context: () => Effect.runPromise(context),
+    offers: () => Effect.runPromise(offers),
+    close: () => Effect.runPromise(close),
+    applyMode: (mode: ApprovalMode) => Effect.runPromise(applyMode(mode)),
+    selection: () => ({model: modelRecord}),
+    isBusy: () => busy,
+  };
+});
+function openOpencode(...args: Parameters<typeof openOpencodeEffect>) {
+  return Effect.runPromise(openOpencodeEffect(...args));
 }
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

@@ -18,7 +18,6 @@ function loginFailureDetail(cause: unknown): string {
 
 function createCursorAuth() {
   const configuredKey: string | undefined = process.env.CURSOR_API_KEY?.trim() || undefined;
-  let storePromise: Promise<CursorCredentialStore> | undefined;
   let operation: CursorOperation = 'idle';
   let active: CursorActiveFlow | undefined;
   let state: CursorAuthState = idleState();
@@ -34,31 +33,32 @@ function createCursorAuth() {
     };
   }
 
-  async function credentialStore(): Promise<CursorCredentialStore> {
-    if (!storePromise) {
-      storePromise = loadCursorSdk().then(({FileCredentialStore, getDefaultSdkAuthPath}) =>
-        new FileCredentialStore(getDefaultSdkAuthPath()));
-    }
-    return storePromise;
-  }
+  // One store for every caller, opened when first needed. A failure is not kept.
+  let store: CursorCredentialStore | undefined;
+  const credentialStore = Effect.gen(function*() {
+    if (store) return store;
+    const {FileCredentialStore, getDefaultSdkAuthPath} = yield* loadCursorSdkEffect;
+    return store ??= new FileCredentialStore(getDefaultSdkAuthPath()) as CursorCredentialStore;
+  });
 
   function publish(patch: Partial<CursorAuthState>) {
     state = {...state, ...patch};
     active?.emit({kind: 'cursor_auth', ...state, sdkReady: cursorSdkInstalled()});
   }
 
-  async function mergeView(snapshot: CursorAuthState = state) {
+  const signedInWithStore = Effect.gen(function*() {
+    const sdk = yield* loadCursorSdkEffect, saved = yield* credentialStore;
+    const status = yield* attempt(() => sdk.Cursor.auth.status({store: saved}));
+    return status.status === 'logged-in';
+  });
+
+  const mergeView = (snapshot: CursorAuthState) => Effect.gen(function*() {
     const sdkReady = cursorSdkInstalled();
     let signedIn = false;
     if (configuredKey) {
       signedIn = true;
     } else if (sdkReady && snapshot.phase === 'idle' && operation === 'idle') {
-      try {
-        const sdk = await loadCursorSdk();
-        const store = await credentialStore();
-        const status = await sdk.Cursor.auth.status({store});
-        signedIn = status.status === 'logged-in';
-      } catch {}
+      signedIn = yield* signedInWithStore.pipe(Effect.orElseSucceed(() => false));
     } else if (snapshot.phase === 'succeeded') {
       signedIn = true;
     }
@@ -72,163 +72,151 @@ function createCursorAuth() {
       canCopyLink: snapshot.phase === 'waiting' && !!snapshot.authorizationUrl,
       usesApiKey: !!configuredKey,
     };
-  }
+  });
+  const currentView = Effect.suspend(() => mergeView(state));
 
-  async function readApiKey(): Promise<string | undefined> {
+  const readApiKey = Effect.gen(function*() {
     if (configuredKey) return configuredKey;
     if (!cursorSdkInstalled()) return undefined;
-    const store = await credentialStore();
-    const credentials = await store.load();
+    const saved = yield* credentialStore;
+    const credentials = yield* attempt(() => saved.load());
     if (!credentials?.apiKey) return undefined;
     if (credentials.apiKeyExpiresAtMs !== undefined && credentials.apiKeyExpiresAtMs <= Date.now())
       return undefined;
     return credentials.apiKey;
-  }
+  });
 
-  async function authStatus() {
+  const authStatus = Effect.gen(function*() {
     if (!cursorSdkInstalled()) {
       return {status: 'logged-out', sdkReady: false, usesApiKey: false};
     }
     if (configuredKey) {
       return {status: 'logged-in', source: 'env', usesApiKey: true, sdkReady: true};
     }
-    const sdk = await loadCursorSdk();
-    const store = await credentialStore();
-    const status = await sdk.Cursor.auth.status({store});
+    const sdk = yield* loadCursorSdkEffect, saved = yield* credentialStore;
+    const status = yield* attempt(() => sdk.Cursor.auth.status({store: saved}));
     return {...status, usesApiKey: false, sdkReady: true};
-  }
+  });
 
-  async function requireApiKey(): Promise<string> {
-    if (operation !== 'idle') throw Error('Cursor sign-in or sign-out is in progress. Try again when it finishes.');
-    await ensureCursorSdkInstalled();
-    const apiKey = await readApiKey();
-    if (!apiKey) {
-      throw Error('Sign in to Cursor to use it, or set CURSOR_API_KEY.');
-    }
+  const requireApiKey = Effect.gen(function*() {
+    if (operation !== 'idle') return yield* fail('Cursor sign-in or sign-out is in progress. Try again when it finishes.');
+    yield* installCursorSdk;
+    const apiKey = yield* readApiKey;
+    if (!apiKey) return yield* fail('Sign in to Cursor to use it, or set CURSOR_API_KEY.');
     return apiKey;
-  }
+  });
 
-  async function startLogin(emit: Emit) {
-    await ensureCursorSdkInstalled();
-    if (configuredKey) {
-      throw Error('Remove CURSOR_API_KEY from the environment before using browser sign-in.');
-    }
-    if (operation !== 'idle') throw Error('Cursor sign-in is already in progress.');
-    const id = randomUUID();
-    const controller = new AbortController();
-    const flow: CursorActiveFlow = {id, controller, emit};
+  // The browser round trip, then the saved sign-in.
+  const login = (flow: CursorActiveFlow) => Effect.gen(function*() {
+    const sdk = yield* loadCursorSdkEffect;
+    const pending = new sdk.InMemoryCredentialStore();
+    publish({phase: 'starting', message: 'Waiting for the Cursor sign-in page.'});
+    yield* attempt(() => sdk.Cursor.auth.login({
+      openBrowser: false,
+      store: pending,
+      signal: flow.controller.signal,
+      apiKeyName: API_KEY_NAME,
+      onLoginUrl: authorizationUrl => {
+        if (active === flow) {
+          publish({
+            phase: 'waiting',
+            authorizationUrl,
+            message: 'Finish signing in in your browser, then return to Sonic.',
+          });
+        }
+      },
+    }));
+    publish({phase: 'verifying', authorizationUrl: null, message: 'Saving Cursor sign-in.'});
+    const credentials = yield* attempt(() => pending.load());
+    if (!credentials) return yield* fail('Cursor login did not return credentials');
+    const saved = yield* credentialStore;
+    yield* attempt(() => saved.save(credentials));
+    publish({
+      phase: 'idle',
+      flowId: null,
+      authorizationUrl: null,
+      expiresAt: null,
+      message: 'Signed in to Cursor.',
+      signedIn: true,
+    });
+    const view = yield* currentView;
+    flow.emit({kind: 'cursor_auth', ...view});
+    return view;
+  });
+
+  const startLogin = (emit: Emit) => Effect.gen(function*() {
+    yield* installCursorSdk;
+    if (configuredKey) return yield* fail('Remove CURSOR_API_KEY from the environment before using browser sign-in.');
+    if (operation !== 'idle') return yield* fail('Cursor sign-in is already in progress.');
+    const flow: CursorActiveFlow = {id: randomUUID(), controller: new AbortController(), emit};
     active = flow;
     operation = 'login';
-    const expiresAt = new Date(Date.now() + AUTH_TIMEOUT_MS).toISOString();
     publish({
       phase: 'starting',
-      flowId: id,
+      flowId: flow.id,
       authorizationUrl: null,
-      expiresAt,
+      expiresAt: new Date(Date.now() + AUTH_TIMEOUT_MS).toISOString(),
       message: 'Starting Cursor sign-in.',
     });
-    const timeout = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
-    try {
-      const sdk = await loadCursorSdk();
-      const pending = new sdk.InMemoryCredentialStore();
-      publish({phase: 'starting', message: 'Waiting for the Cursor sign-in page.'});
-      await sdk.Cursor.auth.login({
-        openBrowser: false,
-        store: pending,
-        signal: controller.signal,
-        apiKeyName: API_KEY_NAME,
-        onLoginUrl: authorizationUrl => {
-          if (active === flow) {
-            publish({
-              phase: 'waiting',
-              authorizationUrl,
-              message: 'Finish signing in in your browser, then return to Sonic.',
-            });
-          }
-        },
-      });
-      publish({phase: 'verifying', authorizationUrl: null, message: 'Saving Cursor sign-in.'});
-      const credentials = await pending.load();
-      if (!credentials) throw Error('Cursor login did not return credentials');
-      const store = await credentialStore();
-      await store.save(credentials);
-      publish({
-        phase: 'idle',
-        flowId: null,
-        authorizationUrl: null,
-        expiresAt: null,
-        message: 'Signed in to Cursor.',
-        signedIn: true,
-      });
-      const view = await mergeView(state);
-      emit({kind: 'cursor_auth', ...view});
-      return view;
-    } catch (err) {
-      const aborted = controller.signal.aborted;
-      publish({
-        phase: aborted ? 'cancelled' : 'failed',
-        flowId: null,
-        authorizationUrl: null,
-        expiresAt: null,
-        message: aborted ? 'Cursor sign-in was cancelled.' : loginFailureDetail(err),
-        signedIn: false,
-      });
-      if (!aborted) throw Error(loginFailureDetail(err));
-      return await mergeView(state);
-    } finally {
-      clearTimeout(timeout);
-      if (active === flow) active = undefined;
-      operation = 'idle';
-    }
-  }
+    const expiry = yield* Effect.forkChild(Effect.sync(() => flow.controller.abort()).pipe(Effect.delay(AUTH_TIMEOUT_MS)));
+    return yield* login(flow).pipe(
+      Effect.catch(err => Effect.gen(function*() {
+        const aborted = flow.controller.signal.aborted;
+        publish({
+          phase: aborted ? 'cancelled' : 'failed',
+          flowId: null,
+          authorizationUrl: null,
+          expiresAt: null,
+          message: aborted ? 'Cursor sign-in was cancelled.' : loginFailureDetail(err),
+          signedIn: false,
+        });
+        if (!aborted) return yield* fail(loginFailureDetail(err), err);
+        return yield* currentView;
+      })),
+      Effect.ensuring(Effect.suspend(() => {
+        if (active === flow) active = undefined;
+        operation = 'idle';
+        return Fiber.interrupt(expiry);
+      })),
+    );
+  });
 
-  async function cancelLogin(flowId: string | undefined) {
-    if (!active || active.id !== flowId) throw Error('This sign-in is no longer active.');
+  const cancelLogin = (flowId: string | undefined) => Effect.gen(function*() {
+    if (!active || active.id !== flowId) return yield* fail('This sign-in is no longer active.');
     active.controller.abort();
-    return await mergeView(state);
-  }
+    return yield* currentView;
+  });
 
-  async function logout() {
-    if (configuredKey) {
-      throw Error('Remove CURSOR_API_KEY from the environment to disconnect it.');
-    }
-    if (operation !== 'idle') throw Error('Cursor sign-in or sign-out is in progress.');
+  const logout = Effect.gen(function*() {
+    if (configuredKey) return yield* fail('Remove CURSOR_API_KEY from the environment to disconnect it.');
+    if (operation !== 'idle') return yield* fail('Cursor sign-in or sign-out is in progress.');
     operation = 'stopping';
     if (active) active.controller.abort();
-    try {
-      await ensureCursorSdkInstalled();
-      const sdk = await loadCursorSdk();
-      const store = await credentialStore();
-      await sdk.Cursor.auth.logout({store});
+    yield* Effect.gen(function*() {
+      yield* installCursorSdk;
+      const sdk = yield* loadCursorSdkEffect, saved = yield* credentialStore;
+      yield* attempt(() => sdk.Cursor.auth.logout({store: saved}));
       publish({...idleState(), message: 'Signed out of Cursor.', signedIn: false});
-    } catch (err) {
-      publish({phase: 'failed', message: 'Cursor sign-out failed. Try again.', signedIn: false});
-      throw err;
-    } finally {
-      operation = 'idle';
-      active = undefined;
-    }
-    return await mergeView(state);
-  }
-
-  function snapshot() {
-    return {...state};
-  }
-
-  async function view() {
-    return mergeView(state);
-  }
+    }).pipe(
+      Effect.tapError(() => Effect.sync(() => publish({phase: 'failed', message: 'Cursor sign-out failed. Try again.', signedIn: false}))),
+      Effect.ensuring(Effect.sync(() => {
+        operation = 'idle';
+        active = undefined;
+      })),
+    );
+    return yield* currentView;
+  });
 
   return {
     AUTH_TIMEOUT_MS,
-    readApiKey,
-    requireApiKey,
-    authStatus,
-    startLogin,
-    cancelLogin,
-    logout,
-    snapshot,
-    view,
+    readApiKey: () => Effect.runPromise(readApiKey),
+    requireApiKey: () => Effect.runPromise(requireApiKey),
+    authStatus: () => Effect.runPromise(authStatus),
+    startLogin: (emit: Emit) => Effect.runPromise(startLogin(emit)),
+    cancelLogin: (flowId: string | undefined) => Effect.runPromise(cancelLogin(flowId)),
+    logout: () => Effect.runPromise(logout),
+    snapshot: () => ({...state}),
+    view: () => Effect.runPromise(currentView),
     usesApiKey: !!configuredKey,
   };
 }

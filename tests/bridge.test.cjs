@@ -845,6 +845,7 @@ test('subagent failures, unknown models and the depth limit reach the parent',{t
   assert.match(await ask([{task:'x',model:'gpt'}]),/claude has no model “gpt”/);
   assert.match(await ask([{task:'x',harness:'cursor'}]),/Sign in to Cursor|cursor is not set up/);
   assert.match(await ask([{task:'x',harness:'vim'}]),/Unknown harness/);
+  assert.match(await ask([null]),/destructure/); // Malformed arguments are a tool error, not a dead connection.
   assert.match(await ask([{task:'delegate:'+JSON.stringify({tasks:[{task:'leaf'}]})}]),/did: leaf \(no tools\)/);
   // The same limit applies to subagents the user starts.
   const root=randomUUID();send({type:'open',cwd:home,session:root,harness:'claude',epoch:++epoch});await until('ready');
@@ -958,7 +959,7 @@ test('agent checks wait for the first thread to open, and code is cached without
 test('an agent that is off is refused everywhere, also after a restart, and finishes a running task first',async t=>{
   const home=fs.mkdtempSync(path.join(process.env.TMPDIR,'pocket-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
   const prelude=`harnessStatus=async()=>'ready';openHarness=async(dir,thread,emit)=>{
-    thread.harness=resolveHarness(dir,thread.session,thread.harness);let busy=false;
+    thread.harness=Effect.runSync(resolveHarness(dir,thread.session,thread.harness));let busy=false;
     return {replay:async()=>emit({kind:'ready'}),close:async()=>emit({kind:'notice'}),isBusy:()=>busy,command:async req=>{
       if(req.type==='prompt') {busy=true;emit({kind:'user',body:req.message});}
       if(req.type==='abort') {busy=false;emit({kind:'idle'});}

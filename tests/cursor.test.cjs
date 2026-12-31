@@ -4,14 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const prelude = require('../android/runtime/source.cjs').read('runtime-prelude.ts')
-  .replace(/^'use strict';\n/, '');
+const {read} = require('../android/runtime/source.cjs');
+const effect = read('effect.js')+'\n'+read('sonic-path.ts').replace(/^'use strict';\n/, '')+'\n';
+const prelude = read('runtime-prelude.ts')
+  .replace(/^'use strict';\n/, '')+'\n'+effect;
 const source = require('../android/runtime/source.cjs').read('cursor.ts')
   .replace(/^'use strict';\n/, '')
   .replace(/async function loadSqliteStore[\s\S]*?^}\n/m, '')
   .replace(/async function openCursor[\s\S]*$/m, '');
 
-const sandbox = {exports: {}, Buffer, console, require, path, fs, pathToFileURL: require('node:url').pathToFileURL};
+const sandbox = {exports: {}, Buffer, process, setTimeout, clearTimeout, setImmediate, AbortController, console, require, path, fs, pathToFileURL: require('node:url').pathToFileURL};
 vm.runInNewContext(`${prelude}\n${source}\nexports.cursorTextDelta=cursorTextDelta;exports.cursorFinalAnswerText=cursorFinalAnswerText;exports.sdkUserContent=sdkUserContent;exports.mergeInterruptedPrompt=mergeInterruptedPrompt;exports.isActiveRunConflict=isActiveRunConflict;exports.isAbortError=isAbortError;exports.cursorContext=cursorContext;exports.cursorUsage=cursorUsage;`, sandbox);
 const {cursorTextDelta, cursorFinalAnswerText, sdkUserContent, mergeInterruptedPrompt, isActiveRunConflict, isAbortError, cursorContext, cursorUsage} = sandbox.exports;
 const sampleImage = {type: 'image', mimeType: 'image/png', data: 'aGVsbG8='};
@@ -120,11 +122,11 @@ test('parallel approvals queue, and a task grant covers one kind of work', async
   const harness = require('../android/runtime/source.cjs').read('harness.ts');
   const gate = full.slice(full.indexOf('  const showApproval ='), full.indexOf('  const listModels ='));
   const events = [], thread = {mode: 'ask'};
-  const {ask, approvals, granted, answerApproval} = vm.runInNewContext(`(() => {${harness}
+  const {ask, approvals, granted, answerApproval} = vm.runInNewContext(`(() => {${effect}${harness}
     const granted=new Set(),approvals=[],stopping=false,closing=false;
     ${gate}
     return {ask:toolApproval(),approvals,granted,answerApproval};
-  })()`, {fs, path, thread, session: 's', cwd: '/w', emit: e => events.push(JSON.parse(JSON.stringify(e)))});
+  })()`, {fs, path, process, setTimeout, clearTimeout, setImmediate, AbortController, thread, session: 's', cwd: '/w', emit: e => events.push(JSON.parse(JSON.stringify(e)))});
   const shell = ask({kind: 'shell', toolCallId: '1', command: 'ls'});
   const write = ask({kind: 'write', toolCallId: '2', path: '/w/a.js', diff: '-a\n+b'});
   assert.deepEqual(events, [{kind: 'approval', id: 's:1', body: 'ls'}]);
@@ -141,14 +143,14 @@ test('parallel approvals queue, and a task grant covers one kind of work', async
 // Run the real turn code with a stand-in run.
 test('each turn reports only its own tokens, and a stopped reply keeps its text', async () => {
   const full = require('../android/runtime/source.cjs').read('cursor.ts');
-  const turn = full.slice(full.indexOf('  function unsentTokens()'), full.indexOf('  async function startSend('));
+  const turn = full.slice(full.indexOf('  function unsentTokens()'), full.indexOf('  const startSend ='));
   const events = [];
-  const api = vm.runInNewContext(`(() => {
+  const api = vm.runInNewContext(`(() => {${effect}
     let turnTokens=0,activeRun,busy,stopping=false,partial='',lastOutboundPrompt=null;
-    const granted=new Set(),rejectApprovals=()=>{},clearInterruptedPrompt=()=>{},cursorFinalAnswerText=(p,r)=>r.result;
+    const granted=new Set(),rejectApprovals=()=>{},clearInterruptedPrompt=()=>Effect.void,cursorFinalAnswerText=(p,r)=>r.result;
     ${turn}
-    return {use:n=>{turnTokens+=n;},runToIdle};
-  })()`, {emit: e => events.push(e)});
+    return {use:n=>{turnTokens+=n;},runToIdle:run=>Effect.runPromise(runToIdle(run))};
+  })()`, {process, setTimeout, clearTimeout, setImmediate, AbortController, emit: e => events.push(e)});
   const run = async (tokens, result) => {
     events.length = 0;
     await api.runToIdle({wait: async () => {api.use(tokens);return result;}});

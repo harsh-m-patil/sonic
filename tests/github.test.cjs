@@ -21,7 +21,7 @@ function setup(t, routes = {}, {env = {}, gh} = {}) {
   const calls = [];
   const environment = {PATH: process.env.PATH, HOME: home, PREFIX: home, GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com', ...env};
-  const context = {fs, path, randomUUID, createHash, process: {env: environment}, bin, embedded: false, run: promisify(execFile), AbortSignal, Buffer,
+  const context = {fs, path, randomUUID, createHash, process: {env: environment}, bin, embedded: false, run: promisify(execFile), AbortSignal, AbortController, setTimeout, clearTimeout, Buffer,
     sonicHome: () => path.join(home, '.sonic'),
     fetch: async (url, {method, headers, body}) => {
       const route = url.replace('https://api.github.com', ''), call = {method, route, token: headers.Authorization.slice(7), body: body && JSON.parse(body)};
@@ -31,9 +31,9 @@ function setup(t, routes = {}, {env = {}, gh} = {}) {
       return value instanceof Response ? value : value === undefined ? Response.json({message: 'Not Found'}, {status: 404}) : Response.json(value);
     }};
   const bridge = read('bridge.ts'), part = (from, to) => bridge.slice(bridge.indexOf(from), bridge.indexOf(to));
-  vm.runInNewContext(`${part('async function git(', 'const editorLimit')}\n${read('github-cache.ts')}
+  vm.runInNewContext(`${read('effect.js')}\n${read('sonic-path.ts')}\n${part('function git(', 'const editorLimit')}\n${read('github-cache.ts')}
 ${read('github.ts')}
-    Object.assign(globalThis, {githubAccount, githubAnswer, githubCredential, parseGithubUrl});`, context);
+    Object.assign(globalThis, {githubAccount, githubAnswer, githubCredential: () => Effect.runPromise(githubCredential()), parseGithubUrl});`, context);
   const git = (...args) => execFileSync(real, args, {cwd, env: environment, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
   const thread = {cwd, isBusy: () => false};
   // Every answer to a request, and the last one. `quiet` leaves out the reads that follow the first page.
