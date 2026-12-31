@@ -46,6 +46,25 @@ function claudeTokens(usage: ClaudeUsage | undefined) {
     (usage.cache_read_input_tokens || 0)+(usage.cache_creation_input_tokens || 0);
 }
 
+// Claude caches a conversation for an hour on a plan, or five minutes on an API key. After
+// that, or on another model, the next message uses the plan to read all of it again.
+const CACHE_HOUR = 60*60*1000, CACHE_SHORT = 5*60*1000;
+const CACHE_LARGE = 50_000; // Tokens. Reading less than this again is not worth a mention.
+function claudeCached(usage: ClaudeUsage, at: number, model: string | undefined, last?: ClaudeCache): ClaudeCache | undefined {
+  const used = claudeTokens({...usage, output_tokens: 0}), wrote = usage.cache_creation;
+  if (!used) return last; // Claude Code's own messages, such as an error, have no usage.
+  return {used, at, model, ttl: wrote?.ephemeral_1h_input_tokens ? CACHE_HOUR : wrote?.ephemeral_5m_input_tokens ? CACHE_SHORT : last?.ttl ?? CACHE_HOUR};
+}
+function claudeCacheMiss(last: ClaudeCache | undefined, now: ClaudeCache | undefined, usage: ClaudeUsage) {
+  if (!last || !now || now === last || last.used < CACHE_LARGE) return;
+  const read = usage.cache_read_input_tokens || 0, again = now.used-read;
+  if (read >= last.used/2 || again < CACHE_LARGE) return;
+  const why = last.model !== now.model ? ' because the model changed' :
+    now.at-last.at > last.ttl ? ` because the thread was idle for over ${last.ttl === CACHE_HOUR ? 'an hour' : 'five minutes'}` : '';
+  return `Cache missed. Claude read ${Math.round(again/1000)}k tokens again${why}.`;
+}
+const CLAUDE_SUMMARY = /^This session is being continued from a previous conversation/;
+
 // The SDK only connects a transport to an in-process server. Skip its zod-based builder.
 function claudeMcp(tools: SonicTool[]) {
   const rpc = subagentRpc(tools);
@@ -82,7 +101,7 @@ function claudeHistory(messages: ClaudeMessage[], format: FmtHelpers) {
       // Claude stores a command it ran as tags, and a summary as if the user had sent it.
       const name = /<command-name>\s*(\/[^<]+?)\s*<\/command-name>/.exec(body)?.[1];
       if (name) body = (name+' '+(/<command-args>([\s\S]*?)<\/command-args>/.exec(body)?.[1] || '')).trim();
-      if (/^This session is being continued from a previous conversation/.test(body)) {
+      if (CLAUDE_SUMMARY.test(body)) {
         rows.push({kind: 'notice', body: 'Context compacted.'});
         continue;
       }
@@ -138,6 +157,8 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     saved = {...saved, ...change};
     yield* writeMeta(dir, session, {...(yield* readMeta(dir, session)), harness: 'claude', claude: saved});
   }).pipe(trapped);
+  let cache: ClaudeCache | undefined;
+  const showCache = () => emit({kind: 'cache', used: cache?.used || 0, expires: !cache || cache.model !== saved.model?.id ? 0 : cache.at+cache.ttl});
   const modelOption = () => saved.model && saved.model.id !== 'default' ? saved.model.id : undefined;
 
   const approvals = approvalQueue<ClaudeApproval>(({id, body, title, action, grant}) =>
@@ -292,13 +313,24 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     switch (message.type) {
       case 'system':
         if (message.subtype === 'status' && message.status === 'compacting') emit({kind: 'activity', body: 'Compacting context…', thinking: false});
-        else if (message.subtype === 'compact_boundary') emit({kind: 'notice', body: 'Context compacted.'});
+        else if (message.subtype === 'compact_boundary') {
+          cache = undefined; // The next request is meant to be new.
+          showCache();
+          emit({kind: 'notice', body: 'Context compacted.'});
+        }
         else if (message.subtype === 'api_retry') emit({kind: 'activity', body: 'Retrying…', thinking: false});
         else if (message.subtype === 'local_command_output') emit({kind: 'answer', body: message.content});
         break;
       case 'stream_event': {
         const {type, delta, content_block: block} = message.event!;
-        if (type === 'content_block_delta' && delta!.type === 'text_delta') emit({kind: 'delta', body: delta!.text});
+        const usage = message.event!.message?.usage;
+        if (type === 'message_start' && usage) {
+          const last = cache;
+          cache = claudeCached(usage, Date.now(), saved.model?.id, last);
+          const missed = claudeCacheMiss(last, cache, usage);
+          if (missed) emit({kind: 'notice', body: missed});
+          showCache();
+        } else if (type === 'content_block_delta' && delta!.type === 'text_delta') emit({kind: 'delta', body: delta!.text});
         else if (type === 'content_block_delta' && delta!.type === 'thinking_delta') emit({kind: 'thought', body: delta!.thinking});
         else if (type === 'content_block_start' && block!.type !== 'text') {
           const thinking = /thinking/.test(block!.type);
@@ -381,9 +413,15 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     const sessionId = saved.sessionId;
     const past = sessionId ? yield* attempt(() => sdk.getSessionMessages(sessionId, {dir: cwd})).pipe(Effect.orElseSucceed(() => [])) : [];
     const {rows, tokens} = claudeHistory(past, format);
+    if (!cache) for (const {type, message, parent_tool_use_id: parent, timestamp} of past) {
+      if (parent || !message) continue;
+      if (type === 'user' && CLAUDE_SUMMARY.test(format.text(message.content))) cache = undefined;
+      else if (type === 'assistant' && message.usage && timestamp) cache = claudeCached(message.usage, Date.parse(timestamp), saved.model?.id, cache);
+    }
     emit({kind: 'history', partial: false, tokens});
     for (const row of rows) emit(row);
     emit({kind: 'ready', busy, stopping});
+    if (cache) showCache();
     if (!busy && suggestion && thread.suggests?.() !== false) emit({kind: 'suggestion', body: suggestion});
     approvals.show();
   });
@@ -403,6 +441,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
         yield* attempt(async () => query?.setModel(model.id === 'default' ? undefined : model.id));
         if (query && effort !== saved.effort) yield* attempt(async () => query?.applyFlagSettings({effortLevel: null}));
         yield* save({model, effort});
+        if (cache) showCache(); // Each model has its own cache.
         if (thread.mode === 'auto' && !model.auto) {
           yield* applyMode('edits');
           yield* saveMode(dir, thread, 'edits');

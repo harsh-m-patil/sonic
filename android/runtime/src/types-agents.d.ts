@@ -41,18 +41,22 @@ interface ClaudeInputBlock { type: string; text?: string; source?: {type: string
 
 interface ClaudeUsage {
   input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number;
+  cache_creation?: {ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number} | null;
 }
 
 interface ClaudeMessageBody { id?: string; content: string | ClaudeBlock[]; usage?: ClaudeUsage }
 
-interface ClaudeStreamEvent { type: string; delta?: {type: string; text?: string; thinking?: string}; content_block?: {type: string} }
+interface ClaudeStreamEvent { type: string; delta?: {type: string; text?: string; thinking?: string}; content_block?: {type: string}; message?: {usage?: ClaudeUsage} }
 
 /** A message from a Claude query, or one stored in its transcript. */
 interface ClaudeMessage {
-  type: string; subtype?: string; session_id?: string; permissionMode?: string; status?: string;
+  type: string; timestamp?: string; subtype?: string; session_id?: string; permissionMode?: string; status?: string;
   parent_tool_use_id?: string | null; content?: string; event?: ClaudeStreamEvent; message?: ClaudeMessageBody;
   error?: string; usage?: ClaudeUsage; is_error?: boolean; errors?: string[]; result?: string; queued_turn_count?: number; suggestion?: string;
 }
+
+/** The conversation as Claude last cached it: its size, when, for how long, and for which model. */
+interface ClaudeCache { used: number; at: number; ttl: number; model?: string }
 
 /** What Sonic keeps about a Claude thread, in its meta file. */
 type ClaudeSaved = { sessionId?: string; model?: ClaudeModel; effort?: string };

@@ -85,4 +85,17 @@ function drawContext(e: ContextUsage,waiting=false) {
   if(!max) notes.push('The size of this model’s context window is unknown.');
   panel.replaceChildren(total,bar,list,...notes.map(note=>el('p','context-note',note)));
 }
+// What the next message would read again once the agent's cache is gone. 0 means the model changed.
+let cached: {used: number; expires: number} | null=null, cacheTimer=0;
+function cacheResult(e: BridgeEvent) {
+  cached={used:e.used || 0,expires:e.expires || 0};clearTimeout(cacheTimer);
+  const left=cached.expires-Date.now();
+  if(left>0) cacheTimer=setTimeout(paintCache,left+500);
+  paintCache();
+}
+function paintCache() {
+  const cold=!!cached && phase==='ready' && !busy && cached.used>=5e4 && Date.now()>=cached.expires;
+  $('cold').hidden=!cold;
+  if(cold) $('cold').textContent=`${cached!.expires?'Cache expired':'Model changed'}. Your next message will read about ${contextTokens(Math.round(cached!.used/1000)*1000)} tokens again. A new thread uses less.`;
+}
 $('usage').onclick=$('ring').onclick=showContext;
