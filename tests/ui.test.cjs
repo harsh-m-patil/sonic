@@ -1077,6 +1077,25 @@ test('thinking measures only reported reasoning and freezes once above the live 
   assert.equal($('messages').querySelector('.markdown').textContent,'Hello!');
 });
 
+test('thinking text streams into a folded row that is not saved',()=>{
+  const {$,emit,start,frames,local}=app();start();
+  const draw=()=>{while(frames.length) frames.shift()();};
+  $('ideas').querySelector('button').click();$('send').click();
+  emit('thought',{body:'Not thinking yet'});assert(!$('messages').querySelector('.thought'));
+  emit('activity',{body:'Thinking…',thinking:true});
+  emit('thought',{body:'\n\n'});assert(!$('messages').querySelector('.thought'),'no row without text');
+  emit('thought',{body:'Check the '});
+  const box=$('messages').querySelector('.thought');
+  assert.equal(box.querySelector('summary').textContent,'Thinking');
+  assert(!box.open);draw();assert.equal(box.querySelector('div').textContent,'','drawn only once opened');
+  box.open=true;box.ontoggle();emit('thought',{body:'tests'});draw();
+  assert.equal(box.querySelector('div').textContent.trim(),'Check the tests');
+  emit('delta',{body:'Done'});emit('answer',{body:'Done'});emit('idle');
+  assert.match(box.querySelector('summary').textContent,/^Thought /);
+  assert(!$('messages').querySelector('.thought-line'));
+  assert(![...local.values()].some(value=>String(value).includes('Check the')));
+});
+
 test('replay, tools, approval, retry, abort and disconnect never count as thinking',()=>{
   const {$,emit,start}=app();start();
   emit('answer',{body:'Old reply',history:true});emit('ready',{busy:true});

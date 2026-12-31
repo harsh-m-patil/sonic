@@ -260,6 +260,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
       case 'session.reasoning.started':
       case 'session.reasoning.delta':
         emit({kind: 'activity', body: 'Thinking…', thinking: true});
+        emit({kind: 'thought', body: type === 'session.reasoning.started' ? '\n\n' : data.delta});
         break;
       case 'session.tool.input.started':
         emit({kind: 'activity', body: 'Preparing a tool…', thinking: false});

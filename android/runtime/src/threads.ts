@@ -65,9 +65,9 @@ function joinDeltas(send: (event: SonicEvent) => unknown, wait = 40): (event: So
     if(event) send(event);
   };
   return (event: SonicEvent) => {
-    if(event.kind==='delta' && waiting?.epoch===event.epoch) {waiting!.body+=event.body as string;return;}
+    if(event.kind===waiting?.kind && waiting?.epoch===event.epoch) {waiting!.body+=event.body as string;return;}
     flush();
-    if(event.kind!=='delta') return send(event);
+    if(event.kind!=='delta' && event.kind!=='thought') return send(event);
     waiting={...event} as SonicEvent & {body: string};timer=setTimeout(flush,wait);
   };
 }

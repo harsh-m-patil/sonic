@@ -111,7 +111,7 @@ interface BridgeChangeFile { index: string; work: string; path: string; old?: st
 
 /** A block in a message body: text, an image or a tool call. */
 interface BridgeBlock {
-  type?: string; text?: string; id?: string; name?: string; arguments?: BridgeToolArgs;
+  type?: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: BridgeToolArgs;
   mimeType?: string; data?: string;
 }
 

@@ -213,6 +213,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
       ...(saved.effort ? {effort: saved.effort} : {}),
       ...(saved.sessionId ? {resume: saved.sessionId} : {}),
       includePartialMessages: true,
+      extraArgs: {'thinking-display': 'summarized'}, // Otherwise thinking arrives without its text.
       promptSuggestions: thread.suggests?.() !== false,
       permissionMode: CLAUDE_MODES[thread.mode as ApprovalMode],
       // Only lets the user switch to full access later. Claude refuses it for root.
@@ -298,9 +299,11 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
       case 'stream_event': {
         const {type, delta, content_block: block} = message.event!;
         if (type === 'content_block_delta' && delta!.type === 'text_delta') emit({kind: 'delta', body: delta!.text});
+        else if (type === 'content_block_delta' && delta!.type === 'thinking_delta') emit({kind: 'thought', body: delta!.thinking});
         else if (type === 'content_block_start' && block!.type !== 'text') {
           const thinking = /thinking/.test(block!.type);
           emit({kind: 'activity', body: thinking ? 'Thinking…' : 'Preparing a tool…', thinking});
+          if (thinking) emit({kind: 'thought', body: '\n\n'}); // Blocks can follow each other.
         }
         break;
       }

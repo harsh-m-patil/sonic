@@ -45,7 +45,7 @@ interface ClaudeUsage {
 
 interface ClaudeMessageBody { id?: string; content: string | ClaudeBlock[]; usage?: ClaudeUsage }
 
-interface ClaudeStreamEvent { type: string; delta?: {type: string; text?: string}; content_block?: {type: string} }
+interface ClaudeStreamEvent { type: string; delta?: {type: string; text?: string; thinking?: string}; content_block?: {type: string} }
 
 /** A message from a Claude query, or one stored in its transcript. */
 interface ClaudeMessage {
@@ -111,7 +111,7 @@ interface ClaudeHookInput { tool_name: string }
 interface ClaudeQueryOptions {
   pathToClaudeCodeExecutable?: string; executableArgs?: string[]; cwd?: string; env?: NodeJS.ProcessEnv;
   settingSources?: string[]; persistSession?: boolean; model?: string; effort?: string; resume?: string;
-  includePartialMessages?: boolean; promptSuggestions?: boolean; permissionMode?: string; allowDangerouslySkipPermissions?: boolean;
+  includePartialMessages?: boolean; extraArgs?: Record<string, string | null>; promptSuggestions?: boolean; permissionMode?: string; allowDangerouslySkipPermissions?: boolean;
   disallowedTools?: string[]; allowedTools?: string[]; systemPrompt?: {type: string; preset: string; append: string};
   canUseTool?: (tool: string, input: ClaudeToolInput, options: {signal: AbortSignal; title?: string; description?: string; toolUseID: string}) => Promise<ClaudePermission>;
   mcpServers?: Record<string, {type: string; name: string; timeout: number; instance: unknown}>;
@@ -148,7 +148,7 @@ interface CodexItem {
 
 /** Params of a notification or a request from `codex app-server`. */
 interface CodexParams {
-  threadId?: string; turnId?: string; itemId?: string; approvalId?: string; delta?: string; reason?: string | null;
+  threadId?: string; turnId?: string; itemId?: string; approvalId?: string; delta?: string; summaryIndex?: number; contentIndex?: number; reason?: string | null;
   command?: string; message?: string; serverName?: string; success?: boolean; willRetry?: boolean;
   item?: CodexItem; turn?: {id: string; status?: string; error?: {message: string} | null};
   plan?: {step: string; status: string}[]; error?: {message: string} | string;

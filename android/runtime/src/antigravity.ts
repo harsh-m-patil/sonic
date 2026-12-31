@@ -135,6 +135,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
       emit({kind: 'delta', body: event.content.text});
     } else if (type === 'agent_thought_chunk') {
       emit({kind: 'activity', body: 'Thinking…', thinking: true});
+      if (event.content?.type === 'text') emit({kind: 'thought', body: event.content.text});
     } else if ((type === 'tool_call' || type === 'tool_call_update') && !AGY_CHILD_TOOL.test(event.toolCallId!)) {
       const before = tools.get(event.toolCallId!);
       const call = {...before, ...Object.fromEntries(Object.entries(event).filter(([, value]: [string, unknown]) => value != null))} as AgyCall;

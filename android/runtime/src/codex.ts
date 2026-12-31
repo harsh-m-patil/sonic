@@ -78,6 +78,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
   let busy = false, stopping = false, closing = false, failure = '', turnTokens = 0, seenTotal = 0, turns = 0, suggestion = '';
   const items = new Map<string, CodexItem>(); // Item id -> the item as it started.
   const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
+  let thoughtPart = '';
   const approvals = approvalQueue<CodexApproval>(({id, card}) => emit({kind: 'approval', id, ...card}));
   const answerApproval = (item: CodexApproval, allow: boolean) => approvals.take([item], each => each.resolve(allow));
   // Succeeds with whether the work may run. `card` is what the user is shown.
@@ -133,6 +134,10 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
       case 'item/reasoning/summaryTextDelta':
       case 'item/reasoning/textDelta':
         emit({kind: 'activity', body: 'Thinking…', thinking: true});
+        // Each part of a summary is its own paragraph.
+        const part = [method, params.itemId, params.summaryIndex, params.contentIndex].join();
+        emit({kind: 'thought', body: (part === thoughtPart ? '' : '\n\n')+(params.delta || '')});
+        thoughtPart = part;
         break;
       case 'turn/plan/updated': {
         const step = params.plan!.find(s => s.status === 'inProgress')?.step;

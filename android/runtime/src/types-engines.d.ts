@@ -100,7 +100,7 @@ type CursorUpdate =
   | {type: 'text-delta'; text?: string}
   | {type: 'tool-call-started'; callId: string; toolCall: CursorToolCall}
   | {type: 'tool-call-completed'; callId: string; toolCall?: CursorToolCall}
-  | {type: 'thinking-delta'}
+  | {type: 'thinking-delta'; text?: string}
   | {type: 'model-call-completed'; usage: {inputTokens: number; outputTokens: number}}
   | {type: 'turn-ended'; usage?: CursorUsage};
 

@@ -164,7 +164,7 @@ const keptThread=()=>current && kept('thread:'+current.session) || {};
 function keepThread(props: object) {if(current) keep('thread:'+current.session,{...keptThread(),...props});}
 // The end of each recent thread. Reopening one shows it while the real history loads.
 const CHAT_ROWS=40,CHAT_SIZE=6e4,CHAT_THREADS=12,CHAT_OUTPUT=2000;
-const REPLAYED=['history','user','answer','tool','result','notice','delta','activity'];
+const REPLAYED=['history','user','answer','tool','result','notice','delta','activity','thought'];
 let chatRows: ChatRow[]=[]; // What the open thread shows, as it is saved.
 let replay: BridgeEvent[] | null=null; // The real history, held until it is whole. Null unless saved messages stand in for it.
 function noteRow(e: BridgeEvent) {
@@ -1208,7 +1208,8 @@ function syncThought(thinking=false) {
   if(thinking===(thoughtStart!==null)) return;
   $('thought').hidden=!thinking;
   if(!thinking) {
-    clearTimeout(thoughtTimer);thoughtStart=null;return;
+    if(musing) musing.title.textContent='Thought '+thoughtDuration();
+    musing=null;clearTimeout(thoughtTimer);thoughtStart=null;return;
   }
   thoughtStart=Date.now();
   const tick=()=>{
@@ -1216,6 +1217,25 @@ function syncThought(thinking=false) {
     thoughtTimer=setTimeout(tick,1000);
   };
   tick();
+}
+// What the model is thinking, folded away until tapped. It is never saved, so it is gone once the thread reloads.
+let musing: {title: HTMLElement; box: HTMLDetailsElement; body: HTMLElement; text: string; waiting: boolean} | null=null;
+function paintThought(thought: NonNullable<typeof musing>) {
+  if(!thought.box.open || thought.waiting) return;
+  thought.waiting=true;
+  requestAnimationFrame(()=>{thought.waiting=false;markdown(thought.body,thought.text.trim(),false,true);scroll();});
+}
+function muse(text: string) {
+  if(thoughtStart===null) return;
+  if(!musing) {
+    if(!text.trim()) return;
+    const box=el('details','thought'),title=el('summary','','Thinking'),body=el('div');
+    box.append(title,body);
+    const thought=musing={title,box,body,text:'',waiting:false};
+    box.ontoggle=()=>paintThought(thought);
+    add(box);
+  }
+  musing.text+=text;paintThought(musing);
 }
 function updateActivity(next?: string, thinking=false) {
   // A state refresh isn't a new activity. Preserve the current clock, but
@@ -1431,7 +1451,8 @@ function messageTime({timestamp,history}: Pick<ChatRow, 'timestamp' | 'history'>
   return time;
 }
 function answer() {
-  if(thoughtStart!==null) add(el('div','thought-line','Thought '+thoughtDuration()));
+  // Without its text, how long it thought is all there is to show.
+  if(thoughtStart!==null && !musing) add(el('div','thought-line','Thought '+thoughtDuration()));
   const node: AnswerNode=el('div','answer');node.append(el('div'));return add(node);
 }
 // Markdown is rendered from tokens; model text never becomes application HTML.
@@ -1726,6 +1747,7 @@ window.receive=e=>{
       if(editorOpen()) toast('Approval needed. Go back to the thread to answer.');break;
     case 'steered':steering.delete(e.id!);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
+    case 'thought':muse(e.body!);break;
     case 'attachment':attachmentResult(e);break;
     case 'user':followUp='';echo?.remove();echo=null;add(userMessage(e));updateActivity('Waiting for the model…');resize();break;
     case 'suggestion':followUp=e.body!;resize();break;

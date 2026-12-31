@@ -254,7 +254,7 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
     if(!(yield* attempt(()=>root.entries({},1,undefined,ctx))).items.length) yield* importLegacy(dir,session,root,engine);
     watch=yield* attempt(()=>root.watch(ctx,{min:150,max:300}));
     let compacting=false;
-    let view: DurableView=watch.value,partial='',busy=!!view.docs['pi.live']?.run,activity='',failed=false;
+    let view: DurableView=watch.value,partial='',busy=!!view.docs['pi.live']?.run,activity='',thought='',failed=false;
     const update=(next: DurableView,replay=false)=>Effect.gen(function*() {
       const live: DurableLive=next.docs['pi.live'] || {};
       const entries=yield* transcriptEntries(root,view,next,replay,ctx);
@@ -300,14 +300,21 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
         return;
       }
       // Only the current block indicates thinking, not the whole run or the
-      // model's configured reasoning level. Never forward its contents.
-      const block=generation?.message?.content?.at(-1)?.type;
+      // model's configured reasoning level. Its text is sent live and never replayed.
+      const last=generation?.message?.content?.at(-1);
+      const block=last?.type;
       const thinking=!live.compactions?.length && !generation?.retry && block==='thinking';
       const status=live.compactions?.length?'Compacting context…':generation?.retry?'Retrying: '+generation.retry.error:
         thinking?'Thinking…':block==='toolCall'?'Preparing a tool…':generation?(body?'Writing a reply…':'Waiting for the model…'):'';
       if(status && activity!==status) emit({kind:'activity',body:status,thinking});
       else if(!status && activity==='Thinking…' && !rows.length) emit({kind:'activity',body:'Working…',thinking:false});
       activity=status;
+      const reasoning=thinking?last!.thinking || '':'';
+      // A new block starts over, so it is its own paragraph.
+      const fresh=!thought || !reasoning.startsWith(thought);
+      if(!replay && reasoning.length>(fresh?0:thought.length))
+        emit({kind:'thought',body:fresh?'\n\n'+reasoning:reasoning.slice(thought.length)});
+      thought=reasoning;
       if(replay) publishApproval();
     });
     // After a restart the gate runs again but the conversation's tool slot

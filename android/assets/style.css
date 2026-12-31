@@ -415,7 +415,12 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .markdown table {border-collapse:collapse;font-size:.875em;min-width:100%}
 .markdown :is(th,td) {border:1px solid var(--soft);padding:8px 12px;min-width:80px;vertical-align:top}
 .markdown th {background:var(--panel);font-weight:600}
-.thought-line {font-size:.9375rem;color:var(--dim);margin:12px 0 6px}
+.thought-line,.thought {font-size:.9375rem;color:var(--dim);margin:12px 0 6px}
+.thought summary {list-style:none;min-height:32px;align-content:center;font-variant-numeric:tabular-nums;cursor:pointer}
+.thought summary::-webkit-details-marker {display:none}
+.thought summary::after {content:' ›'}
+.thought[open] summary::after {content:' ⌄'}
+.thought>div {border-left:3px solid var(--soft);padding-left:12px}
 #thought {flex:none;font-variant-numeric:tabular-nums}
 .author {gap:0;color:var(--soft);font-size:.8125rem;letter-spacing:0;margin-left:-12px}
 .author button,.block button:not(.preview-link) {color:var(--soft)}

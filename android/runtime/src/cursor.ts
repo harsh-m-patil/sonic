@@ -303,6 +303,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
         break;
       case 'thinking-delta':
         emit({kind: 'activity', body: 'Thinking…', thinking: true});
+        if (update.text) emit({kind: 'thought', body: update.text});
         break;
       case 'model-call-completed': // inputTokens is the whole prompt, cache included.
         lastCall = update.usage.inputTokens+update.usage.outputTokens;
