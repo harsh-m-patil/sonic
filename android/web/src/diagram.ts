@@ -1,11 +1,10 @@
-// @ts-nocheck: not yet typed.
 'use strict';
 // Runs only in Review's separate, network-blocked WebView, with NO Device bridge.
-window.renderDiagram=async(source,dark)=>{
-  const status=document.getElementById('status'),output=document.getElementById('diagram');
+window.renderDiagram=async(source: string,dark: boolean)=>{
+  const status=document.getElementById('status')!,output=document.getElementById('diagram')!;
   status.hidden=false;status.textContent='Rendering diagram…';output.replaceChildren();
   document.documentElement.dataset.theme=dark?'dark':'light';
-  document.getElementById('source').textContent=source;
+  document.getElementById('source')!.textContent=source;
   try {
     if(source.length>32000) throw new Error('Diagram exceeds the 32,000 character limit.');
     // Do not let message-supplied directives change the renderer configuration.
@@ -19,7 +18,7 @@ window.renderDiagram=async(source,dark)=>{
     output.innerHTML=svg;
     status.hidden=true;
   } catch(error) {
-    output.replaceChildren();status.textContent='Could not render this Mermaid diagram.\n'+(error.message || 'Invalid diagram syntax.');
-    document.getElementById('source').parentElement.open=true;
+    output.replaceChildren();status.textContent='Could not render this Mermaid diagram.\n'+((error as Error).message ||  'Invalid diagram syntax.');
+    (document.getElementById('source')!.parentElement as HTMLDetailsElement).open=true;
   }
 };

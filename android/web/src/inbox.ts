@@ -1,53 +1,52 @@
-// @ts-nocheck: not yet typed.
 'use strict';
 const inboxRuntime=()=>Device.runtime?.()||'bundled';
 const inboxStandalone=()=>Device.embedded?.()===true && inboxRuntime()!=='termux';
 const inboxTermuxRuntime=()=>Device.embedded?.()===true && inboxRuntime()==='termux';
 // Projects are local shortcuts. Workspaces come from thread history; pinning a
 // folder never moves files or changes the workspace a thread runs in.
-const pinned=new Set(JSON.parse(localStorage.getItem('projects') || '[]'));
-const inboxFilters={
+const pinned=new Set<string>(JSON.parse(localStorage.getItem('projects') || '[]'));
+const inboxFilters: Record<InboxFilterId, InboxFilter>={
   allAgents:{title:'All Agents',match:()=>true},
   attention:{title:'Needs Attention',match:t=>!!t.result,empty:'No new results or failures.'},
-  working:{title:'Working',match:t=>['Running','Stopping'].includes(runs.get(t.session)),empty:'No agents are working.'},
+  working:{title:'Working',match:t=>['Running','Stopping'].includes(runs.get(t.session)!),empty:'No agents are working.'},
   inReview:{title:'In Review',match:t=>runs.get(t.session)==='Review',empty:'No commands need approval.'}
 };
-let refreshAgents;
+let refreshAgents: (()=>unknown) | undefined;
 // Thread states follow T3 Code: Pinned, Active, Snoozed, Settled and Archived.
 // They are timestamps on the thread, apart from its run status.
 const activeThreads=()=>recent.filter(t=>!t.archivedAt);
 const AUTO_SETTLE_MS=7*24*60*60*1000;
 const FOREVER=Date.parse('9999-12-31T23:59:59Z');
-const snoozed=t=>t.snoozedUntil>Date.now() && runs.get(t.session)!=='Review';
-const woke=t=>!!t.snoozedUntil && !snoozed(t);
+const snoozed=(t: Thread)=>t.snoozedUntil!>Date.now() && runs.get(t.session)!=='Review';
+const woke=(t: Thread)=>!!t.snoozedUntil && !snoozed(t);
 // Idle threads settle by themselves. This is derived, so nothing has to run
 // while the app is closed.
-function settled(t) {
+function settled(t: Thread) {
   if(runs.has(t.session) || snoozed(t)) return false;
   if(t.settledAt) return true;
   if(t.pinnedAt || t.autoSettle===false || !t.time) return false;
   return Date.now()-Math.max(t.time,t.unsettledAt || 0,t.snoozedUntil || 0)>=AUTO_SETTLE_MS;
 }
-const threadState=t=>t.archivedAt?'archived':snoozed(t)?'snoozed':settled(t)?'settled':t.pinnedAt?'pinned':'active';
-function wakeLabel(until) {
+const threadState=(t: Thread): ThreadState=>t.archivedAt?'archived':snoozed(t)?'snoozed':settled(t)?'settled':t.pinnedAt?'pinned':'active';
+function wakeLabel(until: number) {
   if(until>=FOREVER) return '∞';
   const minutes=Math.max(1,Math.ceil((until-Date.now())/60000));
   return minutes<60?minutes+'m':minutes<1440?Math.ceil(minutes/60)+'h':Math.ceil(minutes/1440)+'d';
 }
-function threadStatus(t) {
+function threadStatus(t: Thread) {
   return runs.get(t.session) || t.result ||
-    (snoozed(t)?'Snoozed · '+wakeLabel(t.snoozedUntil):woke(t) && !t.settledAt?'Woke':'');
+    (snoozed(t)?'Snoozed · '+wakeLabel(t.snoozedUntil!):woke(t) && !t.settledAt?'Woke':'');
 }
-const STATUS_ICONS={Running:['runningIcon','working'],Stopping:['runningIcon','working'],Review:['promptIcon','review'],
+const STATUS_ICONS: Record<string, [name: string, tone: string]>={Running:['runningIcon','working'],Stopping:['runningIcon','working'],Review:['promptIcon','review'],
   Failed:['warningIcon','failed'],Finished:['doneIcon','done']};
-function toneIcon(name,tone) {
+function toneIcon(name: string,tone?: string) {
   const svg=icon(name);
   if(tone) svg.setAttribute('data-tone',tone);
   return svg;
 }
 // A thread's icon is the logo of each harness it used: its own, then those of
 // its subagents. The run status is a badge.
-function threadIcon(t) {
+function threadIcon(t: Thread) {
   const used=t.parent?[]:[...new Set(subtree(t).map(agentHarness))];
   if(used.length<2) return agentMark(t);
   const mark=el('div','agent-mark agent-cluster'+(used.length>2?' many':''));
@@ -55,71 +54,71 @@ function threadIcon(t) {
   return statusBadge(mark,t);
 }
 // Subagents recorded before they could choose a harness ran on Pi.
-const agentHarness=t=>HARNESSES[t.harness]?t.harness:'pi';
-function agentMark(t) {
+const agentHarness=(t: {harness?: string})=>HARNESSES[t.harness!]?t.harness!:'pi';
+function agentMark(t: Thread | {parent: boolean; harness: string; session?: string; result?: string}) {
   const mark=harnessMark(agentHarness(t));
   mark.classList.add('agent-mark');
   return statusBadge(mark,t);
   return mark;
 }
-function statusBadge(mark,t) {
-  const status=STATUS_ICONS[runs.get(t.session) || t.result];
+function statusBadge(mark: HTMLElement,t: {session?: string; result?: string}) {
+  const status=STATUS_ICONS[(runs.get(t.session!) || t.result)!];
   if(status) mark.append(toneIcon(...status));
   return mark;
 }
-const agentLabel=t=>[HARNESSES[agentHarness(t)],t.model?.name || t.model?.id].filter(Boolean).join(' · ');
-function agentStack(threads) {
+const agentLabel=(t: {harness?: string; model?: Thread['model']})=>[HARNESSES[agentHarness(t)],t.model?.name || t.model?.id].filter(Boolean).join(' · ');
+function agentStack(threads: {harness?: string}[]) {
   const stack=el('div','agent-stack');
   stack.append(...[...new Set(threads.map(agentHarness))].map(harnessMark));
   return stack;
 }
 // Waking counts as activity, so an old thread doesn't settle as soon as it returns.
-function wake(t) {
+function wake(t: Thread) {
   if(t.snoozedUntil) t.unsettledAt=Math.max(t.unsettledAt || 0,Math.min(Date.now(),t.snoozedUntil));
   delete t.snoozedUntil;delete t.snoozedAt;
 }
 // Brings back the subagents settled along with it too.
-function unsettle(t) {
+function unsettle(t: Thread) {
   const time=t.settledAt;
   for(const row of time?subtree(t):[t]) if(row===t || row.settledAt===time) {
     delete row.settledAt;row.unsettledAt=Date.now();
   }
 }
 // A new message brings a snoozed or settled thread back.
-function reactivate(session) {
+function reactivate(session: string) {
   const t=recent.find(row=>row.session===session);
   if(!t) return;
   wake(t);unsettle(t);
 }
-const SECTIONS={pinned:'Pinned',active:'Active',snoozed:'Snoozed',settled:'Settled'};
-const SHELVES={snoozed:'moonIcon',settled:'settledIcon'}; // Threads put away for now.
+const SECTIONS: Record<Section, string>={pinned:'Pinned',active:'Active',snoozed:'Snoozed',settled:'Settled'};
+const SHELVES: Partial<Record<Section, string>>={snoozed:'moonIcon',settled:'settledIcon'}; // Threads put away for now.
 const INBOX_THREADS={inbox:true,limit:5};
-const openSections=new Set(JSON.parse(localStorage.getItem('sections') || '["pinned","active"]'));
-const bySession=threads=>new Map(threads.map(t=>[t.session,t]));
+const openSections=new Set<string>(JSON.parse(localStorage.getItem('sections') || '["pinned","active"]'));
+const bySession=(threads: Thread[])=>new Map(threads.map(t=>[t.session,t]));
 // A thread and the parents it has in `byId`, nearest first.
-function lineOf(t,byId) {
-  const line=new Set();
-  for(let p=t;p && !line.has(p);p=byId.get(p.parent)) line.add(p);
+function lineOf(t: Thread,byId: Map<string, Thread>) {
+  const line=new Set<Thread>();
+  for(let p: Thread | undefined=t;p && !line.has(p);p=byId.get(p.parent!)) line.add(p);
   return [...line];
 }
 // Active subagents stay with a pinned parent. One whose parent was put away
 // stands alone, so its work isn't hidden.
-function sectionOf(t,byId) {
+function sectionOf(t: Thread,byId: Map<string, Thread>): Section {
   const states=lineOf(t,byId).map(threadState),next=states.find(state=>state!=='active');
-  return states[0]==='active' && next==='pinned'?next:states[0];
+  return (states[0]==='active' && next==='pinned'?next:states[0]) as Section;
 }
 // Maps each thread whose parent isn't in `rows` to the subagents below it. A
 // family sits where its first row was.
-function families(rows) {
-  const byId=bySession(rows),children=new Map(),seen=new Set(),found=new Map();
-  for(const t of rows) if(byId.has(t.parent)) children.set(t.parent,[...children.get(t.parent) || [],t]);
-  const walk=t=>{
+function families(rows: Thread[]) {
+  const byId=bySession(rows),children=new Map<string, Thread[]>(),seen=new Set<Thread>(),found=new Map<Thread, Thread[]>();
+  for(const t of rows) if(byId.has(t.parent!)) children.set(t.parent!,[...children.get(t.parent!) || [],t]);
+  const walk=(t: Thread): Thread[]=>{
     if(seen.has(t)) return [];
     seen.add(t);
     return [t,...(children.get(t.session) || []).flatMap(walk)];
   };
   for(const t of rows) {
-    const [top,...below]=walk(lineOf(t,byId).at(-1));
+    const [top,...below]=walk(lineOf(t,byId).at(-1)!);
     if(top) found.set(top,below);
   }
   return found;
@@ -127,20 +126,20 @@ function families(rows) {
 // Splits a thread list into its state sections, one row per family. `folds` gets
 // the subagents to fold under each row. Searching looks through every thread. A
 // limit shortens Active, but never hides a family with something to report.
-function sectioned(threads,query,limit=Infinity,folds=new Map()) {
-  const groups={pinned:[],active:[],snoozed:[],settled:[]},folders=[],byId=bySession(threads);
+function sectioned(threads: Thread[],query: string,limit=Infinity,folds=new Map<Thread, Thread[]>()) {
+  const groups: Record<Section, Thread[]>={pinned:[],active:[],snoozed:[],settled:[]},folders: Thread[]=[],byId=bySession(threads);
   for(const t of threads) if(t.session) groups[sectionOf(t,byId)].push(t);else folders.push(t);
   groups.pinned.sort((a,b)=>(a.pinnedAt || FOREVER)-(b.pinnedAt || FOREVER));
-  groups.snoozed.sort((a,b)=>a.snoozedUntil-b.snoozedUntil);
+  groups.snoozed.sort((a,b)=>a.snoozedUntil!-b.snoozedUntil!);
   return [...folders,...Object.entries(groups).flatMap(([section,rows])=>{
     if(!rows.length) return [];
     if(query) return rows;
     const found=families(rows),tops=[...found.keys()];
     for(const [t,below] of found) if(below.length) folds.set(t,below);
-    const has=(t,test)=>[t,...found.get(t)].some(test),isOpen=row=>row.session===current?.session;
+    const has=(t: Thread,test: (row: Thread)=>unknown)=>[t,...found.get(t)!].some(test),isOpen=(row: Thread)=>row.session===current?.session;
     const open=openSections.has(section),head={section,count:tops.length,open};
     // The open thread stays visible in a collapsed section.
-    let shown=open?tops:tops.filter(t=>has(t,isOpen));
+    let shown: object[]=open?tops:tops.filter(t=>has(t,isOpen));
     if(open && section==='active') {
       shown=tops.filter((t,i)=>i<limit || has(t,row=>threadStatus(row) || isOpen(row)));
       if(shown.length<tops.length) shown.push({more:tops.length});
@@ -149,16 +148,16 @@ function sectioned(threads,query,limit=Infinity,folds=new Map()) {
   })];
 }
 // The line under a thread that sums up its subagents and unfolds to list them.
-const unfolded=new Set();
-function foldSummary(below) {
-  const count=test=>below.filter(test).length;
+const unfolded=new Set<string>();
+function foldSummary(below: Thread[]): [tone: string, text: string] {
+  const count=(test: (t: Thread)=>unknown)=>below.filter(test).length;
   const waiting=count(t=>runs.get(t.session)==='Review'),failed=count(t=>!runs.has(t.session) && t.result==='Failed');
   return waiting?['review',waiting+' to review']:failed?['failed',failed+' failed']:
     count(t=>runs.has(t.session))?['working',count(t=>runs.has(t.session))+' running']:['','all done'];
 }
-function foldFamily(item,t,below,showCurrent) {
+function foldFamily(item: Node,t: Thread,below: Thread[],showCurrent: boolean) {
   const group=el('div','family'),fold=el('div','fold'),body=el('div','fold-body'),list=el('div'),note=el('b');
-  const show=open=>{
+  const show=(open: boolean)=>{
     fold.classList.toggle('open',open);head.setAttribute('aria-expanded',String(open));body.inert=!open;
   };
   const head=button('',()=>{
@@ -177,17 +176,17 @@ function foldFamily(item,t,below,showCurrent) {
     state.dataset.session=child.session;
     const row=threadRow(child,'',marked);
     row.classList.add('fold-row');row.classList.toggle('deep',child.parent!==t.session);
-    row.children[1].after(state);row.setAttribute('aria-description',agentLabel(child));
+    row.children[1]!.after(state);row.setAttribute('aria-description',agentLabel(child));
     return row;
   }));
   fold.refreshFold();show(unfolded.has(t.session) || showCurrent && below.some(child=>child.session===current?.session));
   body.append(list);fold.append(head,body);group.append(item,fold);return group;
 }
-function sectionRow({section,count,open}) {
+function sectionRow({section,count,open}: {section: Section; count: number; open: boolean}) {
   const head=button('',()=>{
     if(open) openSections.delete(section);else openSections.add(section);
     store('sections',JSON.stringify([...openSections]));
-    for(const list of document.querySelectorAll('.threads')) list.refreshThreads?.();
+    for(const list of document.querySelectorAll<HTMLElement>('.threads')) list.refreshThreads?.();
   },'section-head'+(SHELVES[section]?' shelf':''));
   const label=el('span','',SECTIONS[section]+' ');label.append(el('b','',String(count)));
   if(SHELVES[section]) head.append(icon(SHELVES[section]));
@@ -198,18 +197,18 @@ function updateInbox() {
   const threads=activeThreads();
   // Failures come first, so the row names the thread its warning is about.
   const attention=threads.filter(t=>inboxFilters.attention.match(t) && !snoozed(t))
-    .sort((a,b)=>(b.result==='Failed')-(a.result==='Failed'));
+    .sort((a,b)=>+(b.result==='Failed')-+(a.result==='Failed'));
   const failed=attention.filter(t=>t.result==='Failed').length;
   const working=threads.filter(inboxFilters.working.match),review=threads.filter(inboxFilters.inReview.match);
   // Only states with threads in them get a row.
-  const show=(id,counter,rows,note='')=>{
+  const show=(id: 'attention' | 'working' | 'inReview',counter: string,rows: Thread[],note='')=>{
     const item=$(id);item.hidden=!rows.length;$(counter).textContent=String(rows.length);
-    item.querySelector('small').textContent=rows.length?(rows[0].title || 'New thread')+(rows.length>1?` +${rows.length-1} more`:''):'';
-    item.setAttribute('aria-label',`${inboxFilters[id].title}: ${rows.length}${note}. ${item.querySelector('small').textContent}`);
+    item.querySelector('small')!.textContent=rows.length?(rows[0]!.title || 'New thread')+(rows.length>1?` +${rows.length-1} more`:''):'';
+    item.setAttribute('aria-label',`${inboxFilters[id].title}: ${rows.length}${note}. ${item.querySelector('small')!.textContent}`);
   };
   show('attention','attentionCount',attention,` (${failed} failed, ${attention.length-failed} finished)`);
   show('working','workingCount',working);show('inReview','reviewCount',review);
-  $('attention').querySelector('svg').replaceWith(failed?toneIcon('warningIcon','failed'):toneIcon('bellIcon','attention'));
+  $('attention').querySelector('svg')!.replaceWith(failed?toneIcon('warningIcon','failed'):toneIcon('bellIcon','attention'));
   $('caughtUp').hidden=!!(attention.length || working.length || review.length);
   $('states').hidden=$('allAgents').hidden=!threads.length;$('allCount').textContent=String(threads.length);
   const archived=recent.length-threads.length;
@@ -218,20 +217,20 @@ function updateInbox() {
 }
 // Every pending approval, as a deck with the oldest on top. Cards that are still
 // waiting stay in place, so a new one never interrupts a drag.
-function showRequests(deck) {
-  const threads=activeThreads().filter(inboxFilters.inReview.match),order=[...requests.keys()],place=t=>requests.has(t.session)?order.indexOf(t.session):order.length;
+function showRequests(deck: HTMLElement) {
+  const threads=activeThreads().filter(inboxFilters.inReview.match),order=[...requests.keys()],place=(t: Thread)=>requests.has(t.session)?order.indexOf(t.session):order.length;
   const cards=[...threads].sort((a,b)=>place(a)-place(b)).map(t=>{
     const key=requests.get(t.session) || t.session;
-    return [...deck.children].find(card=>card.request===key) || Object.assign(requestCard(t,deck),{request:key});
+    return (Array.from(deck.children) as RequestCard[]).find(card=>card.request===key) || Object.assign(requestCard(t,deck),{request:key});
   });
-  for(const card of [...deck.children]) if(!cards.includes(card)) card.remove();
+  for(const card of Array.from(deck.children) as RequestCard[]) if(!cards.includes(card)) card.remove();
   cards.forEach((card,i)=>{
     if(deck.children[i]!==card) deck.insertBefore(card,deck.children[i] || null);
     card.inert=i>0;
   });
   deck.hidden=!cards.length;
 }
-function requestCard(t,deck) {
+function requestCard(t: Thread,deck: HTMLElement): RequestCard {
   const request=requests.get(t.session),card=el('div','request'),title=t.title || 'New thread';
   // After a restart only the waiting status is known, not what was asked.
   const note=request?request.title || (request.action?'Allow this action?':'Run this command?'):'Open the thread to answer';
@@ -244,7 +243,7 @@ function requestCard(t,deck) {
   }
   swipeToAnswer(card,deck,t.session,request);return card;
 }
-function answerRequest(session,request,value) {
+function answerRequest(session: string,request: Approval,value: string) {
   if(requests.get(session)!==request) return; // Answered or stopped meanwhile.
   const mine=session===current?.session;
   if(mine) approval=null;
@@ -254,8 +253,8 @@ function answerRequest(session,request,value) {
 // Right allows once, left denies. Allowing can't be undone, so only distance
 // counts here: a quick flick springs back.
 const ANSWER_AT=110;
-function swipeToAnswer(card,deck,session,request) {
-  const move=dx=>{
+function swipeToAnswer(card: HTMLElement,deck: HTMLElement,session: string,request: Approval) {
+  const move=(dx: number)=>{
     card.style.transform=`translateX(${dx}px) rotate(${dx/28}deg)`;
     card.dataset.side=dx>0?'right':dx<0?'left':'';
     card.style.setProperty('--pull',String(Math.min(1,Math.abs(dx)/ANSWER_AT)));deck.classList.toggle('dragging',!!dx);
@@ -270,7 +269,7 @@ function swipeToAnswer(card,deck,session,request) {
     setTimeout(answer,200);
   },settled:()=>deck.classList.remove('dragging')});
 }
-function showAgents(filter,search=false) {
+function showAgents(filter: InboxFilter,search=false) {
   modal('agents',search?'Search':filter.title);
   if(filter===inboxFilters.inReview) {
     const deck=el('div'),empty=el('p','notice',filter.empty);deck.id='requests';panel.append(deck,empty);
@@ -278,28 +277,28 @@ function showAgents(filter,search=false) {
     return refreshAgents();
   }
   const rows=el('div');panel.append(rows);
-  const threads=()=>search?[...workspacePaths().map(cwd=>({cwd})),...activeThreads()]:activeThreads();
+  const threads=()=>search?[...workspacePaths().map(cwd=>({cwd}) as Thread),...activeThreads()]:activeThreads();
   refreshAgents=historyRows(rows,threads,{...filter,search,flat:filter!==inboxFilters.allAgents});
   if(filter===inboxFilters.attention) {
     const deck=el('div'),refreshRows=refreshAgents;deck.id='requests';panel.prepend(deck);
-    refreshAgents=()=>{showRequests(deck);refreshRows();};showRequests(deck);
+    refreshAgents=()=>{showRequests(deck);refreshRows!();};showRequests(deck);
   }
-  if(search) rows.querySelector('input').focus();
+  if(search) rows.querySelector('input')!.focus();
 }
 function workspacePaths() {
   return [...new Set([...pinned,...activeThreads().map(t=>t.cwd)])];
 }
-function setPinned(cwd,add) {
+function setPinned(cwd: string,add: boolean) {
   if(add) pinned.add(cwd);else pinned.delete(cwd);
   store('projects',JSON.stringify([...pinned]));
 }
-function pinProject(cwd,add) {
+function pinProject(cwd: string,add: boolean) {
   setPinned(cwd,add);projects();
 }
 // A clone may outlive its sheet. Keep a single request and don't take over
 // a different thread (or move a quick draft) if the user left the form.
-let creating: {id: string; name: string; url: string; quick?: boolean; archive?: boolean} | null | undefined;
-function newProject(quick=false,values=creating,error='') {
+let creating: NewProject | null | undefined;
+function newProject(quick: boolean | undefined=false,values: {name: string; url: string} | null | undefined=creating,error='') {
   modal('newProject','New Project');
   const name=el('input'),url=el('input');
   name.id='projectName';name.maxLength=80;name.placeholder='My project';name.enterKeyHint='next';
@@ -331,7 +330,7 @@ function newProject(quick=false,values=creating,error='') {
     submit.disabled=!!creating || !name.value.trim();
     submit.textContent=creating?(clone?'Cloning repository…':'Creating project…'):(clone?'Clone repository':'Create project');
   }
-  function field(title,input) {
+  function field(title: string,input: HTMLInputElement) {
     const label=el('label','caption',title);label.setAttribute('for',input.id);
     input.autocapitalize='off';input.spellcheck=false;input.autocomplete='off';
     input.oninput=()=>{message.hidden=true;update();};
@@ -349,7 +348,7 @@ function newProject(quick=false,values=creating,error='') {
   panel.append(el('p','project-note',note),message,submit);
   if(!inboxTermuxRuntime()) panel.append(archive,tail);else panel.append(tail);
 }
-function projectResult(e) {
+function projectResult(e: BridgeEvent) {
   if(!creating || e.id!==creating.id) return;
   const request=creating;creating=null;
   const error=e.error || (!inProjects(e.cwd) || e.cwd===home?'Could not create this project.':'');
@@ -357,11 +356,11 @@ function projectResult(e) {
     if(sheet==='newProject') newProject(request.quick,request,error);else toast(error);
     return;
   }
-  setPinned(e.cwd,true);refreshFolders();
-  if(sheet!=='newProject') return toast('Project added: '+base(e.cwd));
-  if(request.quick) startQuick(e.cwd);else openThread({cwd:e.cwd,session:uuid()});
+  setPinned(e.cwd!,true);refreshFolders();
+  if(sheet!=='newProject') return toast('Project added: '+base(e.cwd!));
+  if(request.quick) startQuick(e.cwd!);else openThread({cwd:e.cwd!,session:uuid()});
 }
-function folderRow(cwd,choose=showWorkspace) {
+function folderRow(cwd: string,choose: (cwd: string)=>unknown=showWorkspace) {
   const name=base(cwd),count=activeThreads().filter(t=>t.cwd===cwd).length;
   const label=workspacePaths().some(p=>p!==cwd && base(p)===name)?pathLabel(cwd):name;
   const item=row(pinned.has(cwd)?'projectIcon':'folder',label,'',()=>choose(cwd));
@@ -369,7 +368,7 @@ function folderRow(cwd,choose=showWorkspace) {
   if(count>1) item.append(el('b','folder-total',String(count)));
   item.append(icon('right'));return item;
 }
-function showWorkspace(cwd) {
+function showWorkspace(cwd: string) {
   modal('workspace',base(cwd));
   const threads=()=>activeThreads().filter(t=>t.cwd===cwd),rows=el('div');
   panel.append(el('p','path',pathLabel(cwd)),button('New thread',()=>openThread({cwd,session:uuid()}),'primary'),
@@ -378,7 +377,7 @@ function showWorkspace(cwd) {
 }
 function projects() {
   // A new thread with an unsent draft, or a first message still waiting, doesn't have a history row yet.
-  if(current && (draft.value.trim() || queued) && !recent.some(t=>t.session===current.session)) saveThread();
+  if(current && (draft.value.trim() || queued) && !recent.some(t=>t.session===current!.session)) saveThread();
   close();page('projects');updateInbox();
   refreshFolders();historyRows($('recent'),inboxThreads,INBOX_THREADS);refreshRoutineSection();scheduleWake();
 }
@@ -391,16 +390,16 @@ function refreshFolders() {
 
 // Keep the ancestors of retained threads reachable even at the recents cap.
 function saveRecent() {
-  const byId=new Map(recent.map(t=>[t.session,t])),keep=new Set();
+  const byId=new Map(recent.map(t=>[t.session,t])),keep=new Set<string>();
   let count=0;
   for(const t of recent) {
     if(!t.archivedAt && !t.pinnedAt && !t.snoozedUntil && count++>=80 && !runs.has(t.session) && current?.session!==t.session) continue;
-    for(let p=t;p && !keep.has(p.session);p=byId.get(p.parent)) keep.add(p.session);
+    for(let p: Thread | undefined=t;p && !keep.has(p.session);p=byId.get(p.parent!)) keep.add(p.session);
   }
   recent=recent.filter(t=>keep.has(t.session));
   store('threads',JSON.stringify(recent));
 }
-function rememberAgents(threads) {
+function rememberAgents(threads: Thread[]) {
   if(!threads.length) return;
   for(const t of threads) {
     const known=recent.find(row=>row.session===t.session);
@@ -414,18 +413,18 @@ function rememberAgents(threads) {
   recent.sort((a,b)=>(b.time || 0)-(a.time || 0));saveRecent();
   updateLineage();
   if(!$('projects').hidden) {refreshFolders();updateInbox();}
-  for(const list of document.querySelectorAll('.threads')) list.refreshThreads?.();
+  for(const list of document.querySelectorAll<HTMLElement>('.threads')) list.refreshThreads?.();
 }
-function parentTitle(t) {
+function parentTitle(t: Thread) {
   return recent.find(row=>row.session===t.parent)?.title || 'Parent thread';
 }
-function childrenOf(t) {return activeThreads().filter(row=>row.parent===t.session);}
+function childrenOf(t: Thread) {return activeThreads().filter(row=>row.parent===t.session);}
 // The badge beside the thread menu: a parent shows its subagents and how they're
 // doing, a subagent shows its own harness.
 function updateLineage() {
   if(!current) return;
   const children=childrenOf(current),count=children.length;
-  const parts=[];
+  const parts: string[]=[];
   if(current.parent) parts.push('Parent: '+parentTitle(current));
   let tone='';
   if(count) {
@@ -443,11 +442,11 @@ function updateLineage() {
   badge.hidden=!parts.length;
   badge.setAttribute('aria-label',parts.join(' · '));
   if(!parts.length) closeFamily();
-  else if(!$('family').hidden) $('familyCard').firstElementChild.textContent=parts.join(' · ');
+  else if(!$('family').hidden) $('familyCard').firstElementChild!.textContent=parts.join(' · ');
 }
 function familyTree() {
-  const seen=new Set();
-  let root=current;
+  const seen=new Set<string>();
+  let root=current!;
   while(root.parent && !seen.has(root.session)) {
     seen.add(root.session);
     const parent=recent.find(t=>t.session===root.parent);
@@ -455,7 +454,7 @@ function familyTree() {
     root=parent;
   }
   seen.clear();
-  function branch(t) {
+  function branch(t: Thread): Thread[] {
     if(seen.has(t.session)) return [];
     seen.add(t.session);
     return [t,...childrenOf(t).flatMap(branch)];
@@ -472,43 +471,43 @@ function showLineage() {
   close();
   const card=$('familyCard'),list=el('div');
   // A root thread lists only what it started. A subagent also needs the way back.
-  const root=!current.parent;
+  const root=!current!.parent;
   card.replaceChildren(el('p','',$('lineage').getAttribute('aria-label') || 'Subagents'),list);
   card.style.setProperty('--base',root?'1':'0');
   $('family').hidden=false;$('lineage').setAttribute('aria-expanded','true');
-  historyRows(list,()=>familyTree().filter(t=>!root || t.session!==current.session),{tree:true});
+  historyRows(list,()=>familyTree().filter(t=>!root || t.session!==current!.session),{tree:true});
 }
-function subtree(t,seen=new Set()) {
+function subtree(t: Thread,seen=new Set<string>()): Thread[] {
   if(seen.has(t.session)) return [];
   seen.add(t.session);
   return [t,...recent.filter(row=>row.parent===t.session).flatMap(child=>subtree(child,seen))];
 }
-const threadWorking=t=>subtree(t).some(row=>runs.has(row.session));
+const threadWorking=(t: Thread)=>subtree(t).some(row=>runs.has(row.session));
 function refreshThreadViews() {
   saveRecent();updateMenu();
   if(!$('projects').hidden) {refreshFolders();historyRows($('recent'),inboxThreads,INBOX_THREADS);refreshRoutineSection();updateInbox();}
   scheduleWake();
 }
 // Moves a thread out of Snoozed when its time comes while the app is open.
-let wakeTimer;
+let wakeTimer: number | undefined;
 function scheduleWake() {
   clearTimeout(wakeTimer);
-  const next=Math.min(...activeThreads().filter(snoozed).map(t=>t.snoozedUntil));
+  const next=Math.min(...activeThreads().filter(snoozed).map(t=>t.snoozedUntil!));
   if(next<FOREVER) wakeTimer=setTimeout(refreshThreadViews,Math.min(next-Date.now()+500,2**31-1));
 }
-function changeThread(message,change) {
+function changeThread(message: string,change: ()=>unknown) {
   change();close();refreshThreadViews();
-  for(const list of document.querySelectorAll('.threads')) list.refreshThreads?.();
+  for(const list of document.querySelectorAll<HTMLElement>('.threads')) list.refreshThreads?.();
   toast(message);
 }
-function pinThread(t) {
+function pinThread(t: Thread) {
   changeThread('Thread pinned.',()=>{
     if(settled(t)) unsettle(t);
     wake(t);t.pinnedAt=Date.now();
   });
 }
 // Subagents settle with their parent. Ones settled earlier keep their own time.
-function settleThread(t) {
+function settleThread(t: Thread) {
   if(threadWorking(t)) return toast('Wait for this thread and its subagents to finish before settling.');
   changeThread('Thread settled.',()=>{
     const time=Date.now();
@@ -518,19 +517,19 @@ function settleThread(t) {
     }
   });
 }
-function snoozeThread(t,until) {
+function snoozeThread(t: Thread,until: number) {
   if(runs.get(t.session)==='Review') return toast('Answer the approval before snoozing.');
   if(!(until>Date.now())) return toast('Choose a time in the future.');
   changeThread('Thread snoozed.',()=>{t.snoozedAt=Date.now();t.snoozedUntil=until;delete t.settledAt;});
 }
 function snoozePresets(now=new Date()) {
-  const at=(days,hour)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()+days,hour).getTime();
-  return [['In 1 hour',now.getTime()+3600000],['In 3 hours',now.getTime()+3*3600000],
-    ['This evening',at(0,18)],['Tomorrow',at(1,9)],['Next week',at((8-now.getDay())%7 || 7,9)]]
+  const at=(days: number,hour: number)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()+days,hour).getTime();
+  return ([['In 1 hour',now.getTime()+3600000],['In 3 hours',now.getTime()+3*3600000],
+    ['This evening',at(0,18)],['Tomorrow',at(1,9)],['Next week',at((8-now.getDay())%7 || 7,9)]] as [label: string, until: number][])
     .filter(([,until])=>until>now.getTime()).sort((a,b)=>a[1]-b[1])
-    .filter(([,until],i,all)=>!i || until!==all[i-1][1]);
+    .filter(([,until],i,all)=>!i || until!==all[i-1]![1]);
 }
-function showSnooze(t) {
+function showSnooze(t: Thread) {
   modal('snooze','Snooze until');
   const format=new Intl.DateTimeFormat(undefined,{weekday:'short',hour:'numeric',minute:'2-digit'});
   for(const [label,until] of snoozePresets()) panel.append(row('clock',label,format.format(until),()=>snoozeThread(t,until)));
@@ -538,12 +537,12 @@ function showSnooze(t) {
   const amount=el('input');amount.type='number';amount.min='1';amount.inputMode='numeric';
   amount.placeholder='Custom amount';amount.setAttribute('aria-label','Custom snooze amount');
   const line=el('div','line path-input');line.append(amount);
-  for(const [unit,ms] of [['Hours',3600000],['Days',86400000]])
+  for(const [unit,ms] of [['Hours',3600000],['Days',86400000]] as const)
     line.append(button(unit,()=>snoozeThread(t,Date.now()+Number(amount.value)*ms),''));
   panel.append(line);
 }
 // Subagents are archived with their parent.
-function archiveThread(t) {
+function archiveThread(t: Thread) {
   if(threadWorking(t)) return toast('Wait for this thread and its subagents to finish before archiving.');
   const family=subtree(t).filter(row=>!row.archivedAt),time=Date.now(),results=family.map(row=>row.result);
   for(const row of family) {row.archivedAt=time;delete row.result;}
@@ -563,8 +562,8 @@ function archiveThread(t) {
 const calmMotion=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 // Follows the finger sideways and leaves vertical scrolling alone. `drop` gets the
 // distance and the speed (px/ms) away from the start; `settled` runs once back in place.
-function dragSideways(node,{move,drop,settled}) {
-  let id=null,startX,startY,lastX,lastTime,speed,dx=0,active=false,dragged=false,away=false;
+function dragSideways(node: HTMLElement,{move,drop,settled}: {move(dx: number): unknown; drop(dx: number,toward: number): unknown; settled?(): unknown}) {
+  let id: number | null=null,startX=0,startY=0,lastX=0,lastTime=0,speed=0,dx=0,active=false,dragged=false,away=false;
   node.addEventListener('pointerdown',e=>{
     if(id!==null || e.button) return;
     // Pick up a node that is still springing back from where it is.
@@ -579,12 +578,12 @@ function dragSideways(node,{move,drop,settled}) {
     if(!active) {
       if(y>10 && y>Math.abs(x)) {id=null;return;} // Scrolling.
       if(Math.abs(x)<10) return;
-      active=dragged=away=true;startX+=Math.sign(x)*10;node.setPointerCapture(id);node.style.transition='none';
+      active=dragged=away=true;startX+=Math.sign(x)*10;node.setPointerCapture(id!);node.style.transition='none';
     }
     if(e.timeStamp>lastTime) speed=.6*(e.clientX-lastX)/(e.timeStamp-lastTime)+.4*speed;
     lastX=e.clientX;lastTime=e.timeStamp;dx=e.clientX-startX;move(dx);
   });
-  const end=e=>{
+  const end=(e: PointerEvent)=>{
     if(e.pointerId!==id) return;
     id=null;if(!active) return;
     active=false;node.style.transition='';
@@ -596,10 +595,10 @@ function dragSideways(node,{move,drop,settled}) {
   node.addEventListener('click',e=>{if(dragged) {dragged=false;e.stopPropagation();e.preventDefault();}},true);
 }
 // Drag an Inbox thread sideways to archive it. One that is still working only gives a little.
-function swipeToArchive(item,t) {
+function swipeToArchive(item: HTMLElement,t: Thread) {
   const wrap=el('div','swipe'),under=el('div','swipe-under');
   under.setAttribute('aria-hidden','true');under.append(icon('archive'),el('span','','Archive'));wrap.append(under,item);
-  const move=dx=>{
+  const move=(dx: number)=>{
     const blocked=threadWorking(t);
     item.style.transform=`translateX(${blocked?dx/5:dx}px)`;
     wrap.dataset.side=blocked || !dx?'':dx>0?'right':'left';wrap.classList.toggle('armed',!blocked && Math.abs(dx)>=88);
@@ -612,7 +611,7 @@ function swipeToArchive(item,t) {
       return;
     }
     if(calmMotion()) return archiveThread(t);
-    const leaving=wrap.closest('.family') || wrap; // Its subagents go with it.
+    const leaving=wrap.closest<HTMLElement>('.family') || wrap; // Its subagents go with it.
     leaving.inert=true;item.style.transform=`translateX(${Math.sign(dx)*100}%)`;
     leaving.style.height=leaving.offsetHeight+'px';void leaving.offsetHeight;
     leaving.classList.add('leaving');leaving.style.height='0px';
@@ -622,22 +621,22 @@ function swipeToArchive(item,t) {
 }
 // Restores the subagents archived along with it, and any archived parents so a
 // visible thread never hangs off a hidden one.
-function unarchiveThread(t) {
+function unarchiveThread(t: Thread) {
   const time=t.archivedAt;
   for(const row of subtree(t)) if(row.archivedAt===time) delete row.archivedAt;
   const seen=new Set();
-  for(let p=t;p && !seen.has(p.session);p=recent.find(row=>row.session===p.parent)) {
+  for(let p: Thread | undefined=t;p && !seen.has(p.session);p=recent.find(row=>row.session===p!.parent)) {
     seen.add(p.session);delete p.archivedAt;
   }
   refreshThreadViews();
 }
-function showThreadMenu(t,dropdown=false) {
+function showThreadMenu(t: Thread,dropdown=false) {
   if(dropdown) {
     showThreadOptions('Manage thread');$('threadActions').hidden=true;
     const back=row('right','Manage thread','',()=>$('more').click());back.classList.add('menu-back');
     panel.append(back,el('hr'));back.focus({preventScroll:true});
   } else modal('threadMenu',t.title || 'New thread');
-  const add=(image,title,note,action,disabled=false)=>{
+  const add=(image: string,title: string,note: string,action: ()=>unknown,disabled=false)=>{
     const item=row(image,title,note,action);item.disabled=disabled;panel.append(item);
   };
   const working=threadWorking(t);
@@ -659,7 +658,7 @@ function showArchived() {
   modal('archived','Archived');
   const list=el('div');
   panel.append(el('p','notice','Tap a thread to unarchive it.'),list);
-  filterList(list,()=>recent.filter(t=>t.archivedAt).sort((a,b)=>b.archivedAt-a.archivedAt)
+  filterList(list,()=>recent.filter(t=>t.archivedAt).sort((a,b)=>b.archivedAt!-a.archivedAt!)
     .map(t=>({value:t,text:`${t.title || ''} ${pathLabel(t.cwd)}`.toLowerCase()})),
     'Search archived threads',t=>row('archive',t.title || 'New thread',pathLabel(t.cwd),()=>{
       unarchiveThread(t);toast('Thread unarchived.');showArchived();
@@ -674,7 +673,7 @@ function updateQuickDraft() {
   $('quickMic').hidden=!globalThis.Device?.dictate || !!value.trim();
   store('inboxDraft',value);
 }
-function startQuick(cwd) {
+function startQuick(cwd: string) {
   const quick=$('quickDraft');
   openThread({cwd,session:uuid()});
   draft.value=quick.value;persistDraft();resize();
@@ -690,7 +689,7 @@ function chooseWorkspace() {
   if(paths.length) filterList(panel,paths.map(cwd=>({text:pathLabel(cwd).toLowerCase(),value:cwd})),
     'Search folders',cwd=>folderRow(cwd,startQuick));
 }
-function inboxDictation(e) {
+function inboxDictation(e: BridgeEvent) {
   // Negative epochs distinguish speech from chat attachments, even when the
   // selected thread keeps running behind the inbox.
   if(e.epoch!==-epoch-1 || $('projects').hidden) return;
@@ -723,6 +722,6 @@ function setupInbox() {
       e.preventDefault();chooseWorkspace();
     }
   };
-  $('quickMic').onclick=()=>Device.dictate(-epoch-1);
+  $('quickMic').onclick=()=>Device.dictate!(-epoch-1);
   $('quickAdd').onclick=$('quickNext').onclick=chooseWorkspace;
 }

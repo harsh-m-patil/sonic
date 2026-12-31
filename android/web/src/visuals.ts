@@ -1,28 +1,27 @@
-// @ts-nocheck: not yet typed.
 'use strict';
 // Pages agents publish with html_render, shown in the conversation. Each runs in a sandboxed
 // frame of its own origin (frame.html) that can only report its height.
 const FRAME_URL='https://render.invalid/frame.html',VISUAL_HEIGHT=1200;
-const visuals=new Map(); // Id -> {html, height}, so a reopened chat keeps its layout.
-const visualRequests=new Map(); // Request -> what to do with the answer.
-const visualFrames=new Set();
+const visuals=new Map<string, {html: string; height: number}>(); // Id -> {html, height}, so a reopened chat keeps its layout.
+const visualRequests=new Map<string, (e: BridgeEvent)=>unknown>(); // Request -> what to do with the answer.
+const visualFrames=new Set<{frame: HTMLIFrameElement; hear(data: {ready?: boolean; height?: number}): void}>();
 const visualTheme=()=>document.documentElement.dataset.theme==='light'?'light':'dark';
-const visualId=body=>/\[render:([0-9a-f]{64})\]/.exec(body || '')?.[1];
-function visualResult(e) {
-  const done=visualRequests.get(e.id);
-  visualRequests.delete(e.id);done?.(e);
+const visualId=(body?: string)=>/\[render:([0-9a-f]{64})\]/.exec(body || '')?.[1];
+function visualResult(e: BridgeEvent) {
+  const done=visualRequests.get(e.id!);
+  visualRequests.delete(e.id!);done?.(e);
 }
-function rememberVisual(id,value) {
+function rememberVisual(id: string,value: {html: string; height: number}) {
   visuals.delete(id);visuals.set(id,value);
-  if(visuals.size>30) visuals.delete(visuals.keys().next().value);
+  if(visuals.size>30) visuals.delete(visuals.keys().next().value!);
 }
-function visualCard(id,title) {
+function visualCard(id: string,title: string) {
   const card=el('figure','visual'),bar=el('figcaption','line'),frame=el('iframe');
   const full=button('',()=>{const saved=visuals.get(id);if(saved) Device.render(title,saved.html,visualTheme());},'icon-btn');
   full.setAttribute('aria-label','Open '+title+' full screen');full.append(icon('external'));full.disabled=true;
   bar.append(el('span','',title),full);
   frame.title=title;frame.setAttribute('sandbox','allow-scripts');frame.setAttribute('referrerpolicy','no-referrer');
-  const size=height=>{frame.style.height=Math.min(VISUAL_HEIGHT,Math.max(40,height))+'px';};
+  const size=(height: number)=>{frame.style.height=Math.min(VISUAL_HEIGHT,Math.max(40,height))+'px';};
   size(visuals.get(id)?.height || 240);
   let sent=false;
   function load() {
@@ -30,8 +29,8 @@ function visualCard(id,title) {
     // Frames of messages since removed are let go here, as nothing announces their removal.
     for(const other of visualFrames) if(!other.frame.isConnected) visualFrames.delete(other);
     visualFrames.add({frame,hear(data) {
-      if(data.ready && !sent) {sent=true;frame.contentWindow.postMessage({html:saved.html,theme:visualTheme()},'*');}
-      else if(Number.isFinite(data.height) && data.height>0) {saved.height=data.height;size(data.height);scroll();}
+      if(data.ready && !sent) {sent=true;frame.contentWindow!.postMessage({html:saved!.html,theme:visualTheme()},'*');}
+      else if(Number.isFinite(data.height) && data.height!>0) {saved!.height=data.height!;size(data.height!);scroll();}
     }});
     full.disabled=false;frame.src=FRAME_URL;
   }

@@ -35,7 +35,7 @@ declare global {
     keepAwake(): boolean;
     setKeepAwake(on: boolean): void;
     diagnostics(): void;
-    routines(): string;
+    routines?(): string;
     routineTimes(id: string, type: string, spec: string): string;
     saveRoutine(routine: string): string;
     pauseRoutine(id: string, paused: boolean): string;
@@ -55,6 +55,10 @@ declare global {
   var Device: DeviceBridge;
   /** Android's own interface, which only the first caller can use. */
   var Native: {claim(): string; names(key: string): string; call(key: string, name: string, args: string): string};
+
+  const SonicWords: {html(body: string, streaming?: boolean): string};
+  /** Only diagram.html loads it. */
+  const mermaid: {initialize(config: object): void; render(id: string, source: string): Promise<{svg: string}>};
 
   /** One token of highlighted code. */
   interface CodeToken {content: string; color?: string; fontStyle?: number}

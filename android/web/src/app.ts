@@ -704,7 +704,7 @@ function updateMenu() {
   $('menu').classList.toggle('waiting',waiting);
   $('menu').setAttribute('aria-label','Workspaces and threads'+(waiting?', approval needed':''));
 }
-function threadRow(t: Thread, details: Node, marked: boolean) {
+function threadRow(t: Thread, details: Node | string, marked: boolean) {
   const item=row(threadIcon(t),t.title || 'New thread',details,()=>{
     // Opening a thread that woke up acknowledges it.
     if(woke(t)) {wake(t);saveRecent();}
@@ -1046,7 +1046,7 @@ function effortPanel(note=false) {
   }
   if(levels.length<2) return note?el('p','effort-none','This model has no reasoning levels.'):null;
   const session=current!.session;
-  effort=effortControl({levels,get:()=>level,change:(value: string)=>{level=value;sync();},
+  effort=effortControl({levels,get:()=>level!,change:(value: string)=>{level=value;sync();},
     commit:(value: string)=>{if(current?.session===session) commitLevel(value);},visible:pickerOpen}) as NonNullable<typeof effort>;
   return effort;
 }
@@ -1668,7 +1668,7 @@ window.receive=e=>{
     case 'closed':setRun(current!.session,null,'Failed');failed(e.error!);break;
     case 'error':problem(e);break;
     case 'state':
-      if(e.lineage) rememberAgents([e.lineage.self,...e.lineage.children].filter(Boolean));
+      if(e.lineage) rememberAgents([e.lineage.self,...e.lineage.children].filter(Boolean) as Thread[]);
       if(e.harness) current!.harness=e.harness;
       if(current!.parent && e.model) current!.model={id:e.model.id,name:e.model.name};
       {

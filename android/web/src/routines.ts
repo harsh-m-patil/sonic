@@ -1,17 +1,16 @@
-// @ts-nocheck: not yet typed.
 'use strict';
 // Saved prompts that run on a schedule. Android stores and fires them; this page
 // edits them and turns each run into a thread.
-const loadRoutines=()=>JSON.parse(globalThis.Device?.routines?.() || '[]');
+const loadRoutines=(): Routine[]=>JSON.parse(globalThis.Device?.routines?.() || '[]');
 const routineRuntime=()=>standalone()?'bundled':'termux';
-const RUN_STATES={running:'Running',done:'Finished',failed:'Failed',stopped:'Stopped',skipped:'Skipped'};
-const UNATTENDED={pause:'Pause and notify me',deny:'Deny and carry on'};
+const RUN_STATES: Record<string, string>={running:'Running',done:'Finished',failed:'Failed',stopped:'Stopped',skipped:'Skipped'};
+const UNATTENDED: Record<string, string>={pause:'Pause and notify me',deny:'Deny and carry on'};
 const WEEKDAY_NAMES=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-let routineModels=null; // Redraws the open editor's models.
+let routineModels: (()=>unknown) | null=null; // Redraws the open editor's models.
 let routineDetailId='';
 
 // Threads started by a routine, and their subagents, have their own section.
-function isRoutineThread(t) {
+function isRoutineThread(t: Thread) {
   return lineOf(t,bySession(recent)).some(row=>row.routine);
 }
 const inboxThreads=()=>activeThreads().filter(t=>!isRoutineThread(t));
@@ -20,7 +19,7 @@ const routineThreads=()=>activeThreads().filter(isRoutineThread);
 // Runs start and finish while the app is closed, so their threads and results
 // are read back from the stored history.
 function syncRoutines() {
-  const added=[],ended=[];
+  const added: Thread[]=[],ended: [thread: Thread, status: string][]=[];
   for(const routine of loadRoutines()) for(const run of routine.runs) {
     if(!run.session) continue;
     let thread=recent.find(t=>t.session===run.session);
@@ -52,16 +51,16 @@ function refreshRoutineSection() {
   const threads=routineThreads(),count=loadRoutines().length,list=$('routineRuns');
   if(threads.length) historyRows(list,routineThreads,{inbox:true,limit:3});
   else {list.replaceChildren();delete list.refreshThreads;}
-  $('allRoutines').querySelector('span').textContent=count?`All routines (${count})`:'New routine';
+  $('allRoutines').querySelector('span')!.textContent=count?`All routines (${count})`:'New routine';
 }
 
-const clockTime=date=>new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(date);
-const whenLabel=time=>new Intl.DateTimeFormat(undefined,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(time);
+const clockTime=(date: Date | number)=>new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(date);
+const whenLabel=(time: number)=>new Intl.DateTimeFormat(undefined,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(time);
 const DAY_SHORT=WEEKDAY_NAMES.map(name=>name.slice(0,3));
-const twoDigits=n=>String(n).padStart(2,'0');
+const twoDigits=(n: number | string)=>String(n).padStart(2,'0');
 function tomorrowAtNine() {const at=new Date();at.setDate(at.getDate()+1);at.setHours(9,0,0,0);return at.getTime();}
 // The editor's choices, read back from the stored type and spec.
-function readSchedule({type='cron',spec='0 9 * * 1-5'}={}) {
+function readSchedule({type='cron',spec='0 9 * * 1-5'}: {type?: string; spec?: string}={}): Schedule {
   const s={mode:'days',days:[1,2,3,4,5],time:'09:00',every:1,unit:60,at:tomorrowAtNine(),cron:spec};
   if(type==='once') return {...s,mode:'once',at:Number(spec)};
   if(type==='interval') {
@@ -71,30 +70,30 @@ function readSchedule({type='cron',spec='0 9 * * 1-5'}={}) {
   const simple=/^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-6](?:,[0-6])*)$/.exec(spec);
   if(!simple) return {...s,mode:'cron'};
   const [,minute,hour,days]=simple;
-  return {...s,time:twoDigits(hour)+':'+twoDigits(minute),
-    days:days==='*'?[0,1,2,3,4,5,6]:days==='1-5'?[1,2,3,4,5]:days.split(',').map(Number).sort()};
+  return {...s,time:twoDigits(hour!)+':'+twoDigits(minute!),
+    days:days==='*'?[0,1,2,3,4,5,6]:days==='1-5'?[1,2,3,4,5]:days!.split(',').map(Number).sort()};
 }
-function writeSchedule(s) {
+function writeSchedule(s: Schedule): [type: string, spec: string] {
   if(s.mode==='interval') return ['interval',String(s.every*s.unit)];
   if(s.mode==='once') return ['once',String(s.at)];
   if(s.mode==='cron') return ['cron',s.cron.trim()];
   const [hour,minute]=s.time.split(':').map(Number),days=s.days.join('');
   return ['cron',`${minute} ${hour} * * ${days==='0123456'?'*':days==='12345'?'1-5':s.days.join(',')}`];
 }
-function scheduleText(s) {
+function scheduleText(s: Schedule) {
   if(s.mode==='once') return 'Once, '+whenLabel(s.at);
   if(s.mode==='interval') {
-    const unit={1:'minute',60:'hour',1440:'day'}[s.unit];
+    const unit={1:'minute',60:'hour',1440:'day'}[s.unit as 1];
     return s.every===1?'Every '+unit:`Every ${s.every} ${unit}s`;
   }
   if(s.mode==='cron') return 'Cron '+s.cron;
   const [hour,minute]=s.time.split(':').map(Number),days=s.days.join('');
   const label=days==='0123456'?'Every day':days==='12345'?'Weekdays':days==='06'?'Weekends':
-    s.days.length===1?WEEKDAY_NAMES[s.days[0]]+'s':s.days.map(day=>DAY_SHORT[day]).join(', ');
+    s.days.length===1?WEEKDAY_NAMES[s.days[0]!]+'s':s.days.map(day=>DAY_SHORT[day]).join(', ');
   return label+' at '+clockTime(new Date(2000,0,1,hour,minute));
 }
-const scheduleLabel=routine=>scheduleText(readSchedule(routine));
-const nextLabel=routine=>routine.paused?(routine.failures>=5?'Paused after 5 failures':'Paused'):
+const scheduleLabel=(routine: Routine)=>scheduleText(readSchedule(routine));
+const nextLabel=(routine: Routine)=>routine.paused?(routine.failures!>=5?'Paused after 5 failures':'Paused'):
   routine.nextAt?'Next '+whenLabel(routine.nextAt):'Not scheduled again';
 
 function showRoutines() {
@@ -107,11 +106,11 @@ function showRoutines() {
     item.append(icon('right'));panel.append(item);
   }
 }
-function showRoutine(id) {
+function showRoutine(id: string) {
   const routine=loadRoutines().find(r=>r.id===id);
   if(!routine) return showRoutines();
   routineDetailId=id;modal('routine',routine.name);
-  const act=(problem)=>{if(problem) toast(problem);else showRoutine(id);};
+  const act=(problem: string)=>{if(problem) toast(problem);else showRoutine(id);};
   panel.append(el('p','settings-note',`${scheduleLabel(routine)} · ${nextLabel(routine)}`),
     el('p','path',`${pathLabel(routine.cwd)} · ${[HARNESSES[routine.harness],routine.model?.name].filter(Boolean).join(' · ')}`),
     el('p','routine-prompt',routine.prompt),
@@ -126,7 +125,7 @@ function showRoutine(id) {
     const thread=recent.find(t=>t.session===run.session);
     const item=row(run.status==='failed'?'warningIcon':run.status==='done'?'doneIcon':run.status==='running'?'runningIcon':'clock',
       RUN_STATES[run.status] || run.status,[whenLabel(run.time),run.note].filter(Boolean).join(' · '),
-      ()=>{if(thread) open(thread);});
+      ()=>{if(thread) (open as unknown as (t: Thread)=>void)(thread);});
     item.disabled=!thread;panel.append(item);
   }
 }
@@ -141,14 +140,14 @@ const SCHEDULE_WORDS=(()=>{
   const phrase=`(?:cron(?: [\\d*,/-]+){5}|${every}|${repeat}(?:,? ${clock})?|${clock},? ${repeat})`;
   return [new RegExp(`^\\s*(${phrase})(?=[\\s,:.]|$)`,'i'),new RegExp(`(?:^|[\\s,])(${phrase})[.!]?\\s*$`,'i')];
 })();
-function findSchedule(text) {
+function findSchedule(text: string): FoundSchedule | null {
   const match=SCHEDULE_WORDS[0].exec(text) || SCHEDULE_WORDS[1].exec(text);
   if(!match) return null;
-  const phrase=match[1],start=match.index+match[0].indexOf(phrase),words=phrase.toLowerCase();
-  const found=set=>({phrase,start,end:start+phrase.length,set});
+  const phrase=match[1]!,start=match.index+match[0].indexOf(phrase),words=phrase.toLowerCase();
+  const found=(set: Partial<Schedule>)=>({phrase,start,end:start+phrase.length,set});
   if(words.startsWith('cron ')) return found({mode:'cron',cron:words.slice(5)});
   const every=/^every (?:(\d+) )?(min|h|days)/.exec(words);
-  if(every || words==='hourly') return found({mode:'interval',every:Number(every?.[1] || 1),unit:{min:1,days:1440}[every?.[2]] || 60});
+  if(every || words==='hourly') return found({mode:'interval',every:Number(every?.[1] || 1),unit:{min:1,days:1440}[every?.[2] as 'min'] || 60});
   let hour=/noon/.test(words)?12:/midnight/.test(words)?0:/evening/.test(words)?18:/night/.test(words)?21:9,minute=0;
   const clock=/(\d{1,2})(?::(\d{2}))? ?(am|pm)?/.exec(words);
   if(clock) {
@@ -165,22 +164,22 @@ function findSchedule(text) {
   return found({mode:'days',time:twoDigits(hour)+':'+twoDigits(minute),
     days:/weekday/.test(words)?[1,2,3,4,5]:/weekend/.test(words)?[0,6]:named.length?named:[0,1,2,3,4,5,6]});
 }
-function withoutSchedule(text,found) {
+function withoutSchedule(text: string,found?: FoundSchedule | null) {
   if(!found) return text.trim();
   const rest=[text.slice(0,found.start).replace(/[\s,]+$/,''),text.slice(found.end).replace(/^[\s,:.!]+/,'')].filter(Boolean).join(' ').trim();
   return rest.charAt(0).toUpperCase()+rest.slice(1);
 }
-function routineName(prompt) {
-  const line=prompt.trim().split('\n')[0].replace(/[.!?:,]+$/,'');
+function routineName(prompt: string) {
+  const line=prompt.trim().split('\n')[0]!.replace(/[.!?:,]+$/,'');
   return line.length<=40?line:line.slice(0,40).replace(/\s+\S*$/,'')+'…';
 }
 // Today and tomorrow by name, then the weekday, then the date.
-function runDay(time) {
+function runDay(time: number) {
   const at=new Date(time),away=Math.round((new Date(time).setHours(0,0,0,0)-new Date().setHours(0,0,0,0))/86400000);
   return (away===0?'Today':away===1?'Tomorrow':away<7?WEEKDAY_NAMES[at.getDay()]:
     new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'}).format(at))+' at '+clockTime(at);
 }
-function untilRun(time) {
+function untilRun(time: number) {
   const minutes=Math.max(1,Math.round((time-Date.now())/60000)),hours=Math.floor(minutes/60);
   return 'in '+(minutes<60?minutes+' min':hours<48?hours+' h'+(minutes%60?` ${minutes%60} min`:''):Math.floor(hours/24)+' days');
 }
@@ -189,25 +188,25 @@ const ROUTINE_STARTERS=['Every weekday at 9am, summarize new commits and failing
 
 // What a thread contributes to a routine made from it.
 function routineFromThread() {
-  const first=log.querySelector('.user')?.textContent.trim() || '';
-  routineForm({name:(current.title || '').slice(0,80),prompt:draft.value.trim() || first,cwd:current.cwd,
+  const first=log.querySelector('.user')?.textContent!.trim() || '';
+  routineForm({name:(current!.title || '').slice(0,80),prompt:draft.value.trim() || first,cwd:current!.cwd,
     harness:ownHarness(),model:selectedModel && {provider:selectedModel.provider,id:selectedModel.id,name:selectedModel.name},
     level:level || ''});
 }
 // The task is written like a message. Above it are its coming runs, or the choices
 // for whichever button below it is open.
-function routineForm(values={}) {
+function routineForm(values: Partial<Routine>={}) {
   modal('routineForm',values.id?'Edit routine':'New routine');
-  const paths=[...new Set([values.cwd,current?.cwd,...workspacePaths()].filter(Boolean))];
-  const agents=[...new Set([values.harness,...readyIds()].filter(Boolean))];
+  const paths=[...new Set([values.cwd,current?.cwd,...workspacePaths()].filter(Boolean))] as string[];
+  const agents=[...new Set([values.harness,...readyIds()].filter(Boolean))] as string[];
   if(!paths.length || !agents.length) {
     panel.append(el('p','notice',!paths.length?'Open a project first. A routine runs in one of your projects.':
       'Set up an agent first, in Settings → Agents.'));return;
   }
-  const d={name:values.name || '',prompt:'',cwd:values.cwd || paths[0],harness:values.harness || agents[0],model:values.model || null,
+  const d: Schedule & {name: string; prompt: string; cwd: string; harness: string; model: Model | null; level: string; approvals: string; unattended: string; limit: number}={name:values.name || '',prompt:'',cwd:values.cwd || paths[0]!,harness:values.harness || agents[0]!,model:values.model || null,
     level:values.level || '',approvals:values.approvals || defaultApprovals(),unattended:values.unattended || 'pause',
     limit:values.maxPerDay || 24,...readSchedule(values)};
-  let open='',shown='',found=null;
+  let open='',shown='',found: FoundSchedule | null=null;
   // A schedule chosen by hand wins over the same words in the text. So do words already saved as part of the task.
   let ignored=values.id?findSchedule(values.prompt || '')?.phrase:'';
   const stage=el('div','scroll routine-stage'),box=el('div','routine-box'),field=el('div','routine-field'),bar=el('div','routine-bar');
@@ -227,24 +226,24 @@ function routineForm(values={}) {
     d.prompt=withoutSchedule(text.value,found);
     mirror.replaceChildren(...(found?[text.value.slice(0,found.start),el('span','pill',found.phrase),text.value.slice(found.end)]:[text.value]),'\n');
   }
-  const show=key=>{open=key;drawStage(true);drawBar();};
+  const show=(key: string)=>{open=key;drawStage(true);drawBar();};
   const done=()=>show('');
-  const choose=(set,after=done)=>()=>{Object.assign(d,set);after();};
-  const pickSchedule=set=>{ignored=found?.phrase || ignored;found=null;Object.assign(d,set);paint();done();};
+  const choose=(set: Partial<typeof d>,after: ()=>unknown=done)=>()=>{Object.assign(d,set);after();};
+  const pickSchedule=(set: Partial<Schedule>)=>{ignored=found?.phrase || ignored;found=null;Object.assign(d,set);paint();done();};
 
   const agentName=()=>d.model?.name || d.model?.id || HARNESSES[d.harness];
   const modes=()=>Object.keys(APPROVALS).filter(id=>id!=='auto' || d.harness==='claude' && d.model?.auto!==false);
-  const heading=title=>el('h3','caption',title);
-  const timeField=(type,value,label,changed)=>{
+  const heading=(title: string)=>el('h3','caption',title);
+  const timeField=(type: string,value: string,label: string,changed: (value: string)=>unknown)=>{
     const input=el('input');input.type=type;input.value=value;input.setAttribute('aria-label',label);
     input.onchange=()=>{if(input.value) changed(input.value);};return input;
   };
-  const choices={
+  const choices: Record<string, ()=>(Node | null)[]>={
     schedule() {
       const time=d.time,label=scheduleText(d);
-      const sets=[{mode:'days',days:[1,2,3,4,5],time},{mode:'days',days:[0,1,2,3,4,5,6],time},{mode:'days',days:[1],time},
+      const sets: Partial<Schedule>[]=[{mode:'days',days:[1,2,3,4,5],time},{mode:'days',days:[0,1,2,3,4,5,6],time},{mode:'days',days:[1],time},
         {mode:'interval',every:1,unit:60},{mode:'once',at:tomorrowAtNine()}];
-      const items=sets.map(set=>{const title=scheduleText({...d,...set});return row('clock',title,'',()=>pickSchedule(set),title===label);});
+      const items: HTMLElement[]=sets.map(set=>{const title=scheduleText({...d,...set});return row('clock',title,'',()=>pickSchedule(set),title===label);});
       if(d.mode==='days') items.push(timeField('time',d.time,'Time of day',value=>pickSchedule({time:value})));
       if(d.mode==='once') items.push(timeField('datetime-local',new Date(d.at-new Date(d.at).getTimezoneOffset()*60000).toISOString().slice(0,16),
         'Date and time',value=>pickSchedule({at:new Date(value).getTime()})));
@@ -257,7 +256,7 @@ function routineForm(values={}) {
         const tab=button('',()=>{if(id!==d.harness) Object.assign(d,{harness:id,model:null,level:''});loadHarness(id);show('agent');},'harness-tab'+(id===d.harness?' selected':''));
         tab.append(harnessMark(id),el('span','',HARNESSES[id]));tab.setAttribute('aria-pressed',String(id===d.harness));tabs.append(tab);
       }
-      const same=m=>m.id===d.model?.id && m.provider===d.model?.provider;
+      const same=(m: Model)=>m.id===d.model?.id && m.provider===d.model?.provider;
       if(d.model && !models.some(same)) models.unshift(d.model);
       // A thinking level belongs to the model it was chosen with.
       const items=models.map(m=>row('layers',m.name || m.id,'',choose({model:m,level:same(m)?d.level:''}),same(m)));
@@ -278,9 +277,9 @@ function routineForm(values={}) {
     if(!modes().includes(d.approvals)) d.approvals='edits';
     const view=open || (text.value.trim()?'runs':'start'),changed=opened || view!==shown;shown=view;
     const inner=el('div',changed?'routine-enter':'');
-    if(open) inner.append(...choices[open]());
+    if(open) inner.append(...choices[open]!() as Node[]);
     else if(view==='start') inner.append(heading('Start from one of these'),...ROUTINE_STARTERS.map(line=>
-      row('insert',line,'',()=>{text.value=line;text.oninput();text.focus();})));
+      row('insert',line,'',()=>{text.value=line;(text.oninput as ()=>unknown)();text.focus();})));
     else {
       const name=el('input','routine-name'),list=el('ol','routine-runs');
       name.id='routineName';name.value=d.name;name.maxLength=80;name.placeholder=routineName(d.prompt) || 'Name';
@@ -293,19 +292,19 @@ function routineForm(values={}) {
     const top=stage.scrollTop;stage.replaceChildren(inner);stage.scrollTop=changed?0:top;
   }
   function drawBar() {
-    const tool=(key,title,label,mark,cls='')=>{
+    const tool=(key: string,title: string,label: string,mark: Node,cls='')=>{
       const item=button('',()=>show(open===key?'':key),'routine-tool'+cls);item.append(mark);
       if(label) item.append(el('span','',label));
       item.dataset.choice=key;item.setAttribute('aria-label',title);item.setAttribute('aria-expanded',String(open===key));return item;
     };
     const save=button('',submit,'icon-btn routine-save');save.append(icon(values.id?'check':'up'));
     save.setAttribute('aria-label','Save routine');save.disabled=!d.prompt;
-    const focused=bar.contains(document.activeElement)?document.activeElement.dataset.choice:'';
+    const focused=bar.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.choice:'';
     bar.replaceChildren(tool('schedule','Schedule, '+scheduleText(d),scheduleText(d),icon('clock'),' routine-when'+(found?' found':'')),
       tool('project','Project, '+base(d.cwd),base(d.cwd),icon('folder'),' routine-project'),
       tool('agent','Agent, '+agentName(),'',harnessMark(d.harness)),
-      tool('approvals','Approvals, '+APPROVALS[d.approvals][0],'',icon('shield')),save);
-    if(focused) bar.querySelector(`[data-choice=${focused}]`)?.focus({preventScroll:true});
+      tool('approvals','Approvals, '+APPROVALS[d.approvals]![0],'',icon('shield')),save);
+    if(focused) bar.querySelector<HTMLElement>(`[data-choice=${focused}]`)?.focus({preventScroll:true});
   }
   function submit() {
     const [type,spec]=writeSchedule(d);
