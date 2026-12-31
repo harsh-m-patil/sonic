@@ -121,6 +121,7 @@ export function createField(canvas, agents) {
   return {
     measure, draw, ripple,
     point(at) { pointer = at },
+    busy: () => ripples.length + sparks.length > 0,
     spawn(id) { started[id] = time },
     spark(id, back, color = COLORS[id]) { sparks.push({ id, back, color, at: time, life: .9 }) },
     reset() { for (const id in started) delete started[id]; ripples = []; sparks = [] },

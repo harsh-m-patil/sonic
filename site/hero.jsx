@@ -32,7 +32,7 @@ export default function Hero({ repo }) {
     const after = (seconds, run) => { queue.push([clock + seconds, run]) }
 
     function play() {
-      clock = 0; queue = []; asking = false; field.reset(); setStates({}); setPhase('work')
+      clock = 0; queue = []; asking = false; field.reset(); setStates({}); setPhase('work'); wake()
       if (still) { field.settle(); setStates(everyone('Finished')); return setPhase('ask') }
       after(.1, () => field.ripple('', COLORS.claude))
       for (const id in spawns) {
@@ -54,6 +54,7 @@ export default function Hero({ repo }) {
     function answer(value) {
       asking = false
       if (still) return setPhase(value)
+      wake()
       if (value === 'deny') { field.ripple('', COLORS.deny, { life: 1.2 }); return setPhase('deny') }
       setPhase('sending')
       for (const [id] of links) field.spark(id, false)
@@ -66,7 +67,7 @@ export default function Hero({ repo }) {
     control.current = { play, answer }
 
     function loop(now) {
-      frame = requestAnimationFrame(loop)
+      frame = 0
       const seconds = Math.min(.05, (now - last) / 1000)
       last = now; clock += seconds
       const due = queue.filter(([at]) => at <= clock)
@@ -79,24 +80,27 @@ export default function Hero({ repo }) {
         chatter = clock + .28
       }
       field.tick(seconds)
+      // Rests once nothing is left to move. Anything that starts something wakes it.
+      if (queue.length || field.busy()) frame = requestAnimationFrame(loop)
     }
     // Runs only while someone can see it.
     const run = () => {
-      cancelAnimationFrame(frame)
+      cancelAnimationFrame(frame); frame = 0
       if (still || !visible || document.hidden) return
       last = performance.now(); frame = requestAnimationFrame(loop)
     }
+    const wake = () => { if (!frame) run() }
     const seen = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; run() })
     const sized = new ResizeObserver(() => field.measure())
     const move = e => {
       if (still || e.pointerType !== 'mouse') return
       const box = stage.current.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top
-      field.point({ x, y })
+      field.point({ x, y }); wake()
       phone.current.style.setProperty('--turn', (x / box.width - .5) * 9 + 'deg')
       phone.current.style.setProperty('--tip', (.5 - y / box.height) * 7 + 'deg')
     }
     const leave = () => {
-      field.point(null)
+      field.point(null); wake()
       phone.current.style.removeProperty('--turn'); phone.current.style.removeProperty('--tip')
     }
     const host = stage.current
