@@ -193,7 +193,6 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
   let busy = false;
   let stopping = false;
   const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
-  const approvals: CursorApprovalItem[] = []; // Parallel calls can all ask. Show one at a time.
   let threadTokens = 0, turnTokens = 0;
   let lastCall = 0;
   let closing = false;
@@ -206,16 +205,9 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
   const customTools: {[name: string]: CursorCustomTool} = Object.fromEntries(thread.tools.map(({name, description, inputSchema, call}): [string, CursorCustomTool] =>
     [name, {description, inputSchema, execute: (args, {signal}) => call(args, signal)}]));
 
-  const showApproval = () => {
-    if (approvals.length) emit({kind: 'approval', id: approvals[0].id, ...approvals[0].card});
-  };
-  function answerApproval(item: CursorApprovalItem, allow: boolean) {
-    const index = approvals.indexOf(item);
-    if (index < 0) return;
-    approvals.splice(index, 1);
-    item.resolve(allow ? {kind: 'approved'} : {kind: 'rejected', reason: deniedNote(item.kind)});
-    if (index === 0) showApproval();
-  }
+  const approvals = approvalQueue<CursorApprovalItem>(({id, card}) => emit({kind: 'approval', id, ...card}));
+  const answerApproval = (item: CursorApprovalItem, allow: boolean) => approvals.take([item], each =>
+    each.resolve(allow ? {kind: 'approved'} : {kind: 'rejected', reason: deniedNote(each.kind)}));
   function approvalCard({kind, toolCallId, ...request}: CursorApprovalRequest): CursorApprovalCard {
     if (kind === 'shell') return {body: request.command};
     if (kind === 'write') return editReview(cwd, request.path, String(request.diff || ''));
@@ -230,8 +222,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
       const item: CursorApprovalItem = {id: session+':'+(request.toolCallId || randomUUID()), kind, card: approvalCard(request),
         resolve: decision => resume(Effect.succeed(decision))};
       signal?.addEventListener('abort', () => answerApproval(item, false), {once: true});
-      approvals.push(item);
-      if (approvals.length === 1) showApproval();
+      approvals.add(item);
     });
   });
   const toolApproval = () => (request: CursorApprovalRequest, {signal}: {signal?: AbortSignal} = {}): Promise<CursorApprovalDecision> =>
@@ -335,7 +326,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
   }).pipe(trapped);
 
   function rejectApprovals(): void {
-    for (const item of approvals.splice(0)) item.resolve({kind: 'rejected', reason: deniedNote(item.kind)});
+    for (const item of approvals.drain()) item.resolve({kind: 'rejected', reason: deniedNote(item.kind)});
   }
 
   // The app adds these to the thread's total, so send each token once.
@@ -472,7 +463,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
         }
       }
       emit({kind: 'ready', busy, stopping});
-      showApproval();
+      approvals.show();
     });
 
     const context = Effect.gen(function*() {
@@ -501,11 +492,11 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
         case 'set_thinking_level':
           return;
         case 'decision': {
-          const item = approvals[0];
+          const item = approvals.items[0];
           if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
           const all = req.value === 'Allow for task';
           if (all) granted.add(item.kind);
-          for (const next of all ? approvals.filter(a => a !== item && a.kind === item.kind) : []) answerApproval(next, true);
+          for (const next of all ? approvals.items.filter(a => a !== item && a.kind === item.kind) : []) answerApproval(next, true);
           return answerApproval(item, all || req.value === 'Allow once');
         }
         case 'abort':

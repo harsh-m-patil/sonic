@@ -115,7 +115,6 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
   let sent = false; // The running turn has reached the server.
   let busy = false, stopping = false, closing = false, compacting = false;
   const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
-  const approvals: OpencodeApproval[] = []; // Parallel calls can all ask. Show one at a time.
   const tools = new Map<string | undefined, OpencodeToolState>(); // Call id -> name, then input as well.
   const subscriptions: (() => boolean | undefined)[] = [];
 
@@ -169,11 +168,8 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     }})).pipe(Effect.catch(err => Effect.sync(() => console.error(err.message))));
   });
 
-  const showApproval = () => {
-    if (!approvals.length) return;
-    const {id, body, title, action, grant} = approvals[0];
-    emit({kind: 'approval', id, body, ...(title && {title}), ...(action && {action, grant})});
-  };
+  const approvals = approvalQueue<OpencodeApproval>(({id, body, title, action, grant}) =>
+    emit({kind: 'approval', id, body, ...(title && {title}), ...(action && {action, grant})}));
   const reply = ({sessionID, requestID, kind}: OpencodeRequestRef, allow: boolean) => Effect.gen(function*() {
     const client = yield* attempt(async () => connect());
     // Saved grants would outlive the task, so only ever allow this call.
@@ -190,7 +186,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     const aborted = stopping;
     busy = sent = stopping = compacting = false;
     granted.clear();
-    approvals.length = 0;
+    approvals.drain();
     if (turnTokens) emit({kind: 'answer', body: '', tokens: turnTokens});
     threadTokens += turnTokens;
     turnTokens = 0;
@@ -229,12 +225,11 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     const kind = ({shell: 'commands', edit: 'edits'} as Partial<Record<string, string>>)[action] || 'actions', request = {sessionID, requestID, kind};
     if (stopping || granted.has(kind) || !mustAsk(thread.mode, kind)) return quietly(reply(request, !stopping));
     const input = tools.get(source?.id)?.input, files = resources.join('\n');
-    approvals.push({...request, id: session+':'+requestID, ...(kind === 'commands' ?
+    approvals.add({...request, id: session+':'+requestID, ...(kind === 'commands' ?
       {title: opencodeTool(format, '', 'shell', input).title as string | undefined, body: (input?.command || files || action) as string} :
       kind === 'edits' ? editReview(cwd, resources.length === 1 ? resources[0] : 'files', input?.patchText ? String(input.patchText) :
         [[input?.oldString, input?.newString ?? input?.content ?? files]]) :
       {action: true, grant: 'other actions', body: action+': '+files})});
-    if (approvals.length === 1) showApproval();
   });
 
   const receive = (type: string, data: OpencodeEventData) => Effect.gen(function*() {
@@ -336,7 +331,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
   const abort = Effect.gen(function*() {
     if (!busy) return;
     stopping = true;
-    for (const item of approvals.splice(0)) quietly(reply(item, false));
+    for (const item of approvals.drain()) quietly(reply(item, false));
     // OpenCode normally ends the turn itself. Don't leave the thread stuck if it can't.
     clearStopTimer();
     stopTimer = Effect.runFork(Effect.sync(() => { if (stopping) settle(); }).pipe(Effect.delay('10 seconds')));
@@ -400,7 +395,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     emit({kind: 'history', partial: false, tokens: threadTokens+turnTokens});
     for (const row of rows) emit(row);
     emit({kind: 'ready', busy, stopping});
-    showApproval();
+    approvals.show();
   });
 
   const context = Effect.gen(function*() {
@@ -434,14 +429,14 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
       case 'set_thinking_level':
         return;
       case 'decision': {
-        const item = approvals[0];
+        const item = approvals.items[0];
         if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
         const all = req.value === 'Allow for task';
         if (all) granted.add(item.kind);
-        const answered = approvals.filter(a => a === item || all && a.kind === item.kind);
-        for (const each of answered) approvals.splice(approvals.indexOf(each), 1);
+        const answered = approvals.items.filter(a => a === item || all && a.kind === item.kind);
+        approvals.take(answered, () => {});
         for (const each of answered) yield* reply(each, all || req.value === 'Allow once');
-        return showApproval();
+        return;
       }
       case 'abort':
         return yield* abort;

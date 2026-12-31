@@ -40,68 +40,28 @@ const ensureCodexInstalled = () => Effect.runPromise(ensureInstalled);
 
 type Handlers = CodexHandlers;
 
-const decodeCodexLine = decodeJson(anyObject());
-
-// `codex app-server` speaks JSON-RPC over stdio, one message per line, and both sides ask.
+// `codex app-server` speaks JSON-RPC over stdio.
 function spawnServer(cwd: string, {notify = () => {}, request: answer, closed = () => {}}: Handlers) {
   const [command, args] = termuxLaunch(codexCommand()!, ['app-server']);
   const child = spawn(command, args, {cwd, env: termuxExec({...process.env}), stdio: ['pipe', 'pipe', 'pipe']});
-  const waiting = new Map<number, Deferred.Deferred<unknown, CodexError>>();
-  let next = 0, rest = '', errors = '', dead = false;
-  const write = (message: object) => { if (!dead) child.stdin.write(JSON.stringify(message)+'\n'); };
-
-  function finish() {
-    if (dead) return;
-    dead = true;
-    const why = errors.trim().split('\n').pop()!.slice(0, 300);
-    for (const reply of waiting.values()) Deferred.doneUnsafe(reply, codexFail('Codex stopped. '+why));
-    waiting.clear();
-    closed(why);
-  }
-
-  const receive = (line: string) => Effect.gen(function*() {
-    const decoded = yield* Effect.option(decodeCodexLine(line));
-    if (Option.isNone(decoded)) return;
-    const message = decoded.value as unknown as CodexEnvelope;
-    const {id, method, params, error} = message;
-    if (method && id === undefined) return notify(method, params);
-    if (method) {
-      const result = yield* attempt(async () => answer?.(method, params));
-      return write(result === undefined ? {id, error: {code: -32601, message: 'Unsupported'}} : {id, result});
-    }
-    const reply = waiting.get(id!);
-    if (reply) Deferred.doneUnsafe(reply, error ? codexFail(error.message) : Effect.succeed(message.result || {}));
+  const rpc = rpcProcess(child, {
+    stopped: why => new CodexError({message: why ? 'Codex stopped. '+why : 'Codex stopped.'}),
+    tooSlow: () => new CodexError({message: 'Codex took too long to answer.'}),
+    refused: error => new CodexError({message: error.message}),
+    incoming: (method, params, asked) => Effect.gen(function*() {
+      if (!asked) {
+        notify(method, params as CodexParams);
+        return undefined;
+      }
+      const result = yield* attempt(async () => answer?.(method, params as CodexParams));
+      return result === undefined ? undefined : {result};
+    }),
+    closed,
   });
-
-  child.stdout.setEncoding('utf8');
-  child.stdout.on('data', (chunk: string) => {
-    const parts = (rest+chunk).split('\n');
-    rest = parts.pop()!;
-    for (const line of parts) Effect.runFork(receive(line).pipe(Effect.catchCause(cause => Effect.sync(() => console.error((Cause.squash(cause) as Error).message)))));
-  });
-  child.stderr.on('data', (chunk: Buffer) => { errors = (errors+chunk).slice(-4000); });
-  child.stdin.on('error', () => {});
-  child.once('error', finish);
-  child.once('close', finish);
-
-  const request = <T = unknown>(method: string, params?: unknown, timeout = 60_000) => Effect.suspend(() => {
-    if (dead) return codexFail('Codex stopped.');
-    const id = ++next, reply = Deferred.makeUnsafe<unknown, CodexError>();
-    waiting.set(id, reply);
-    write({id, method, params});
-    return Deferred.await(reply).pipe(
-      Effect.timeoutOrElse({duration: timeout, orElse: () => codexFail('Codex took too long to answer.')}),
-      Effect.ensuring(Effect.sync(() => waiting.delete(id))),
-    );
-  }) as Effect.Effect<T, CodexError>;
-
   return {
-    request,
-    notify: (method: string) => write({method}),
-    close() {
-      child.kill('SIGTERM');
-      finish();
-    },
+    ...rpc,
+    request: <T = unknown>(method: string, params?: unknown, timeout = 60_000) => rpc.request<T>(method, params, timeout),
+    notify: (method: string) => rpc.notify(method),
   };
 }
 type Server = ReturnType<typeof spawnServer>;
