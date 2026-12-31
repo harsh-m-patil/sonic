@@ -25,4 +25,7 @@ import './codex.ts';
 import './limits.ts';
 import './durable.ts';
 import './providers.ts';
+import './format.ts';
+import './services.ts';
+import './threads.ts';
 import './bridge.ts';
