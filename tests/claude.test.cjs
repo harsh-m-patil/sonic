@@ -125,6 +125,40 @@ test('a turn streams, resumes its session later and reports tokens once', async 
   assert.equal(sdk.queries.at(-1).options.resume, 'claude-1');
 });
 
+test('a cache that expired or belongs to another model is reported before and after it is missed', async t => {
+  const {sdk, events, open} = await setup(t), thread = await open();
+  const hour = 60*60*1000, usage = (read, wrote, ttl = '1h') => ({input_tokens: 0, output_tokens: 9, cache_read_input_tokens: read,
+    cache_creation_input_tokens: wrote, cache_creation: {[`ephemeral_${ttl}_input_tokens`]: wrote}});
+  const caches = () => events.filter(e => e.kind === 'cache'), notices = () => events.filter(e => e.kind === 'notice').map(e => e.body);
+  const began = Date.now()-2*hour;
+  sdk.history.splice(0, Infinity, {type: 'assistant', timestamp: new Date(began).toISOString(), message: {id: 'a', content: 'Hi', usage: usage(80000, 20000)}});
+  t.after(() => sdk.history.splice(0));
+  await thread.command({type: 'prompt', message: 'Hi'});await tick();
+  const q = sdk.queries.at(-1);
+  q.push(init('claude-1'));await tick();
+  q.push(done());await tick();
+  await thread.replay();
+  assert.deepEqual(caches().at(-1), {kind: 'cache', used: 100000, expires: began+hour});
+  const request = async (...args) => {q.push({type: 'stream_event', event: {type: 'message_start', message: {usage: usage(...args)}}});await tick();};
+  await request(10000, 95000);
+  assert.deepEqual(notices(), ['Cache missed. Claude read 95k tokens again because the thread was idle for over an hour.']);
+  assert(caches().at(-1).expires > Date.now());
+  await request(105000, 60000);
+  assert.equal(notices().length, 1, 'new content is not a miss');
+  await request(0, 0);
+  assert.equal(caches().at(-1).used, 165000, 'a message without usage changes nothing');
+  assert.equal(notices().length, 1);
+  await thread.command({type: 'set_model', modelId: 'haiku'});
+  assert.deepEqual(caches().at(-1), {kind: 'cache', used: 165000, expires: 0});
+  await request(0, 165000);
+  assert.match(notices().at(-1), /165k tokens again because the model changed/);
+  q.push({type: 'system', subtype: 'compact_boundary'});await tick();
+  assert.equal(caches().at(-1).used, 0);
+  await request(0, 60000, '5m');
+  assert.equal(notices().length, 3, 'compacting is not a miss');
+  assert(caches().at(-1).expires <= Date.now()+5*60*1000);
+});
+
 test('Claude’s suggested next message follows the turn and a new one drops it', async t => {
   const {sdk, events, open} = await setup(t), thread = await open();
   const shown = () => events.filter(e => e.kind === 'suggestion').map(e => e.body);

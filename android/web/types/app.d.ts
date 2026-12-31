@@ -39,7 +39,7 @@ interface BridgeEvent extends ChatRow, CursorAuth {
   format?: string; html?: string; branch?: string; files?: ChangedFile[]; paths?: string[]; truncated?: boolean; path?: string;
   version?: string; base?: string | null; locked?: string; removed?: boolean; conflict?: boolean; text?: string; data?: string;
   // Context usage.
-  used?: number; max?: number; reserve?: number; rows?: ContextRow[]; sizes?: Record<string, number>; rest?: string;
+  used?: number; max?: number; reserve?: number; rows?: ContextRow[]; sizes?: Record<string, number>; rest?: string; expires?: number;
   // The terminal, and the composer's picker.
   replay?: boolean; skills?: Offer[]; commands?: Offer[];
   // Setting up Termux and Claude.

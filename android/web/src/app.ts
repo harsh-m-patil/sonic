@@ -822,7 +822,7 @@ function openThread(thread: Thread, resume=false, model: Model | null=null) {
   pendingText=localStorage.getItem('pending:'+session) || '';
   close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
-  activity='';outcome='Ready';setTokens(keptThread().tokens || 0);ringRequest='';drawRing(keptThread().ring || 0);
+  activity='';outcome='Ready';setTokens(keptThread().tokens || 0);ringRequest='';cached=null;drawRing(keptThread().ring || 0);
   opening=model?{model,level:model.level}:keptThread();
   importing=false;pendingImages=[];setImages(kept);showSavedChat();sync();scroll();
   clearTimeout(startupTimer);
@@ -1368,7 +1368,7 @@ function resize() {
   const offered=suggested(),harness=ownHarness();
   composer.classList.toggle('suggested',offered);$('accept').hidden=!offered;
   draft.placeholder=offered?followUp:busy || log.childElementCount || current?.title?'Follow up…':harness?`What should ${harness==='pi'?'Pi':HARNESSES[harness]} do?`:'What should we build?';
-  paintPills();syncApproval();
+  paintPills();syncApproval();paintCache();
 }
 $('accept').onclick=acceptFollowUp;
 draft.onfocus=()=>{editing=true;resize();updateSuggest()};
@@ -1683,6 +1683,7 @@ window.receive=e=>{
     case 'file':fileResult(e);break;
     case 'save_file':saveResult(e);break;
     case 'context':contextResult(e);break;
+    case 'cache':cacheResult(e);break;
     case 'commands':offersResult(e);break;
     case 'files':filesResult(e);break;
     case 'closed':setRun(current!.session,null,'Failed');failed(e.error!);break;

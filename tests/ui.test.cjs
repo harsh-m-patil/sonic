@@ -650,6 +650,19 @@ test('context ring follows passive usage reports and ignores stale or unsized on
   $('ring').click();assert.equal($('veil').dataset.view,'context');assert.equal(sent.at(-1).type,'context');
 });
 
+test('a large thread warns before a message that its agent has to read again',()=>{
+  let now=100000;
+  class Clock extends Date {constructor(...args) {super(...(args.length?args:[now]));} static now() {return now;}}
+  const {$,start,emit}=app([],false,null,{Date:Clock});start();
+  assert($('cold').hidden);
+  emit('cache',{used:240400,expires:now+1000});assert($('cold').hidden);
+  now+=1000;$('draft').value='Go on';$('draft').oninput?.();emit('state',{model:{id:'local'}});
+  assert(!$('cold').hidden);assert.match($('cold').textContent,/^Cache expired\. .*about 240k tokens again/);
+  $('send').click();assert($('cold').hidden,'not while the agent works');
+  emit('idle');emit('cache',{used:240400,expires:0});assert.match($('cold').textContent,/^Model changed/);
+  emit('cache',{used:49000,expires:0});assert($('cold').hidden);
+});
+
 test('context ring is measured at most every ten seconds during a run, and always when it ends',()=>{
   let now=100000;
   class Clock extends Date {constructor(...args) {super(...(args.length?args:[now]));} static now() {return now;}}
