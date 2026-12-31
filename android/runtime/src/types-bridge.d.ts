@@ -91,8 +91,8 @@ interface HarnessDeps extends SubagentDeps {
   openCodex: typeof import('./codex.ts').openCodex;
   openAntigravity: typeof import('./antigravity.ts').openAntigravity;
   format: {
-    message: typeof import('./bridge.ts').message; text: typeof import('./bridge.ts').text; tool: typeof import('./bridge.ts').tool; result: typeof import('./bridge.ts').result;
-    tokens: typeof import('./bridge.ts').tokens; model: typeof import('./bridge.ts').model;
+    message: typeof import('./format.ts').message; text: typeof import('./format.ts').text; tool: typeof import('./format.ts').tool; result: typeof import('./format.ts').result;
+    tokens: typeof import('./format.ts').tokens; model: typeof import('./format.ts').model;
   };
 }
 

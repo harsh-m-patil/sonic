@@ -1,6 +1,6 @@
 // Resolve pinned modules only from Sonic's runtime,
 // never from a repository's node_modules.
-import {maxImageChars, message, model, text, tokens} from './bridge.ts';
+import {maxImageChars, message, model, text, tokens} from './format.ts';
 import {deniedNote, editReview, mustAsk} from './harness.ts';
 import {RENDER_NOTE, renderTools} from './renders.ts';
 import {bin, embedded, fs, home, path} from './runtime-prelude.ts';

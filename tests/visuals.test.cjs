@@ -17,7 +17,7 @@ function runtime(t) {
   const subagent = read('subagent.ts');
   const code = `const fs=require('node:fs'),path=require('node:path'),{createHash,randomUUID}=require('node:crypto');`+
     read('effect.js')+read('sonic-path.ts').replace("'use strict';", '')+'\n'+
-    part('const formats', '// Every file in the project')+part('function text(', 'const maxImageChars')+
+    part('const formats', '// Every file in the project')+read('format.ts').split('const maxImageChars')[0]+
     `const subagentTitle=String;`+subagent.slice(subagent.indexOf('function untilAborted'), subagent.indexOf('// Everything subagents add'))+
     read('renders.ts').replace("'use strict';", '')+';({renderTools,loadRender:id=>Effect.runSync(loadRender(id)),previews,previewDone,tool,result})';
   const api = vm.runInNewContext(code, {require, process: {env: {HOME: home}}, Buffer, setTimeout, clearTimeout, console, Promise, AbortSignal});
