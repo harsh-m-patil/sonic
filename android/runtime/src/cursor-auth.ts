@@ -213,14 +213,14 @@ export function createCursorAuth() {
 
   return {
     AUTH_TIMEOUT_MS,
-    readApiKey: () => Effect.runPromise(readApiKey),
-    requireApiKey: () => Effect.runPromise(requireApiKey),
-    authStatus: () => Effect.runPromise(authStatus),
-    startLogin: (emit: Emit) => Effect.runPromise(startLogin(emit)),
-    cancelLogin: (flowId: string | undefined) => Effect.runPromise(cancelLogin(flowId)),
-    logout: () => Effect.runPromise(logout),
+    readApiKey,
+    requireApiKey,
+    authStatus,
+    startLogin,
+    cancelLogin,
+    logout,
     snapshot: () => ({...state}),
-    view: () => Effect.runPromise(currentView),
+    view: currentView,
     usesApiKey: !!configuredKey,
   };
 }

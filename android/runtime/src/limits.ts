@@ -124,7 +124,7 @@ function limitAgents(login: {provider?: string} | undefined, cursor: {signedIn?:
 const limitCache = Effect.runSync(Cache.makeWith((harness: string) => LIMIT_SOURCES[harness],
   {capacity: 16, timeToLive: exit => Exit.isSuccess(exit) ? '1 minute' : 0}));
 // Answers once with the agents, then once more for each as it reports.
-const reportLimitsEffect = ({login, cursor, off = [], fresh}: LimitRequest, respond: (event: LimitEvent) => void) => Effect.gen(function*() {
+export const reportLimits = ({login, cursor, off = [], fresh}: LimitRequest, respond: (event: LimitEvent) => void) => Effect.gen(function*() {
   const found = limitAgents(login, cursor, off);
   respond(found);
   yield* Effect.forEach(found.agents, harness => (fresh ? Cache.refresh(limitCache, harness) : Cache.get(limitCache, harness)).pipe(
@@ -133,5 +133,3 @@ const reportLimitsEffect = ({login, cursor, off = [], fresh}: LimitRequest, resp
   ), {concurrency: 'unbounded', discard: true});
 });
 interface LimitRequest { login?: {provider?: string}; cursor: {signedIn?: boolean}; off?: string[]; fresh: boolean | undefined }
-export const reportLimits = (request: LimitRequest, respond: (event: LimitEvent) => void): Promise<void> =>
-  Effect.runPromise(reportLimitsEffect(request, respond));

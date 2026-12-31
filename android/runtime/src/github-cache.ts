@@ -114,7 +114,7 @@ export const onceIn = <T>(reads: GithubReads, key: string, get: Effect.Effect<T,
 
 const GITHUB_READ_ACTIONS = ['overview', 'pulls', 'issues', 'pull', 'issue', 'pull_files', 'pull_file', 'pull_threads'];
 /** Answers once, or twice when what is saved has aged: at once with `stale`, then refreshed. */
-const githubAnswerEffect = (thread: BridgeThread, req: BridgeRequest, respond: (data: object) => unknown) => Effect.gen(function*() {
+export const githubAnswer = (thread: BridgeThread, req: BridgeRequest, respond: (data: object) => unknown) => Effect.gen(function*() {
   const {action} = req, memo: GithubReads['memo'] = new Map();
   if (!GITHUB_READ_ACTIONS.includes(action!)) {
     const reads = newReads();
@@ -140,5 +140,3 @@ const githubAnswerEffect = (thread: BridgeThread, req: BridgeRequest, respond: (
       yield* Effect.forkDetach(Effect.ignoreCause(githubRequest(thread, {...req, ...next}, newReads())), {startImmediately: true});
   }
 });
-export const githubAnswer = (thread: BridgeThread, req: BridgeRequest, respond: (data: object) => unknown): Promise<void> =>
-  Effect.runPromise(githubAnswerEffect(thread, req, respond));

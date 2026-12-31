@@ -3,7 +3,7 @@
 // profile and sign it in (T3 Code's Antigravity provider pattern).
 
 import {fs, path, spawn} from './runtime-prelude.ts';
-import {attempt, attemptSync, execute, fail, fileHash, makeDirectory, resumeDownloadEffect, rpcProcess, setupProgress, singleFlight, sonicEmbedded, type SonicError, sonicHome, termuxExec, termuxLaunch} from './sonic-path.ts';
+import {attempt, attemptSync, execute, fail, fileHash, makeDirectory, resumeDownloadEffect, rpcProcess, setupProgress, singleFlight, sonicEmbedded, type SonicError, sonicHome, termuxExec, termuxLaunch, NotSignedIn} from './sonic-path.ts';
 
 const AGY_MINIMUM = [1, 5, 1]; // Older releases only serve allow-listed editors.
 const AGY_MANIFEST = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json';
@@ -131,12 +131,12 @@ const agyFail = (message: string) => Effect.fail(new AgyError({message}));
 function agyAcp(cwd: string, {update = () => {}, permission, closed = () => {}}: AgyHandlers = {}) {
   const [command, args] = agyLaunch(agyArgs());
   const child = spawn(command, args, {cwd, env: agyEnv(), stdio: ['pipe', 'pipe', 'pipe']});
-  const rpc = rpcProcess(child, {
+  const rpc = rpcProcess<AgyError | NotSignedIn>(child, {
     envelope: {jsonrpc: '2.0'},
     stopped: why => new AgyError({message: why ? 'Antigravity stopped. '+why : 'Antigravity stopped.'}),
     tooSlow: () => new AgyError({message: 'Antigravity took too long to answer.'}),
-    refused: ({code, message, data}) => new AgyError({code, message: code === -32000 || /No browser is available/.test(message) ? AGY_SIGNED_OUT :
-      String(data?.details || message)}),
+    refused: ({code, message, data}) => code === -32000 || /No browser is available/.test(message) ?
+      new NotSignedIn({message: AGY_SIGNED_OUT}) : new AgyError({code, message: String(data?.details || message)}),
     incoming: (method, params, asked) => Effect.gen(function*() {
       if (method === 'session/update') update(params as AgyUpdateParams);
       else if (asked && method === 'session/request_permission' && permission) {

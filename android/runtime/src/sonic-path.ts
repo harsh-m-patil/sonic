@@ -4,6 +4,8 @@ import {createHash, fs, path, pathToFileURL, run, spawn} from './runtime-prelude
 
 /** A failure whose message is shown to the user. */
 export class SonicError extends Data.TaggedError('SonicError')<{message: string; cause?: unknown}> {}
+/** The agent needs signing in, which the app offers rather than showing an error. */
+export class NotSignedIn extends Data.TaggedError('NotSignedIn')<{message: string}> {}
 export const fail = (message: string, cause?: unknown) => Effect.fail(new SonicError({message, cause}));
 // Errors from outside keep their identity, so their `code` and `name` still say what happened.
 const thrown = (error: unknown) => error as Error;
@@ -234,8 +236,6 @@ const runLiveEffect = (command: string, args: string[], options: import('node:ch
     child.once('close', code => resume(code === 0 ? Effect.void : fail(output.trim().slice(-300) || `It stopped with code ${code}.`)));
     return Effect.sync(() => {child.kill('SIGTERM');});
   });
-const runLive = (command: string, args: string[], options: import('node:child_process').SpawnOptions, report: (line: string) => void): Promise<void> =>
-  Effect.runPromise(runLiveEffect(command, args, options, report));
 
 // An unrelated repository that is down fails the update but not the install.
 export const termuxPackagesEffect = (report: (line: string) => void, ...steps: string[][]) => Effect.suspend(() => {
@@ -244,8 +244,6 @@ export const termuxPackagesEffect = (report: (line: string) => void, ...steps: s
   const apt = (...args: string[]) => runLiveEffect(path.join(prefix, 'bin', 'apt-get'), [...options, ...args], {env}, report);
   return Effect.forEach(steps, step => Effect.ignore(apt('update')).pipe(Effect.andThen(apt(...step))), {discard: true});
 });
-export const termuxPackages = (report: (line: string) => void, ...steps: string[][]): Promise<void> =>
-  Effect.runPromise(termuxPackagesEffect(report, ...steps));
 
 type DownloadReport = (percent?: number, detail?: string) => void;
 

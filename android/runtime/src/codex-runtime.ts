@@ -3,7 +3,7 @@
 // Sonic shares the sign-in, settings and MCP servers of the terminal.
 
 import {fs, path, spawn} from './runtime-prelude.ts';
-import {attempt, rpcProcess, setupProgress, sonicEmbedded, termuxExec, termuxLaunch, termuxPackages} from './sonic-path.ts';
+import {attempt, rpcProcess, setupProgress, sonicEmbedded, termuxExec, termuxLaunch, singleFlight, termuxPackagesEffect, NotSignedIn} from './sonic-path.ts';
 
 const CODEX_SIGNED_OUT = 'Codex is not signed in. Sign in from Settings → Agents → Codex.';
 
@@ -25,17 +25,16 @@ export function codexCommand(): string | undefined {
 }
 
 // Callers that arrive during an install share it.
-let installing: Promise<unknown> | null = null;
-function install() {
+const install = singleFlight(Effect.suspend(() => {
   const report = (detail?: string) => setupProgress.send('codex', {label: 'Installing Codex', detail});
   report();
-  return termuxPackages(report, ['install', 'codex']).finally(() => { installing = null; });
-}
+  return termuxPackagesEffect(report, ['install', 'codex']);
+}));
 
 const ensureInstalled = Effect.gen(function*() {
   if (sonicEmbedded()) return yield* codexFail('Codex needs the Termux runtime. Switch in Settings → Runtime.');
   if (codexCommand()) return;
-  yield* Effect.tryPromise({try: () => installing ??= install(), catch: error => error as Error});
+  yield* install;
   if (!codexCommand()) return yield* codexFail('Codex did not install. Run `pkg install codex` in Termux.');
 });
 
@@ -104,7 +103,7 @@ export const codexStart = (cwd: string, handlers: Handlers = {}): Promise<Client
 // A custom model provider needs no OpenAI account.
 export const codexAccount = (server: Client) => Effect.gen(function*() {
   const {account, requiresOpenaiAuth} = yield* attempt(() => server.request<CodexAccountRead>('account/read', {}));
-  if (!account && requiresOpenaiAuth) return yield* codexFail(CODEX_SIGNED_OUT);
+  if (!account && requiresOpenaiAuth) return yield* Effect.fail(new NotSignedIn({message: CODEX_SIGNED_OUT}));
   return account;
 });
 

@@ -242,7 +242,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     server = own;
     yield* Effect.gen(function*() {
       yield* codexAccount(own);
-      if (thread.tools.length) endpoint ??= yield* attempt(() => subagentEndpoint(thread.tools));
+      if (thread.tools.length) endpoint ??= yield* subagentEndpoint(thread.tools);
       const params = {
         cwd, ...policy(), sandbox: 'danger-full-access',
         ...(modelId && {model: modelId}), // Resuming would otherwise go back to the default.

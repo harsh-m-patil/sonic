@@ -375,7 +375,7 @@ const serve = Effect.gen(function*() {
   const pickerDeps: BridgeModelLists = {
     listPiModels:()=>listPiModels(login),
     listCursorModels:()=>Effect.runPromise(Effect.gen(function*() {
-      const apiKey=yield* attempt(()=>cursorAuth.requireApiKey());
+      const apiKey=yield* cursorAuth.requireApiKey;
       const {Cursor}=yield* loadCursorSdkEffect;
       return yield* listCursorModels(Cursor,apiKey);
     })),
@@ -418,7 +418,7 @@ const serve = Effect.gen(function*() {
       if(event.kind==='closed') release(thread);
       else if(event.kind==='idle') retire(thread);
     };
-    const runtimeDeps: HarnessDeps = {home,openDurable,openCursor,openOpencode,openClaude,openCodex,openAntigravity,cursorAuth,login,models:(id: string)=>listHarnessModels(id,pickerDeps),format:{message,text,tool,result,tokens,model}};
+    const runtimeDeps: HarnessDeps = {home,openDurable,openCursor,openOpencode,openClaude,openCodex,openAntigravity,cursorAuth,login,models:(id: string)=>Effect.runPromise(listHarnessModels(id,pickerDeps)),format:{message,text,tool,result,tokens,model}};
     thread.opening=openHarness(dir,thread,emit,launch,seed,harness,runtimeDeps).then(runtime=>Object.assign(thread,runtime));
     return thread;
   }
@@ -524,7 +524,7 @@ const serve = Effect.gen(function*() {
         for(const thread of threads.values()) if(agentsOff.has(thread.harness)) retire(thread);
       }
       // Opening a thread reports what's wrong.
-      else if(type==='preload') yield* background(attempt(()=>preloadHarness(req.harness)),()=>{},()=>{});
+      else if(type==='preload') yield* background(preloadHarness(req.harness),()=>{},()=>{});
       else if(type==='suggestions') suggestions=req.on!==false;
       else if(type==='routine') yield* background(runRoutine(req),()=>{},err=>send({kind:'error',command:'prompt',session,error:err.message}));
       else if(type==='release') {
@@ -533,27 +533,27 @@ const serve = Effect.gen(function*() {
       }
       else if(type==='harness_models') {
         const {harness}=req;
-        yield* background(attempt(()=>listHarnessModels(harness!,pickerDeps)),models=>respond({harness,models}),
+        yield* background(listHarnessModels(harness!,pickerDeps),models=>respond({harness,models}),
           err=>send({kind:'error',command:type,id,epoch,session,harness,error:err.message}));
       }
       else if(type==='harness_status') {
         // Each answers on its own, so a slow agent doesn't hold back the rest.
         const logged=(work: Effect.Effect<unknown, Error>)=>work.pipe(Effect.catch(err=>Effect.sync(()=>console.error(err.message))));
         yield* Effect.forkDetach(Deferred.await(quiet).pipe(Effect.andThen(Effect.suspend(()=>{
-          const checks=enabledHarnesses().map(harness=>attempt(()=>harnessStatus(harness,{login,cursorAuth,models:id=>listHarnessModels(id,pickerDeps)})).pipe(
+          const checks=enabledHarnesses().map(harness=>attempt(()=>harnessStatus(harness,{login,cursorAuth,models:id=>Effect.runPromise(listHarnessModels(id,pickerDeps))})).pipe(
             Effect.map(state=>respond({harness,state}))));
-          if(!agentsOff.has('cursor')) checks.push(attempt(()=>cursorAuth.view()).pipe(Effect.map(cursor=>send({kind:'cursor_auth_status',cursor}))));
+          if(!agentsOff.has('cursor')) checks.push(cursorAuth.view.pipe(Effect.map(cursor=>send({kind:'cursor_auth_status',cursor}))));
           return Effect.all(checks.map(logged),{concurrency:'unbounded',discard:true});
         })),Effect.andThen(Effect.sync(saveCodeCache))),{startImmediately:true});
       }
       else if(!embedded && terminals.handles(type)) terminals.request(req);
-      else if(type==='usage') yield* answer(attempt(()=>usageReport(req)));
+      else if(type==='usage') yield* answer(usageReport(req));
       else if(type==='limits') {
         const off=[...agentsOff,...req.off || []];
-        const cursor=off.includes('cursor') ? Effect.succeed({}) : attempt(()=>cursorAuth.view()).pipe(Effect.orElseSucceed(()=>({})));
-        yield* background(cursor.pipe(Effect.flatMap(cursor=>attempt(()=>reportLimits({login,cursor,off,fresh:req.fresh},respond)))),()=>{},failed);
+        const cursor=off.includes('cursor') ? Effect.succeed({}) : cursorAuth.view.pipe(Effect.orElseSucceed(()=>({})));
+        yield* background(cursor.pipe(Effect.flatMap(cursor=>reportLimits({login,cursor,off,fresh:req.fresh},respond))),()=>{},failed);
       }
-      else if(type==='github_account') yield* background(attempt(()=>githubAccount(req)),data=>respond({action:req.action,...data}),
+      else if(type==='github_account') yield* background(githubAccount(req),data=>respond({action:req.action,...data}),
         err=>send({kind:'error',command:type,id,action:req.action,source:(err as {source?: string}).source,error:err.message}));
       // Sign-in downloads agy the first time, then waits for Google.
       else if(type==='agy_auth') yield* signIn(agyAuth(req));
@@ -563,11 +563,11 @@ const serve = Effect.gen(function*() {
         status=>respond({action:req.action,status}),err=>send({kind:'error',command:type,action:req.action,error:err.message}));
       // Sign-in waits minutes for the browser. Keep serving requests,
       // including the one that cancels it.
-      else if(type==='cursor_auth_start') yield* answer(attempt(()=>cursorAuth.startLogin((event: SonicEvent)=>send({...event}))).pipe(
+      else if(type==='cursor_auth_start') yield* answer(cursorAuth.startLogin((event: SonicEvent)=>send({...event})).pipe(
         Effect.map(cursor=>({cursor}))));
-      else if(type==='cursor_auth_cancel') respond({cursor:yield* attempt(()=>cursorAuth.cancelLogin(req.flowId))});
-      else if(type==='cursor_auth_status') respond({cursor:yield* attempt(()=>cursorAuth.view())});
-      else if(type==='cursor_auth_logout') respond({cursor:yield* attempt(()=>cursorAuth.logout())});
+      else if(type==='cursor_auth_cancel') respond({cursor:yield* cursorAuth.cancelLogin(req.flowId)});
+      else if(type==='cursor_auth_status') respond({cursor:yield* cursorAuth.view});
+      else if(type==='cursor_auth_logout') respond({cursor:yield* cursorAuth.logout});
       // The Inbox answers approvals without opening their thread. The harness
       // rejects an answer whose request isn't the one it is waiting on.
       else if(type==='decision' && session!==child?.session && threads.has(session)) {
@@ -577,14 +577,14 @@ const serve = Effect.gen(function*() {
       }
       else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) return yield* fail('Open a project first.');
       else if(type==='set_approvals') {
-        yield* attempt(()=>changeMode(child.dir,child,req.mode));
+        yield* changeMode(child.dir,child,req.mode);
         yield* command(child,{type:'get_state'});
       }
       else if(type==='context') yield* answer(attempt(()=>child.context(!!req.passive)));
-      else if(type==='commands') yield* answer(attempt(()=>listOffers(child)));
-      else if(type==='files') yield* answer(attempt(()=>findFiles(child,req.query)));
+      else if(type==='commands') yield* answer(listOffers(child));
+      else if(type==='files') yield* answer(findFiles(child,req.query));
       else if(type==='changes') yield* answer(changesEffect(child.cwd));
-      else if(type==='github') yield* background(attempt(()=>githubAnswer(child,req,respond)),()=>{},failed);
+      else if(type==='github') yield* background(githubAnswer(child,req,respond),()=>{},failed);
       else if(type==='file') yield* answer(openFileEffect(child.cwd,req));
       else if(type==='save_file') respond((yield* saveFile(child.cwd,req)));
       else if(type==='artifacts') yield* answer(artifactsEffect(child.cwd));
@@ -595,7 +595,7 @@ const serve = Effect.gen(function*() {
           return yield* fail('Use up to three PNG, JPEG, WebP or GIF images, 1 MiB each.');
         // Once the user joins in, they answer approvals themselves.
         if(type==='prompt' || type==='steer') child.autoDeny=false;
-        if(req.skills && (type==='prompt' || type==='steer')) req.message=yield* attempt(()=>withSkills(child,req.message!,req.skills));
+        if(req.skills && (type==='prompt' || type==='steer')) req.message=yield* withSkills(child,req.message!,req.skills);
         // Preparing a subagent can start another harness. Keep serving requests.
         if(type==='subagent') yield* background(command(child,req),()=>{},failed);
         else yield* command(child,req);

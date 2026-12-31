@@ -9,7 +9,7 @@ function setup(deps) {
   const all = {projects: '/p', fs: {existsSync: () => true}, agyProfile: () => '/profile', availableHarnesses: () => ['pi', 'cursor', 'opencode', 'claude', 'antigravity'],
     harnessReady: () => true, claudeProbe: null, agyStart: null, acquireOpencodeRuntime: null, releaseOpencodeRuntime() {}, ...deps};
   return new Function(...Object.keys(all), source+'\nconst run=source=>()=>Effect.runPromise(source);'+
-    'return {claudeLimits:run(claudeLimits),agyLimits:run(agyLimits),opencodeLimits:run(opencodeLimits),reportLimits};')(...Object.values(all));
+    'return {claudeLimits:run(claudeLimits),agyLimits:run(agyLimits),opencodeLimits:run(opencodeLimits),reportLimits:(...args)=>Effect.runPromise(reportLimits(...args))};')(...Object.values(all));
 }
 const claude = usage => ({claudeProbe: async (cwd, ask) => ask({usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => usage})});
 

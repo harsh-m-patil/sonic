@@ -19,7 +19,7 @@ const catalog = {
 function setup(t, fetch = async () => ({ok: true, json: async () => catalog})) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'));
   t.after(() => fs.rmSync(home, {recursive: true, force: true}));
-  const api = new Function('require', 'process', 'fetch', 'console', source+'\nreturn {usageReport,recordUsage:row=>Effect.runSync(recordUsage(row)),priceTable,modelPrice,usageCost};')(
+  const api = new Function('require', 'process', 'fetch', 'console', source+'\nreturn {usageReport:request=>Effect.runPromise(usageReport(request)),recordUsage:row=>Effect.runSync(recordUsage(row)),priceTable,modelPrice,usageCost};')(
     require, {...process, env: {HOME: home}}, fetch, {error() {}});
   const write = (file, rows) => {
     const target = path.join(home, file);
