@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const {asset} = require('../android/web/source.cjs');
 const html = asset('index.html');
-const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','app.js','context.js'].map(asset).join('\n');
+const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','toast.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -1420,6 +1420,28 @@ test('dragging an inbox thread archives it, with undo',()=>{
   slide(window,find('Alpha'),-200,waits);assert.deepEqual(archived(),['a']);assert.equal(find('Alpha'),undefined);
   $('toast').querySelector('button').click();
   assert.deepEqual(archived(),[]);assert(find('Alpha'));assert.equal($('attentionCount').textContent,'1','undo brings its result back');
+});
+
+test('a message sits on the composer in view, and floats where there is none',()=>{
+  const {$,start,window}=app();start();
+  window.keyboardImage();assert.equal($('toast').nextElementSibling,$('composer'));assert(!$('toast').classList.contains('loose'));
+  assert.equal($('toast').dataset.kind,'blocked');assert.match($('toastSaid').textContent,/Open a thread/);
+  $('more').click();assert.equal($('toast').parentElement.tagName,'BODY','a sheet covers the composer');assert($('toast').classList.contains('loose'));
+  $('close').click();assert.equal($('toast').nextElementSibling,$('composer'));
+});
+
+test('news from another thread opens it, and is dropped once it is old',()=>{
+  const {$,emit,sent}=app([{session:'a',cwd:home,title:'Alpha'},{session:'b',cwd:home,title:'Beta'}]);
+  emit('connected',{home,runs:{a:false,b:false}});
+  const text=()=>$('toast').textContent,shown=()=>$('toast').classList.contains('show');
+  emit('approval',{session:'a',id:'q1',body:'ls'});
+  assert.match(text(),/Needs your approval.*Alpha.*Review/);assert.equal($('toastSaid').textContent,'Needs your approval: Alpha');
+  emit('idle',{session:'b'});assert.match(text(),/Finished.*Beta/);
+  $('toast').querySelector('button').click();
+  assert.equal(sent.at(-1).session,'b');assert.equal(sent.at(-1).type,'open');
+  assert(shown());assert.match(text(),/Alpha/,'the approval it covered comes back');
+  emit('idle',{session:'a',aborted:true});assert.match(text(),/Stopped/);
+  emit('ready',{session:'a',busy:true});assert(!shown(),'a thread that moved on takes its news along');
 });
 
 test('archiving the open thread releases its session and returns to the inbox',()=>{

@@ -78,7 +78,7 @@ function runCommand() {
   const message=draft.value.trim(),[first]=draftTokens(message);
   if(!first || first.start || first.kind!=='app') return false;
   const {name,button:id}=APP_COMMANDS.find(c=>'/'+c.name===first.raw)!,rest=message.slice(first.end).trim();
-  const refuse=(text: string)=>{toast(text);return true;};
+  const refuse=(text: string)=>{toast(text,'blocked');return true;};
   if(name==='compact') {
     if(busy) return refuse('Wait for the task to finish, then compact.');
     if(!threadStarted()) return refuse('Nothing to compact yet.');
@@ -166,7 +166,7 @@ function pickSuggestion(item: Suggestion) {
   const {sigil,start,end}=suggestion!,name=(item.path ?? item.name)!,text=draft.value;
   const raw=sigil+(/\s/.test(name)?`"${name}"`:name);
   const after=/\s/.test(text[end] || '')?text[end]:' ';
-  if(text.length-(end-start)+raw.length+1>64000) return toast('Message would exceed 64,000 characters.');
+  if(text.length-(end-start)+raw.length+1>64000) return toast('Message would exceed 64,000 characters.','blocked');
   picks.set(raw,item.path?'file':item.skill?'skill':item.button || item.name==='compact'?'app':'command');
   store('picks:'+current!.session,JSON.stringify([...picks]));
   draft.setRangeText(raw+after,start,after===text[end]?end+1:end,'end');

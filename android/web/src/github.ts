@@ -62,7 +62,7 @@ function githubLoad(screen: GhScreen=githubTop()!,{fresh=false,quiet=false}={}) 
       if(githubTop()?.tabId && screen!==githubTop()) {githubTop()!.top=$('repo').scrollTop;githubPaint();}
     }
     if(screen!==githubTop() || (same || error && screen.data) && old===screen.saved) return;
-    if(error && screen.data && !quiet) toast(error);
+    if(error && screen.data && !quiet) toast(error,'failed');
     if(data && githubOpen() && old===screen.saved && githubKeepFiles(screen,before)) return;
     screen.top=githubOpen()?$('repo').scrollTop:screen.top;githubPaint();
   };
@@ -133,7 +133,7 @@ function githubDo<T=GhData>(control: HTMLButtonElement,waiting: string,props: ob
   const enable=(on: boolean)=>{for(const other of panel.querySelectorAll('button')) other.disabled=!on;};
   enable(false);control.textContent=waiting;
   githubCall<T>('github',props,e=>{if(here()) {enable(true);done(e);} else if(githubOpen()) githubLoad();},error=>{
-    if(!here()) return toast(error);
+    if(!here()) return toast(error,'failed');
     enable(true);control.textContent=label;
     const problem=el('p','error',error);problem.setAttribute('role','alert');control.after(problem);
   });

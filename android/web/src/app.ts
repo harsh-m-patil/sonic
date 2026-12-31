@@ -112,15 +112,15 @@ function showApprovals() {
   }));
 }
 $('access').onclick=showApprovals;
-let preview: AnswerNode | null | undefined, following=true, toastTimer: number | undefined, startupTimer: number | undefined, pendingText='', streamFrame: number | null | undefined, approval: Approval | null | undefined, activity='', stopping=false;
+let preview: AnswerNode | null | undefined, following=true, startupTimer: number | undefined, pendingText='', streamFrame: number | null | undefined, approval: Approval | null | undefined, activity='', stopping=false;
 let thoughtStart: number | null=null, thoughtTimer: number | undefined;
 const tools=operationLog(log,add,previewFile), steering=new Map<string, Payload>();
 let pendingImages: PromptImage[]=[], reconnectImages: {session: string; images: PromptImage[]} | null | undefined, threadTokens=0, outcome='Ready';
-setupAttachments();setupSuggest();setupTerminal();setupEditor();
+setupAttachments();setupSuggest();setupTerminal();setupEditor();setupToast();
 function store(key: string, value: string) {
   try {localStorage.setItem(key,value);return;} catch {}
   forgetKept(); // Drafts and threads matter more than saved answers.
-  try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.');}
+  try {localStorage.setItem(key,value);} catch {toast('Local storage is full. Changes may not persist.','failed');}
 }
 // Answers saved between launches, so a view opens with what it last showed and
 // updates in place. Every view still asks again: these are never the final word.
@@ -276,14 +276,7 @@ function page(id: string) {
   closeFamily();
   for(const item of ['setup','projects','chat','shell','editor','preferences','repo','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
-}
-function toast(text: string, undo?: ()=>unknown) {
-  clearTimeout(toastTimer);
-  const hide=()=>$('toast').classList.remove('show');
-  $('toast').textContent=text;$('toast').classList.toggle('action',!!undo);
-  if(undo) $('toast').append(button('Undo',()=>{clearTimeout(toastTimer);hide();undo();},''));
-  $('toast').classList.add('show');
-  toastTimer=setTimeout(hide,undo?5000:3000);
+  placeToast();
 }
 let trigger: HTMLElement | null | undefined;
 let drag: {id: number; height: number; start: number; last: number; time: number; velocity: number; y: number} | null | undefined;
@@ -303,6 +296,7 @@ function modal(id: string, title: string) {
   veil.inert=false;veil.setAttribute('aria-hidden','false');veil.classList.add('open');
   $('close').focus({preventScroll:true});
   for(const page of document.querySelectorAll<HTMLElement>('body > section')) page.inert=true;
+  placeToast();
 }
 function close() {
   if(!sheet) return;
@@ -310,6 +304,7 @@ function close() {
   const quick=sheet==='quick';sheet='';effort=null;resetDrag();veil.classList.remove('open');veil.inert=true;
   for(const page of document.querySelectorAll<HTMLElement>('body > section')) page.inert=false;
   if(quick) resize();
+  placeToast();
   trigger?.focus({preventScroll:true});trigger=null;
   veil.setAttribute('aria-hidden','true');
 }
@@ -426,14 +421,14 @@ function connecting() {
 $('connect').onclick=()=>{connecting();Device.connect();};
 function manageProvider() {
   if(!standalone()) return;
-  if(busy || runs.size) return toast('Wait for all tasks to finish before changing providers.');
-  if(creating) return toast('Wait for project creation to finish first.');
+  if(busy || runs.size) return toast('Wait for all tasks to finish before changing providers.','blocked');
+  if(creating) return toast('Wait for project creation to finish first.','blocked');
   persistDraft();startLogin();
 }
 function chooseRuntime(next: string) {
   if(next===runtimeMode()) return;
-  if(busy || runs.size) return toast('Wait for all tasks to finish before changing runtime.');
-  if(creating) return toast('Wait for project creation to finish first.');
+  if(busy || runs.size) return toast('Wait for all tasks to finish before changing runtime.','blocked');
+  if(creating) return toast('Wait for project creation to finish first.','blocked');
   settingsConfirm(next==='termux'?'Switch to Termux?':'Switch to bundled tools?',
     'Your thread and project lists will be cleared, because each runtime uses its own folders. Your files stay on this phone.',
     'Switch',()=>switchRuntime(next),'primary');
@@ -481,7 +476,7 @@ function applyRuntimeUI() {
 }
 if(embedded) {
   const archive=row('folder','Export project ZIP','',()=>{
-    if(runs.size) return toast('Wait for active tasks to finish before exporting.');
+    if(runs.size) return toast('Wait for active tasks to finish before exporting.','blocked');
     const cwd=current!.cwd;
     modal('export','Export '+base(cwd));
     panel.append(el('p','','Includes hidden files such as .env that may contain secrets. Save to a trusted location.'),
@@ -579,7 +574,7 @@ function agyAuth(action: string, extra: object={}) {
 }
 function agyResult(e: BridgeEvent) {
   delete harnessWork.antigravity;
-  if(e.error) {agyLogin=agyLogin?.url && e.action!=='code'?{url:agyLogin.url}:null;toast(e.error);}
+  if(e.error) {agyLogin=agyLogin?.url && e.action!=='code'?{url:agyLogin.url}:null;toast(e.error,'failed');}
   else if(e.url) {
     agyLogin={url:e.url};Device.copy(e.url);if(Device.openUrl) Device.openUrl(e.url);
   } else {
@@ -601,7 +596,7 @@ function codexAuth(action: string) {
 }
 function codexResult(e: BridgeEvent) {
   delete harnessWork.codex;
-  if(e.error) {codexLogin=null;toast(e.error);}
+  if(e.error) {codexLogin=null;toast(e.error,'failed');}
   else if(e.url) {
     codexLogin={url:e.url};openCodexSignIn();
   } else {
@@ -676,6 +671,7 @@ function filterList<T>(container: HTMLElement, items: FilterItem<T>[] | (()=>Fil
 function setRun(session: string, status?: string | null, result: string | null=null) {
   if(status) runs.set(session,status);else runs.delete(session);
   if(status!=='Review') requests.delete(session);
+  dropToasts(session);
   const thread=recent.find(t=>t.session===session);
   // Activity reopens a settled thread. Approvals and failures wake a snoozed one.
   let moved=false;
@@ -704,16 +700,18 @@ function updateMenu() {
   $('menu').classList.toggle('waiting',waiting);
   $('menu').setAttribute('aria-label','Workspaces and threads'+(waiting?', approval needed':''));
 }
+function visitThread(t: Thread) {
+  if(terminalOpen()) {detachTerminal();dropTerminal();}
+  // Opening a thread that woke up acknowledges it.
+  if(woke(t)) {wake(t);saveRecent();}
+  if(current?.session===t.session && phase==='ready'){
+    if(!busy) setRun(t.session);
+    dropEditor();close();page('chat');return;
+  }
+  openThread(t);
+}
 function threadRow(t: Thread, details: Node | string, marked: boolean) {
-  const item=row(threadIcon(t),t.title || 'New thread',details,()=>{
-    // Opening a thread that woke up acknowledges it.
-    if(woke(t)) {wake(t);saveRecent();}
-    if(current?.session===t.session && phase==='ready'){
-      if(!busy) setRun(t.session);
-      close();page('chat');return;
-    }
-    openThread(t);
-  },marked);
+  const item=row(threadIcon(t),t.title || 'New thread',details,()=>visitThread(t),marked);
   item.oncontextmenu=e=>{e.preventDefault();showThreadMenu(t);};
   return item;
 }
@@ -764,7 +762,7 @@ function inProjects(path: unknown) {
 function browse(path='~', mode='open') {
   if(standalone()) {
     if(path==='~') path=home;
-    if(!inProjects(path)) return toast('Choose a folder inside Projects.');
+    if(!inProjects(path)) return toast('Choose a folder inside Projects.','blocked');
   }
   folderMode=mode;
   modal('folders',mode==='project'?'Add project folder':'Open folder');
@@ -816,7 +814,7 @@ function openThread(thread: Thread, resume=false, model: Model | null=null) {
   const choosing=!resume && !thread.harness && !thread.title;
   unqueue();
   const kept=thread===current?[...images]:[]; // Retrying or changing harness.
-  persistDraft();dropEditor();current=thread;epoch++;store('active',JSON.stringify(current));
+  persistDraft();dropEditor();dropToasts(thread.session);current=thread;epoch++;store('active',JSON.stringify(current));
   const session=current.session;
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
   busy=stopping=false;followUp='';levels=level=null;switching=false;approvals='';syncThought();updateMenu();
@@ -1504,9 +1502,9 @@ function submit(payload: Payload) {
 function takeDraft(): Payload | undefined {
   const typed=draft.value.trim(),message=withNotes(typed);
   if(importing || phase!=='ready' && !canQueue() || !hasMessage() || needsProvider()) return;
-  if(message.length>64000) return void toast('Message would exceed 64,000 characters.');
-  if(images.length>imageLimit) return void toast('Remove images to send up to three at once.');
-  if(images.length && selectedModel?.vision===false) return void toast('Choose a model that supports images.');
+  if(message.length>64000) return void toast('Message would exceed 64,000 characters.','blocked');
+  if(images.length>imageLimit) return void toast('Remove images to send up to three at once.','blocked');
+  if(images.length && selectedModel?.vision===false) return void toast('Choose a model that supports images.','blocked');
   const payload={message,...(images.length?{images}:{}),...messageExtras(typed)};
   // A submitted draft is finished: release focus/IME and return to the bottom bar.
   // Only collapse after validation so rejected drafts remain editable.
@@ -1529,7 +1527,7 @@ function steer() {
 $('steer').onclick=steer;
 function problem(e: BridgeEvent) {
   const error=e.error!;
-  if(e.command==='subagent') {toast(error);return;}
+  if(e.command==='subagent') {toast(error,'failed');return;}
   if(e.command==='browse'){if(sheet==='folders' && (!e.id || e.id===folderRequest)){showFolders(null);panel.append(el('p','error',error));}return;}
   if(['open','get_messages','get_state'].includes(e.command!)){failed(error);return;}
   if(e.command==='artifact' && markdownImageResult(e)) return;
@@ -1541,13 +1539,13 @@ function problem(e: BridgeEvent) {
   if(e.command==='files') return filesResult(e);
   if(e.command?.startsWith('cursor_')) {
     refreshCursorViews();
-    if(e.error) toast(e.error);
+    if(e.error) toast(e.error,'failed');
     return;
   }
   if(e.command==='get_available_models') return liveModels({error:e.error});
   if(e.command==='get_available_thinking_levels') {levels=[];refreshPicker();return;}
   if(e.command==='set_thinking_level') {
-    if(e.id!==quietLevel) toast(error);
+    if(e.id!==quietLevel) toast(error,'failed');
     rpc('get_state');return;
   }
   if(e.command==='set_model') {wantedLevel=null;switching=false;if(pickerOpen()) rpc('get_available_thinking_levels');}
@@ -1565,23 +1563,22 @@ function problem(e: BridgeEvent) {
 // message, or tool output in this transcript, even during a rapid switch.
 function background(e: BridgeEvent) {
   const session=e.session!;
-  const title=recent.find(t=>t.session===session)?.title || 'Another thread';
   if(e.kind==='ready' && e.busy) setRun(session,'Running');
   if(e.kind==='approval') {
-    requests.set(session,e);setRun(session,'Review');toast('Approval needed: '+title);
+    requests.set(session,e);setRun(session,'Review');threadToast(session,'Needs your approval','blocked','Review');
   }
   if(e.kind==='idle' || e.kind==='closed' || (e.kind==='error' && e.command==='prompt')) {
     setRun(session,null,e.aborted?null:e.failed || e.error?'Failed':'Finished');
     if(e.kind==='idle') store('pending:'+session,'');
-    toast((e.aborted?'Stopped':e.failed || e.error?'Failed':'Done')+': '+title);
+    if(e.aborted) threadToast(session,'Stopped');else if(e.failed || e.error) threadToast(session,'Failed','failed');else threadToast(session,'Finished');
   }
-  if(e.kind==='error' && e.command==='decision') toast(`${title}: ${e.error}`);
+  if(e.kind==='error' && e.command==='decision') threadToast(session,e.error!,'failed');
   if(e.kind==='steered') steering.delete(e.id!);
   if(e.kind==='error' && e.command==='steer') {
     const payload=steering.get(e.id!);steering.delete(e.id!);
     const key='draft:'+session;
     if(payload?.message) store(key,[payload.message,localStorage.getItem(key)].filter(Boolean).join('\n'));
-    toast('Direction not queued: '+title);
+    threadToast(session,'Direction not queued','failed');
   }
 }
 window.receive=e=>{
@@ -1590,7 +1587,7 @@ window.receive=e=>{
     const t=e.thread!;
     rememberAgents([t]);
     if(e.busy && !runs.has(t.session)) setRun(t.session,'Running');
-    if(e.busy) toast(`${HARNESSES[agentHarness(t)]} subagent: ${t.title}`);
+    if(e.busy) threadToast(t.session,`${HARNESSES[agentHarness(t)]} subagent started`);
     return;
   }
   if(e.kind==='routines') return routinesChanged();
@@ -1735,7 +1732,7 @@ window.receive=e=>{
       sync();scroll();applyWantedLevel();
       if(first && (busy || first.payload.images && selectedModel?.vision===false)) {
         unqueue();sync();
-        if(!busy) toast('Choose a model that supports images.');
+        if(!busy) toast('Choose a model that supports images.','blocked');
       } else if(first) {
         queued=null;echo=first.node;submit(first.payload);refreshThreadViews();
       }
@@ -1744,7 +1741,7 @@ window.receive=e=>{
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
       approval=e;requests.set(current!.session,e);setRun(current!.session,'Review');updateActivity();
-      if(editorOpen()) toast('Approval needed. Go back to the thread to answer.');break;
+      if(editorOpen()) toast('Needs your approval','blocked',['Review',()=>leaving(()=>{dropEditor();returnToPage({...editorFrom!,chat:true});})]);break;
     case 'steered':steering.delete(e.id!);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'thought':muse(e.body!);break;

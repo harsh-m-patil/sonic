@@ -18,7 +18,7 @@ function githubFiles(body: HTMLElement,pull: GhPull,screen: GhScreen) {
     githubRead<{files: GhFile[]}>('github',{action:'pull_files',number:pull.number,sha:pull.headRefOid,base:pull.baseRefName},e=>{
       if(JSON.stringify(files.list)===JSON.stringify(e.files)) return;
       files.list=e.files;redraw();},
-      error=>{if(files.list) return toast(error);files.error=error;redraw();});
+      error=>{if(files.list) return toast(error,'failed');files.error=error;redraw();});
     githubThreads(pull,screen);
   }
   const files=screen.files!,{list,error}=files;
@@ -109,7 +109,7 @@ function fileRow(file: GhFile,screen: GhScreen,pull: GhPull,{folder,most,count}:
     ticks.set(file.path,on);sync();count();if(on) show(false);
     githubCall('github',{action:'view',number:pull.number,node:pull.id,path:file.path,on},()=>{},error=>{
       if(ticks.get(file.path)===on) {ticks.set(file.path,before);sync();count();}
-      toast(error);
+      toast(error,'failed');
     });
   }
   sync();paint();return {file,box,sync,show};
@@ -143,7 +143,7 @@ function githubPatch(file: GhFile,screen: GhScreen,pull: GhPull) {
   return area;
 }
 const githubWholeFile=(pull: GhPull,path: string)=>new Promise<string>((resolve,reject)=>githubRead<{text: string}>('github',{action:'pull_file',number:pull.number,sha:pull.headRefOid,path},
-  e=>resolve(e.text),error=>{toast(error);reject(Error(error));}));
+  e=>resolve(e.text),error=>{toast(error,'failed');reject(Error(error));}));
 
 // A tap chooses a line, and a tap on a line number stretches the choice to it.
 function githubChoose(screen: GhScreen,file: GhFile,{side,line}: {side: Side; line: number},extend: boolean) {
@@ -153,7 +153,7 @@ function githubChoose(screen: GhScreen,file: GhFile,{side,line}: {side: Side; li
   const near=[...file.patch!.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(([,old,olds='1',now,nows='1'])=>({old:[+old,+old+ +olds],new:[+now,+now+ +nows]}));
   const hunkOf=(line: number)=>near.findIndex(hunk=>line>=hunk[side][0] && line<hunk[side][1]);
   const hunk=hunkOf(line),now=screen.pick?.path===file.path && screen.pick.side===side?screen.pick:null;
-  if(hunk<0) return toast('GitHub only takes comments on lines near a change.');
+  if(hunk<0) return toast('GitHub only takes comments on lines near a change.','blocked');
   if(now && now.line===line && now.end===line) return githubPick(screen,null);
   if(!extend || !now || hunkOf(now.line)!==hunk) return githubPick(screen,{path:file.path,side,line,end:line});
   const text=screen.drafts?.get(draftKey(screen));
@@ -206,7 +206,7 @@ function githubWriteBar(screen: GhScreen) {
       // Something else may be chosen by now.
       if((screen.pick || screen.reply) && draftKey(screen)===key) githubPick(screen,null);
       githubThreads(pull,screen);if(githubOpen() && githubTop()===screen) githubLoad(screen);
-    },error=>{text.readOnly=false;send.disabled=false;toast(error);});
+    },error=>{text.readOnly=false;send.disabled=false;toast(error,'failed');});
   }
   line.append(text,send);bar.append(quote,line);dock.after(bar);githubReveal();
 }
@@ -225,7 +225,7 @@ function githubThreads(pull: GhPull,screen: GhScreen) {
     const now=JSON.stringify([e.threads,e.viewed]);if(files.said===now) return;
     files.said=now;files.threads=e.threads;files.viewed=new Set(e.viewed);
     if(githubOpen() && githubTop()===screen && screen.tab==='files' && files.list) screen.onThreads?.();
-  },error=>{if(githubTop()===screen && screen.tab==='files') toast('Couldn’t load the comments. '+error);});
+  },error=>{if(githubTop()===screen && screen.tab==='files') toast('Couldn’t load the comments. '+error,'failed');});
 }
 // One line under the code: who, how it starts and when. A tap shows the whole thread.
 function githubThread(thread: GhThread,pull: GhPull,screen: GhScreen) {
@@ -259,7 +259,7 @@ function githubThread(thread: GhThread,pull: GhPull,screen: GhScreen) {
       const settle=link(resolved?'Reopen':'Resolve',()=>{
         settle.disabled=true;
         githubCall('github',{action:'resolve',number:pull.number,thread:thread.id,on:!resolved},()=>{if(!resolved) unfolded.delete(thread.id);githubThreads(pull,screen);},
-          error=>{settle.disabled=false;toast(error);});
+          error=>{settle.disabled=false;toast(error,'failed');});
       });
       actions.append(settle);
     }

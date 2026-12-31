@@ -7,7 +7,7 @@ let saving: {id: string; then?: (()=>unknown) | null; body: string} | null=null;
 const editorOpen=()=>!$('editor').hidden;
 // target: {path, old, line, side, diff, back} or, from Git changes, {files, index, diff, back}.
 function openEditor(target: EditorTarget) {
-  if(phase!=='ready') return toast('Wait for the thread to open, then try again.');
+  if(phase!=='ready') return toast('Wait for the thread to open, then try again.','blocked');
   if(!editorOpen()) editorFrom=leavingPage();
   close();dropEditor();
   const file=target.files?.[target.index!] || target;
@@ -210,7 +210,7 @@ function keepUnsaved() {
 }
 function editFile() {
   if(!code) return;
-  if(opened!.locked) return toast(opened!.locked);
+  if(opened!.locked) return toast(opened!.locked,'blocked');
   const line=choice?.side==='new'?choice.line:undefined,redraw=opened!.conflicts;
   opened!.editing=true;dropChoice();paintEditor();
   if(redraw) return drawCode(code.text(),{line}).then(()=>{if(opened?.editing) code?.focus!();});
@@ -233,7 +233,7 @@ function saveResult(e: BridgeEvent) {
   if(!opened || !code) return;
   if(e.error || e.conflict) {
     code.setEditable(!!opened.editing);paintEditor();
-    if(e.error) return toast(e.error);
+    if(e.error) return toast(e.error,'failed');
     modal('confirm','File changed');
     panel.append(el('p','',`${base(opened.path)} was changed by an agent or another app after you opened it.`),
       button('Replace it with my version',()=>{close();saveEditor({then,force:true});},'primary'),

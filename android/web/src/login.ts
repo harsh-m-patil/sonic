@@ -86,7 +86,7 @@ function loginPrompt({id,prompt,link}: LoginPrompt) {
   const submit=()=>{
     const value=input.value.trim();
     if(!value && (manual || secret)) {input.focus();return;}
-    if(value.length>16384) return toast('Value too long.');
+    if(value.length>16384) return toast('Value too long.','blocked');
     input.value='';answer(value);
   };
   input.onkeydown=e=>{if(e.key==='Enter') {e.preventDefault();submit();}};

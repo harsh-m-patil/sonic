@@ -36,7 +36,7 @@ function reviewChanges(files: ChangedFile[],at=0) {
 }
 const reviewCalls=new Map<string, {source: ReviewSource; file: ReviewFile}>(); // Request -> the file in the list that is waiting for it.
 function openReview(source: ReviewSource) {
-  if(phase!=='ready') return toast('Wait for the thread to open, then try again.');
+  if(phase!=='ready') return toast('Wait for the thread to open, then try again.','blocked');
   if(!editorOpen()) editorFrom=leavingPage();
   close();dropEditor();
   opened={review:source,path:'',at:0};

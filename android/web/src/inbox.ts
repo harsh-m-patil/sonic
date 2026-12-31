@@ -316,7 +316,7 @@ function newProject(quick: boolean | undefined=false,values: {name: string; url:
   },'primary');
   const archive=button('Import a ZIP instead',()=>{
     if(creating || !name.value.trim()) return;
-    if(runs.size) return toast('Wait for active tasks to finish before importing.');
+    if(runs.size) return toast('Wait for active tasks to finish before importing.','blocked');
     creating={name:name.value.trim(),url:'',quick,id:String(++seq),archive:true};
     message.hidden=true;update();Device.importZip(creating.id,creating.name);
   });
@@ -353,7 +353,7 @@ function projectResult(e: BridgeEvent) {
   const request=creating;creating=null;
   const error=e.error || (!inProjects(e.cwd) || e.cwd===home?'Could not create this project.':'');
   if(error) {
-    if(sheet==='newProject') newProject(request.quick,request,error);else toast(error);
+    if(sheet==='newProject') newProject(request.quick,request,error);else toast(error,'failed');
     return;
   }
   setPinned(e.cwd!,true);refreshFolders();
@@ -508,7 +508,7 @@ function pinThread(t: Thread) {
 }
 // Subagents settle with their parent. Ones settled earlier keep their own time.
 function settleThread(t: Thread) {
-  if(threadWorking(t)) return toast('Wait for this thread and its subagents to finish before settling.');
+  if(threadWorking(t)) return toast('Wait for this thread and its subagents to finish before settling.','blocked');
   changeThread('Thread settled.',()=>{
     const time=Date.now();
     delete t.pinnedAt;
@@ -518,8 +518,8 @@ function settleThread(t: Thread) {
   });
 }
 function snoozeThread(t: Thread,until: number) {
-  if(runs.get(t.session)==='Review') return toast('Answer the approval before snoozing.');
-  if(!(until>Date.now())) return toast('Choose a time in the future.');
+  if(runs.get(t.session)==='Review') return toast('Answer the approval before snoozing.','blocked');
+  if(!(until>Date.now())) return toast('Choose a time in the future.','blocked');
   changeThread('Thread snoozed.',()=>{t.snoozedAt=Date.now();t.snoozedUntil=until;delete t.settledAt;});
 }
 function snoozePresets(now=new Date()) {
@@ -543,7 +543,7 @@ function showSnooze(t: Thread) {
 }
 // Subagents are archived with their parent.
 function archiveThread(t: Thread) {
-  if(threadWorking(t)) return toast('Wait for this thread and its subagents to finish before archiving.');
+  if(threadWorking(t)) return toast('Wait for this thread and its subagents to finish before archiving.','blocked');
   const family=subtree(t).filter(row=>!row.archivedAt),time=Date.now(),results=family.map(row=>row.result);
   for(const row of family) {row.archivedAt=time;delete row.result;}
   close();
@@ -553,11 +553,11 @@ function archiveThread(t: Thread) {
     projects();
   }
   refreshThreadViews();
-  toast('Thread archived.',()=>{
+  toast('Thread archived.','done',['Undo',()=>{
     if(t.archivedAt!==time) return;
     family.forEach((row,i)=>{if(results[i] && row.archivedAt===time) row.result=results[i];});
     unarchiveThread(t);
-  });
+  }]);
 }
 const calmMotion=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 // Follows the finger sideways and leaves vertical scrolling alone. `drop` gets the
@@ -607,7 +607,7 @@ function swipeToArchive(item: HTMLElement,t: Thread) {
     const far=Math.abs(dx)>=88 && toward>-.2 || Math.abs(dx)>24 && toward>.5;
     if(!far || threadWorking(t)) {
       item.style.transform='';
-      if(far) toast('Wait for this thread and its subagents to finish before archiving.');
+      if(far) toast('Wait for this thread and its subagents to finish before archiving.','blocked');
       return;
     }
     if(calmMotion()) return archiveThread(t);
@@ -693,11 +693,11 @@ function inboxDictation(e: BridgeEvent) {
   // Negative epochs distinguish speech from chat attachments, even when the
   // selected thread keeps running behind the inbox.
   if(e.epoch!==-epoch-1 || $('projects').hidden) return;
-  if(e.error) toast(e.error);
+  if(e.error) toast(e.error,'failed');
   if(e.text) {
     const field=$('quickDraft');
     const text=[field.value,e.text].filter(Boolean).join(' ');
-    if(text.length>64000) return toast('Message would exceed 64,000 characters.');
+    if(text.length>64000) return toast('Message would exceed 64,000 characters.','blocked');
     field.value=text;
     updateQuickDraft();field.focus();
   }

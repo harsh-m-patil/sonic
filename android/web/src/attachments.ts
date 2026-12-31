@@ -71,14 +71,14 @@ function pasteClipboard() {if(beginImport()) Device.paste(epoch);}
 function attachmentResult(e: Partial<BridgeEvent>) {
   if(!importing || e.epoch!==epoch) return;
   importing=false;
-  if(e.error) toast(e.error);
+  if(e.error) toast(e.error,'failed');
   if(e.text) {
     const start=draft.selectionStart,end=draft.selectionEnd;
-    if(draft.value.length-(end-start)+e.text.length>64000) toast('Message would exceed 64,000 characters.');
+    if(draft.value.length-(end-start)+e.text.length>64000) toast('Message would exceed 64,000 characters.','blocked');
     else {draft.setRangeText(e.text,start,end,'end');persistDraft();draft.focus();}
   }
   if(e.data) {
-    if(images.length>=imageLimit) toast('Attach up to three images per message.');
+    if(images.length>=imageLimit) toast('Attach up to three images per message.','blocked');
     else {
       const image={type:'image',mimeType:'image/jpeg',data:e.data};
       images.push(image);rpc('store_image',{image});
@@ -89,9 +89,9 @@ function attachmentResult(e: Partial<BridgeEvent>) {
 // Called by Android when the keyboard inserts an image. A nonnegative epoch
 // accepts it; the image then arrives through attachmentResult.
 window.keyboardImage=()=>{
-  if(document.activeElement!==draft) {toast('Open a thread to paste an image.');return -1;}
-  if(images.length>=imageLimit) {toast('Attach up to three images per message.');return -1;}
-  if(!beginImport()) {toast('Could not add the image yet. Try again in a moment.');return -1;}
+  if(document.activeElement!==draft) {toast('Open a thread to paste an image.','blocked');return -1;}
+  if(images.length>=imageLimit) {toast('Attach up to three images per message.','blocked');return -1;}
+  if(!beginImport()) {toast('Could not add the image yet. Try again in a moment.','failed');return -1;}
   return epoch;
 };
 function setupAttachments() {
@@ -114,7 +114,7 @@ function setupAttachments() {
       return;
     }
     event.preventDefault();
-    if(images.length>=imageLimit) return toast('Attach up to three images per message.');
+    if(images.length>=imageLimit) return toast('Attach up to three images per message.','blocked');
     if(!beginImport()) return;
     const target=epoch;
     let bitmap;

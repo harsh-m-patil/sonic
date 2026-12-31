@@ -110,7 +110,7 @@ function showRoutine(id: string) {
   const routine=loadRoutines().find(r=>r.id===id);
   if(!routine) return showRoutines();
   routineDetailId=id;modal('routine',routine.name);
-  const act=(problem: string)=>{if(problem) toast(problem);else showRoutine(id);};
+  const act=(problem: string)=>{if(problem) toast(problem,'failed');else showRoutine(id);};
   panel.append(el('p','settings-note',`${scheduleLabel(routine)} · ${nextLabel(routine)}`),
     el('p','path',`${pathLabel(routine.cwd)} · ${[HARNESSES[routine.harness],routine.model?.name].filter(Boolean).join(' · ')}`),
     el('p','routine-prompt',routine.prompt),

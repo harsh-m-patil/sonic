@@ -46,7 +46,7 @@ async function openTerminal(cwd: string) {
   if(!terminal) {
     try {await loadGhostty();}
     catch(err) {
-      if(terminalOpen()) {toast((err as Error).message);leaveTerminal();}
+      if(terminalOpen()) {toast((err as Error).message,'failed');leaveTerminal();}
       return;
     }
     if(!terminalOpen()) return;
@@ -75,7 +75,7 @@ function leaveTerminal() {
 function terminalEvent(e: BridgeEvent) {
   if(e.id!==terminalView) return;
   if(e.kind!=='terminal') {
-    if(e.error) toast(e.error);
+    if(e.error) toast(e.error,'failed');
     if(e.kind==='terminal_exit' || e.command==='terminal_open') {terminalView='';leaveTerminal();}
     return;
   }
@@ -104,7 +104,7 @@ function typeTerminal(data: string) {
 }
 function pasteTerminal(e: BridgeEvent) {
   if(!terminalOpen()) return;
-  if(e.text) terminal.paste(e.text);else toast(e.data?'Copy text first.':e.error || 'Copy text first.');
+  if(e.text) terminal.paste(e.text);else toast(e.data?'Copy text first.':e.error || 'Copy text first.','blocked');
 }
 // For selecting across many screens, show the output as a page.
 function copyTerminal() {

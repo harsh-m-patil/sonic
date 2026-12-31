@@ -752,11 +752,36 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 [data-view=threads] .search-field input {border-radius:var(--pill)}
 [data-view=threads] .threads .row {scroll-margin-top:56px}
 
-#toast {position:fixed;z-index:5;bottom:max(24px,env(safe-area-inset-bottom));left:50%;transform:translate(-50%,12px);opacity:0;pointer-events:none;padding:10px 16px;max-width:90%;width:max-content;text-align:center;overflow-wrap:anywhere;font-size:.875rem;border-radius:var(--radius);color:var(--bg);background:var(--ink);transition:transform 160ms var(--ease),opacity 160ms var(--ease)}
-#toast.action {display:flex;align-items:center;gap:4px;padding-block:0;padding-right:4px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 72px)}
-#toast.action.show {pointer-events:auto}
-#toast button {color:inherit;font-weight:650;text-decoration:underline;text-underline-offset:3px}
-#toast.show {transform:translate(-50%,0);opacity:1}
+/* A message slides out from behind the composer and makes room for itself.
+   Its lower edge, --tuck, stays behind. */
+#composer,#quickComposer {position:relative;z-index:1}
+#toast {--rise:0px;--pull:0px;--tuck:20px;position:relative;height:var(--tuck);margin:0 14px calc(var(--tuck)*-1);overflow:hidden;visibility:hidden;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:18px 18px 0 0;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);transition:height 260ms var(--ease),margin-top 260ms var(--ease),opacity 180ms var(--ease),transform 260ms var(--ease),visibility 0s 260ms}
+#toast.show {height:calc(var(--rise) + var(--tuck) - min(var(--pull),var(--rise)));visibility:visible;transition-delay:0s}
+#toast.brief.show {margin-top:calc(min(var(--pull),var(--rise)) - var(--rise))}
+#toast.held {transition:none}
+#toast[data-kind=failed] {background:color-mix(in srgb,var(--failed) 9%,var(--panel))}
+.toast-card {position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:12px;min-height:52px;padding:7px 8px 7px 14px;animation:toast-in 200ms var(--ease)}
+.toast-card>svg {flex:none;width:18px;height:18px;color:var(--tone)}
+.toast-card>.agent-mark {flex:none}
+#toast .agent-mark>svg[data-tone] {background:var(--panel)}
+.toast-words {flex:1;min-width:0;line-height:1.35}
+.toast-words b {display:block;font-size:.875rem;font-weight:550;letter-spacing:-.01em;overflow-wrap:anywhere}
+.toast-words small {display:block;margin:1px 0 0;font-size:.8125rem;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toast-act {position:relative;flex:none;min-height:36px;padding:0 14px;border-radius:var(--pill);font-size:.8125rem;font-weight:600;background:var(--raised)}
+.toast-act::after {content:'';position:absolute;inset:-6px -8px}
+.brief .toast-card {min-height:34px;gap:8px;padding:4px 14px}
+.brief .toast-card>svg {width:15px;height:15px}
+.brief .toast-words b {font-size:.8125rem;font-weight:500;color:var(--dim)}
+/* Never over something to answer, or the way back down. */
+:is(#approval,#chatProvider):not([hidden])~#toast.brief {margin-top:0}
+footer:has(>#toast.brief.show) #latest {bottom:calc(100% + 42px)}
+#toast.loose {position:fixed;z-index:5;inset:auto 12px var(--floor,max(24px,env(safe-area-inset-bottom)));width:max-content;max-width:min(480px,calc(100% - 24px));height:auto;margin:0 auto;border-radius:18px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line),0 8px 24px #0004;opacity:0;transform:translateY(12px)}
+#toast.loose.show {opacity:1;transform:translateY(var(--pull))}
+.loose .toast-card {position:static}
+.loose .toast-act {background:var(--panel)}
+#toast.loose .agent-mark>svg[data-tone] {background:var(--raised)}
+#toastSaid {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@keyframes toast-in {from {opacity:0;transform:translateY(4px)}}
 button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
 @media (hover:hover) and (pointer:fine) {
   .row:enabled:hover,header button:enabled:hover {background-color:var(--pressed)}
@@ -819,7 +844,8 @@ button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
   #sheet,.open #sheet {transform:none;transition:opacity 120ms var(--ease);opacity:0}
   .open #sheet {opacity:1}
   #veil[data-view=options] #sheet {transform:none}
-  #toast {transform:translate(-50%,0);transition-property:opacity}
+  #toast,#toast.loose {transition:opacity 120ms var(--ease);transform:none}
+  .toast-card {animation:none}
   .fold-body,.fold-head svg {transition:none}
 }
 @media (prefers-contrast:more) {
@@ -915,7 +941,7 @@ html.keyboard *,html.keyboard *::before {transition:none!important}
 @keyframes routine-in {from {opacity:0;transform:translateY(6px)}}
 
 /* GitHub. States use GitHub's own colors: --tone for icons and text, --fill behind white. */
-[data-tone] {--tone:var(--gh-draft);--fill:var(--gh-draft-fill)}
+:where([data-tone]) {--tone:var(--gh-draft);--fill:var(--gh-draft-fill)}
 [data-tone=open],[data-tone=passed] {--tone:var(--gh-open);--fill:var(--gh-open-fill)}
 [data-tone=merged],[data-tone=completed] {--tone:var(--gh-merged);--fill:var(--gh-merged-fill)}
 [data-tone=closed],[data-tone=failed] {--tone:var(--gh-closed);--fill:var(--gh-closed-fill)}
