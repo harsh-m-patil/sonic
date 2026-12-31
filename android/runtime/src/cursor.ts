@@ -184,7 +184,7 @@ export const listCursorModels = (Cursor: CursorClient, apiKey: string) => attemp
 const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: CursorOpenDeps) => Effect.gen(function*() {
   const {cwd, session} = thread;
   const {format, cursorAuth, home} = deps;
-  const apiKey = yield* attempt(() => cursorAuth.requireApiKey());
+  const apiKey = yield* cursorAuth.requireApiKey;
   const {Agent, Cursor} = yield* loadCursorSdkEffect;
   const {SqliteLocalAgentStore} = yield* loadSqliteStore;
   const meta = (yield* readMeta(dir, session)) as CursorMeta;

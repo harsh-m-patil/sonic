@@ -204,7 +204,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     if (closing || stopping) return own.close();
     acp = own;
     yield* Effect.gen(function*() {
-      if (thread.tools.length) endpoint ??= yield* attempt(() => subagentEndpoint(thread.tools));
+      if (thread.tools.length) endpoint ??= yield* subagentEndpoint(thread.tools);
       const params = {
         cwd,
         mcpServers: endpoint ? [{type: 'http', name: 'sonic', url: endpoint.url,

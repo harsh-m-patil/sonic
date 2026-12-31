@@ -92,14 +92,11 @@ const loadMode = (dir: string, thread: BridgeThread, harness: string, wanted: st
   if (!approvals && APPROVAL_MODES.includes(wanted)) yield* saveMode(dir, thread, wanted as string);
   thread.mode = approvalMode(approvals || wanted, harness) as ApprovalMode;
 }).pipe(trapped);
-const changeModeEffect = (dir: string, thread: BridgeThread, mode: string | undefined) => Effect.gen(function*() {
+export const changeMode = (dir: string, thread: BridgeThread, mode: string | undefined) => Effect.gen(function*() {
   if (!APPROVAL_MODES.includes(mode) || approvalMode(mode, thread.harness) !== mode) return yield* fail('This harness does not support that approval mode.');
   yield* attempt(async () => thread.applyMode?.(mode as ApprovalMode));
   yield* saveMode(dir, thread, mode as string);
 });
-export function changeMode(dir: string, thread: BridgeThread, mode: string | undefined): Promise<void> {
-  return Effect.runPromise(changeModeEffect(dir, thread, mode));
-}
 
 // An edit as the approval card shows it: the file, then what changes, as [before, after] pairs or a ready diff.
 export function editReview(cwd: string, file: unknown, edits: string | (readonly [unknown, unknown])[]): {title: string; action: boolean; grant: string; body: string} {
@@ -135,20 +132,17 @@ export function openHarness(dir: string, thread: BridgeThread, emit: Emit, launc
 
 // Loads what opening a thread will need, while the user is still in the Inbox. Never
 // installs or starts anything.
-const preloadHarnessEffect = (harness: string | undefined) => Effect.gen(function*() {
+export const preloadHarness = (harness: string | undefined) => Effect.gen(function*() {
   if (!enabledHarnesses().includes(harness as string)) return;
   if (harness === 'pi') yield* attempt(() => loadEngine());
   else if (harness === 'claude' && claudeCommand() && claudeSdkInstalled()) yield* loadClaudeSdkEffect;
   else if (harness === 'cursor' && cursorSdkInstalled()) yield* loadCursorSdkEffect;
 });
-export function preloadHarness(harness: string | undefined): Promise<void> {
-  return Effect.runPromise(preloadHarnessEffect(harness));
-}
 
 // The picker lists a harness's models before any thread is opened with it.
 // Share one request per harness so repeated taps can't install or start it twice.
 const listings = new Map<string, Effect.Effect<ModelInfo[], Error>>();
-const listHarnessModelsEffect = (harness: string, deps: BridgeModelLists) => Effect.gen(function*() {
+export const listHarnessModels = (harness: string, deps: BridgeModelLists) => Effect.gen(function*() {
   if (!HARNESSES.has(harness)) return yield* fail('Unknown harness');
   yield* requireAvailable(harness);
   let listing = listings.get(harness);
@@ -159,8 +153,5 @@ const listHarnessModelsEffect = (harness: string, deps: BridgeModelLists) => Eff
   }
   return yield* listing;
 });
-export function listHarnessModels(harness: string, deps: BridgeModelLists): Promise<ModelInfo[]> {
-  return Effect.runPromise(listHarnessModelsEffect(harness, deps));
-}
 
 // Appended to bridge.cjs in the Termux bundle (no CommonJS loader).

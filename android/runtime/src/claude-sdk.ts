@@ -228,9 +228,6 @@ export function claudeSetup({action}: {action?: string}, report: SetupReport): P
 
 export const loadClaudeSdkEffect = ensureClaude.pipe(
   Effect.andThen(Effect.suspend(() => importModule<ClaudeSdk>(path.join(claudeSdkDir(), 'sdk.mjs')))));
-function loadClaudeSdk(): Promise<ClaudeSdk> {
-  return Effect.runPromise(loadClaudeSdkEffect);
-}
 
 // Move an older ~/sonic out of sight, with its sign-ins. People also keep projects
 // under that name, so take the rest only when everything in it is Sonic's.

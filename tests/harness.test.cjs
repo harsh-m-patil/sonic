@@ -17,7 +17,7 @@ const harnessSource = [read('effect.js'), read('sonic-path.ts'), read('harness.t
 let embedded = false;
 const process_ = {env: {HOME: dir, get SONIC_EMBEDDED() {return embedded ? '1' : '';}}};
 const sandbox = {fs, path, process: process_, setTimeout, clearTimeout, exports: {}};
-vm.runInNewContext(`${harnessSource}\nconst run=effect=>(...args)=>Effect.runSync(effect(...args));Object.assign(exports,{readMeta:run(readMeta),writeMeta:run(writeMeta),resolveHarness:run(resolveHarness),loadMode:run(loadMode),approvalMode,mustAsk,changeMode,editReview});`, sandbox);
+vm.runInNewContext(`${harnessSource}\nconst run=effect=>(...args)=>Effect.runSync(effect(...args));Object.assign(exports,{readMeta:run(readMeta),writeMeta:run(writeMeta),resolveHarness:run(resolveHarness),loadMode:run(loadMode),approvalMode,mustAsk,changeMode:(...args)=>Effect.runPromise(changeMode(...args)),editReview});`, sandbox);
 const {readMeta, writeMeta, resolveHarness} = sandbox.exports;
 
 test('stored threads without metadata fall back to Pi and keep an explicit harness', () => {

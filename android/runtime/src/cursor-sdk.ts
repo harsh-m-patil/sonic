@@ -31,6 +31,3 @@ export const loadCursorSdkEffect = Effect.gen(function*() {
   return yield* importModule<CursorSdk>(cursorSdkEntry('index.js')).pipe(
     Effect.catch(err => fail('Could not load the Cursor SDK. Check network access, then try again. '+err.message, err)));
 });
-function loadCursorSdk(): Promise<CursorSdk> {
-  return Effect.runPromise(loadCursorSdkEffect);
-}

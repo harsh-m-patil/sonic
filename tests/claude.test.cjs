@@ -50,7 +50,7 @@ async function setup(t, {env = {}, install = true, platform = 'linux', fetch, ap
   write('pocket/x', '');
   const process_ = {...process, env: {HOME: home, PREFIX: path.join(home, 'usr'), PATH: '', ...env}, platform, arch: 'arm64', argv: process.argv};
   const api = new Function('require', 'process', 'fetch', source+
-    ';return {openHarness,changeMode,openClaude,listClaudeModels,claudeLaunch,moveSonicHome,resumeDownload,ensureOpencodeCliInstalled,claudeSetup,claudeCommand,claudeHistory,format:{message,text,tool,result,tokens,model}};')(require, process_, fetch);
+    ';return {openHarness,changeMode:(...args)=>Effect.runPromise(changeMode(...args)),openClaude,listClaudeModels,claudeLaunch,moveSonicHome,resumeDownload,ensureOpencodeCliInstalled,claudeSetup,claudeCommand,claudeHistory,format:{message,text,tool,result,tokens,model}};')(require, process_, fetch);
   const sdk = await import(require('node:url').pathToFileURL(entry).href);
   const events = [];
   const dir = path.join(home, 'pocket'), opened = [];

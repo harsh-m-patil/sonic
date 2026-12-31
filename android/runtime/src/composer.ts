@@ -47,16 +47,13 @@ function scanSkills(harness: string, cwd: string): ComposerSkill[] {
 
 const composerOffers = (thread: BridgeThread) => thread.offers ? attempt(async () => thread.offers!()) :
   Effect.sync((): ComposerOffers => ({skills: scanSkills(thread.harness, thread.cwd), commands: []}));
-const listOffersEffect = (thread: BridgeThread) => composerOffers(thread).pipe(Effect.map(({skills, commands}) => {
+export const listOffers = (thread: BridgeThread) => composerOffers(thread).pipe(Effect.map(({skills, commands}) => {
   const brief = <T extends ComposerCommand>(list: T[]) => list.filter(item => !/\s/.test(item.name)).map(({name, description}) => ({name, description: String(description || '').slice(0, 200)}));
   return {skills: brief(skills), commands: brief(commands)};
 }));
-export function listOffers(thread: BridgeThread) {
-  return Effect.runPromise(listOffersEffect(thread));
-}
 
 // The model gets the skills after the message. visibleText() hides them from the transcript.
-const withSkillsEffect = (thread: BridgeThread, message: string, names: string[] | undefined) => Effect.gen(function*() {
+export const withSkills = (thread: BridgeThread, message: string, names: string[] | undefined) => Effect.gen(function*() {
   if (!Array.isArray(names) || names.length > 20 || !names.every(name => typeof name === 'string')) return yield* fail('Invalid skills');
   let note: string;
   if (thread.harness === 'claude') {
@@ -76,9 +73,6 @@ const withSkillsEffect = (thread: BridgeThread, message: string, names: string[]
   }
   return `${message}\n\n<sonic-skills>\n${note}\n</sonic-skills>`;
 });
-export function withSkills(thread: BridgeThread, message: string, names: string[] | undefined): Promise<string> {
-  return Effect.runPromise(withSkillsEffect(thread, message, names));
-}
 export const visibleText = (body: string) => body.replace(SKILL_NOTE, '');
 
 // Folders without Git, or that Git can't list. Hidden folders are skipped and links are not followed.
@@ -103,13 +97,10 @@ const listFiles = (cwd: string) => Effect.gen(function*() {
   return [...files, ...[...folders].map(dir => dir+'/')].map(file => ({file, depth: depth(file.replace(/\/$/, ''))}))
     .sort((a, b) => a.depth-b.depth || (a.file < b.file ? -1 : 1)).map(row => row.file);
 });
-const findFilesEffect = (thread: BridgeThread, query: unknown) => Effect.gen(function*() {
+export const findFiles = (thread: BridgeThread, query: unknown) => Effect.gen(function*() {
   if (typeof query !== 'string' || query.length > 200) return yield* fail('Invalid search');
   // Typing sends a search per letter. Agents add files, so don't keep the list for long.
   if (!thread.files || Date.now()-thread.files.time > 10_000) thread.files = {time: Date.now(), list: Effect.runPromise(listFiles(thread.cwd))};
   const found = thread.files.list, list = yield* attempt(() => found);
   return {files: fuzzyFilter(query, list, (file: string) => file, 60).filter((file: string) => fs.existsSync(path.join(thread.cwd, file))).slice(0, 40)};
 });
-export function findFiles(thread: BridgeThread, query: unknown) {
-  return Effect.runPromise(findFilesEffect(thread, query));
-}

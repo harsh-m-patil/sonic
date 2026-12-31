@@ -381,7 +381,7 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
         case 'get_state':return state();
         case 'subagent': {
           if(!current) return yield* fail('Select a model first.');
-          return yield* attempt(()=>manualSubagent(Effect.runPromise(delegate([subagentRequest(req)],{model:model(current),level}))));
+          return yield* manualSubagent(delegate([subagentRequest(req)],{model:model(current),level}));
         }
         case 'get_available_models':return emit({kind:'models',models:yield* listedModels(models,login)});
         case 'get_available_thinking_levels':return emit({kind:'levels',levels:levels()});

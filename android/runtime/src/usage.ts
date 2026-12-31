@@ -162,7 +162,7 @@ const usageRows = (source: UsageSource, since: number) => Effect.gen(function*()
 // `starts` holds the phone's local midnights, oldest first. Returns one row per
 // day, harness and model. Each session is counted once, on its last active day,
 // so adding up the days of any range that ends today gives its sessions.
-const usageReportEffect = ({starts}: SonicRequest & {starts?: number[]}) => Effect.gen(function*() {
+export const usageReport = ({starts}: SonicRequest & {starts?: number[]}) => Effect.gen(function*() {
   if (!Array.isArray(starts) || !starts.length || starts.length > 400 || !starts.every(Number.isFinite)) return yield* fail('Invalid range');
   const pricing = yield* Effect.forkChild(loadPrices, {startImmediately: true}), replies = new Map<string, UsageRawRow>();
   let skipped = 0;
@@ -204,4 +204,3 @@ const usageReportEffect = ({starts}: SonicRequest & {starts?: number[]}) => Effe
   }
   return {rows: [...days.values()], sessions, priced: !!prices, skipped};
 });
-export const usageReport = (request: SonicRequest & {starts?: number[]}) => Effect.runPromise(usageReportEffect(request));

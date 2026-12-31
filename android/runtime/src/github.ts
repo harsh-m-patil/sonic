@@ -84,7 +84,7 @@ const githubQuery = <T>(query: string, variables: object) => Effect.gen(function
 });
 
 // Settings. The token itself is never sent back.
-const githubAccountEffect = ({action, value}: BridgeRequest) => Effect.gen(function*() {
+export const githubAccount = ({action, value}: BridgeRequest) => Effect.gen(function*() {
   githubCli = null;
   if (action === 'save') {
     const token = String(value || '').trim();
@@ -99,7 +99,6 @@ const githubAccountEffect = ({action, value}: BridgeRequest) => Effect.gen(funct
   return {account: {login, source: credential.source}};
 });
 
-export const githubAccount = (request: BridgeRequest): Promise<object> => Effect.runPromise(githubAccountEffect(request));
 
 function parseGithubUrl(url: string): GithubRepoName | null {
   const match = /^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/(?:[^@/]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|(?:[^@/]+@)?github\.com:\/?)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(url);

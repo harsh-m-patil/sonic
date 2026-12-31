@@ -166,7 +166,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
   // OpenCode forgets added servers when it restarts or a folder goes idle. Adding again is free.
   const offerSubagents = (client: OpencodeClient) => Effect.gen(function*() {
     if (!thread.tools.length) return;
-    endpoint ??= yield* attempt(() => subagentEndpoint(thread.tools));
+    endpoint ??= yield* subagentEndpoint(thread.tools);
     const {url, headers} = endpoint;
     // An external server may not reach this one. The thread still works without subagents.
     yield* attempt(() => client.experimental.mcp.add({server: mcpName, location, config: {

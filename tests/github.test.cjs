@@ -33,7 +33,7 @@ function setup(t, routes = {}, {env = {}, gh} = {}) {
   const bridge = read('bridge.ts'), part = (from, to) => bridge.slice(bridge.indexOf(from), bridge.indexOf(to));
   vm.runInNewContext(`${read('effect.js')}\n${read('sonic-path.ts')}\n${part('function git(', 'const editorLimit')}\n${read('github-cache.ts')}
 ${read('github.ts')}
-    Object.assign(globalThis, {githubAccount, githubAnswer, githubCredential: () => Effect.runPromise(githubCredential()), parseGithubUrl});`, context);
+    Object.assign(globalThis, {githubAccount: request => Effect.runPromise(githubAccount(request)), githubAnswer: (...args) => Effect.runPromise(githubAnswer(...args)), githubCredential: () => Effect.runPromise(githubCredential()), parseGithubUrl});`, context);
   const git = (...args) => execFileSync(real, args, {cwd, env: environment, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
   const thread = {cwd, isBusy: () => false};
   // Every answer to a request, and the last one. `quiet` leaves out the reads that follow the first page.
