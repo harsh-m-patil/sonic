@@ -211,6 +211,7 @@ const SETTINGS_PAGES: Record<string, {title(): string; render(): (Node | string)
     ...(termuxRuntime()?[settingsNote('Only Claude has Auto. Others use Accept edits.')]:[])]},
   github:{title:()=>'GitHub',render:()=>githubPage()},
   usage:{title:()=>'Usage',render:()=>usagePage()},
+  widgets:{title:()=>'Widgets',render:()=>widgetsPage()},
   appearance:{title:()=>'Appearance',render:()=>appearancePage()},
   voice:{title:()=>'Voice input',render:()=>voicePage()},
   voiceLanguages:{title:()=>'Language',parent:'voice',render:()=>voiceLanguagesPage()},
@@ -275,7 +276,7 @@ function settingsHub() {
       ...(standalone()?[settingsLink('layers','Model provider','',provider || 'Not connected',manageProvider)]:[]),
       settingsPageLink('agents','promptIcon'),settingsPageLink('approvals','shield','',APPROVALS[defaultApprovals()]![0]),
       ...(termuxRuntime()?[suggestionsRow()]:[]),...(globalThis.Device?.routines?[routinesRow()]:[]),
-      settingsPageLink('github','provider-github','',githubStatus()),settingsPageLink('usage','chartIcon')),
+      settingsPageLink('github','provider-github','',githubStatus()),settingsPageLink('usage','chartIcon'),...(globalThis.Device?.customWidgets?[settingsPageLink('widgets','panel','',String(customWidgets().length || ''))]:[])),
     settingsCaption('App'),settingsGroup(...(speechOnPhone()?[settingsPageLink('voice','mic','',voiceSummary())]:[]),settingsPageLink('appearance','appearance','',appearanceNote),notificationRow(),keepAwakeRow()),
     settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),reportRow(),plainRow('help','Version','',appVersion()))];
 }
@@ -290,6 +291,7 @@ function settingsMatches(query: string) {
     ...(globalThis.Device?.routines?[['Routines','schedule scheduled cron recurring automation',openRoutines] as SettingMatch]:[]),
     ['GitHub','token account pull requests issues gh source control',open('github')],
     ['Usage','tokens cost price spend stats sessions models limits quota plan reset',open('usage')],
+    ...(globalThis.Device?.customWidgets?[['Widgets','home screen custom agent launcher',open('widgets')] as SettingMatch]:[]),
     ...(speechOnPhone()?[['Voice input','dictation microphone speech recognition offline language tinyasr download',open('voice')] as SettingMatch]:[]),
     ['Theme','appearance dark light system color colour',open('appearance')],
     ['Code theme','syntax highlight github vscode tokyo night one atom catppuccin dracula editor',open('appearance')],

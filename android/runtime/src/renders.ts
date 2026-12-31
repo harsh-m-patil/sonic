@@ -8,8 +8,8 @@ import {createHash, fs, path, randomUUID} from './runtime-prelude.ts';
 import {attemptSync, fail, parentStopped, trapped} from './sonic-path.ts';
 
 const RENDER_SOURCE = 512*1024, RENDER_LIMIT = 3*1024*1024; // Before and after pictures are embedded.
-export const RENDER_NOTE = ' When a chart, diagram, table or mockup would explain something better than text, or the user asks for a visual, write a self-contained HTML file, check it with `html_preview`, then show it in the conversation with `html_render`. Never start a server for it.';
-const renderDir = path.join(process.env.HOME!, '.pi', 'pocket', 'renders');
+export const RENDER_NOTE = ' When a chart, diagram, table or mockup would explain something better than text, or the user asks for a visual, write a self-contained HTML file, check it with `html_preview`, then show it in the conversation with `html_render`. Never start a server for it. When the user asks for a home screen widget, make it with `widget_publish`.';
+const renderDir = path.join(process.env.HOME!, '.pi', 'pocket', 'renders'), widgetDir = path.join(process.env.HOME!, '.pi', 'pocket', 'widgets');
 
 // Asks the app to draw a page. main() sets `send` once the app is connected.
 export const previews = {
@@ -19,13 +19,14 @@ export const previews = {
 };
 export const previewDone = (result: PreviewResult): void => previews.waiting.get(result.id)?.(result);
 
-const previewHtml = (html: string, {width, theme}: RenderArgs, signal?: AbortSignal) => Effect.gen(function*() {
+// Has the app draw something, and waits for what it says.
+const askApp = (request: SonicEvent, signal?: AbortSignal) => Effect.gen(function*() {
   if (signal?.aborted) return yield* parentStopped(signal);
   if (!previews.send) return yield* fail('The app is not connected.');
   const id = randomUUID();
   const drawn = Effect.callback<PreviewResult>(resume => {
     previews.waiting.set(id, result => resume(Effect.succeed(result)));
-    previews.send!({kind: 'html_preview', id, html, width: Number(width) || 0, theme: theme === 'light' ? 'light' : 'dark'});
+    previews.send!({...request, id});
   });
   const result = yield* drawn.pipe(
     Effect.timeoutOrElse({duration: '20 seconds', orElse: () => fail('The preview took too long. Look for an endless loop in the page.')}),
@@ -35,6 +36,27 @@ const previewHtml = (html: string, {width, theme}: RenderArgs, signal?: AbortSig
   if (result.error) return yield* fail(result.error);
   return result;
 }).pipe(previews.turn.withPermits(1));
+const themeOf = (theme?: string) => theme === 'light' ? 'light' : 'dark';
+const previewHtml = (html: string, {width, theme}: RenderArgs, signal?: AbortSignal) =>
+  askApp({kind: 'html_preview', html, width: Number(width) || 0, theme: themeOf(theme)}, signal);
+
+// The app keeps the widget itself. This copy is for whoever is asked to change it, in any thread.
+const keepWidget = (name: string, html: string) => attemptSync(() => {
+  const file = path.join(widgetDir, name+'.html');
+  fs.mkdirSync(widgetDir, {recursive: true, mode: 0o700});
+  fs.writeFileSync(file, html, {mode: 0o600});
+  return file;
+});
+const WIDGET_STATES: Record<string, string> = {
+  placed: 'It is on the home screen, and now shows this design.',
+  asked: 'Android is asking the user whether to add it to the home screen.',
+  saved: 'It is not on the home screen. The user can add it in Sonic: Settings → Widgets.',
+};
+function describeWidget({width, height, pageWidth, pageHeight, taps, state, console: lines = []}: PreviewResult): string {
+  return `${WIDGET_STATES[state!] || ''} The picture shows it at ${width} by ${height} CSS px with sample data, but this phone’s real device numbers. It has ${taps || 0} working places to tap.`+
+    (pageWidth! > width!+1 || pageHeight! > height!+1 ? ` The content is cut off: it needs ${pageWidth} by ${pageHeight}.` : '')+
+    (lines.length ? '\nConsole:\n'+lines.join('\n') : '');
+}
 
 // The page as it will be stored: one document that needs nothing else.
 const readRender = (cwd: string, {path: file, html}: RenderArgs) => Effect.gen(function*() {
@@ -118,6 +140,29 @@ export function renderTools(cwd: string): SonicTool[] {
     }, args => Effect.gen(function*() {
       const html = yield* readRender(cwd, args);
       return answer(`Shown to the user. [render:${yield* storeRender(html)}]`+remoteNote(html));
+    })),
+    tool('widget_publish', 'Make a widget for the user’s home screen, or change one. It is a self-contained HTML page that Android shows as a still picture: no network, storage, animation, scrolling or typing. '+
+      'Sizes in CSS px: small 160×172, wide 336×172, large 336×372. Users can resize it, so lay it out fluidly. The page is a card with rounded corners and 16 px of padding; use html_render’s CSS variables, and body{padding:0} or html{background:…} for a design of its own. Keep text at 12 px or more.\n'+
+      'Read live data from window.sonic, already there when your scripts run: now, theme, width, height; '+
+      'agents [{session, state: idle|working|needs approval|finished|failed, title, agent, project, note, since}], most important first; '+
+      'limits [{agent, windows: [{name, left}]}] in percent; usage {start, days} in tokens per day, today’s last; routine {id, name, at} or null; '+
+      'device {model, android, cores, uptime (ms), memory {total, free}, storage {total, free} in bytes, battery {level, charging, celsius} or null, heat or null}. Android hides CPU load. Times are in ms. Handle empty lists.\n'+
+      'It is drawn again when agents, limits, usage or routines change, when tapped, and about every 30 minutes, so never show seconds. '+
+      'For anything else, such as weather or pull requests, write the values into the page and publish it again; to keep them fresh, suggest that the user makes a routine that does so.\n'+
+      'Tapping redraws it, unless the element has data-tap="new|dictate|inbox|usage|limits|refresh|open:SESSION|routine:ID", or data-prompt="text" to start a draft with that text. Up to 12, each at least 44 px high.\n'+
+      `Publishing a name again replaces that widget. The source of each is kept in ${widgetDir}/NAME.html: start from it to change one. Look at the returned picture and fix what is wrong with it. Check both themes.`, {
+      type: 'object', required: ['name'], additionalProperties: false, properties: {
+        name: {type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,39}$', description: 'Identifies the widget, such as system-stats.'},
+        title: {type: 'string', maxLength: 60, description: 'What the user sees it called. Needed for a new one.'},
+        size: {type: 'string', enum: ['small', 'wide', 'large'], description: 'Needed for a new one.'},
+        theme: {type: 'string', enum: ['dark', 'light'], description: 'Of the returned picture. The widget follows the phone. Defaults to dark.'}, ...source},
+    }, (args, signal) => Effect.gen(function*() {
+      const {name, title, size} = args;
+      if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) return yield* fail('Name the widget with up to 40 lowercase letters, digits and dashes.');
+      const html = yield* readRender(cwd, args);
+      const result = yield* askApp({kind: 'widget_publish', name, html, theme: themeOf(args.theme), ...(title && {title}), ...(size && {size})}, signal);
+      const file = yield* keepWidget(name, html);
+      return answer(describeWidget(result)+` Source: ${file}`+remoteNote(html), result.image);
     })),
   ];
 }

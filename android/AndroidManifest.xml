@@ -23,6 +23,60 @@
         <action android:name="android.intent.action.TIME_SET" />
       </intent-filter>
     </receiver>
+    <receiver android:name=".WidgetKinds$Pill" android:exported="false" android:label="@string/widget_pill_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_pill" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$Inbox" android:exported="false" android:label="@string/widget_inbox_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_inbox" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$Status" android:exported="false" android:label="@string/widget_status_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_status" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$Limits" android:exported="false" android:label="@string/widget_limits_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_limits" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$Calendar" android:exported="false" android:label="@string/widget_calendar_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_calendar" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$Camp" android:exported="false" android:label="@string/widget_camp_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_camp" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$CustomSmall" android:exported="false" android:label="@string/widget_custom_small_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_custom_small" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$CustomWide" android:exported="false" android:label="@string/widget_custom_wide_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_custom_wide" />
+    </receiver>
+    <receiver android:name=".WidgetKinds$CustomLarge" android:exported="false" android:label="@string/widget_custom_large_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_custom_large" />
+    </receiver>
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|keyboard|uiMode" android:windowSoftInputMode="adjustResize">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />

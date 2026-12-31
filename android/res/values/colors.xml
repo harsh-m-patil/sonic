@@ -2,4 +2,27 @@
   <color name="background">#FAFAF8</color>
   <color name="ink">#202226</color>
   <color name="accent">#315FA9</color>
+  <!-- The home screen widgets and their agents' logos. -->
+  <color name="widget">#FFFFFF</color>
+  <color name="widget_ink">#1A1C21</color>
+  <color name="widget_dim">#525863</color>
+  <color name="widget_raised">#E2E5EB</color>
+  <color name="widget_press">#1F101722</color>
+  <color name="widget_primary">#3A6FC4</color>
+  <color name="widget_on_primary">#FFFFFF</color>
+  <color name="widget_working">#2465BD</color>
+  <color name="widget_waiting">#7A45C4</color>
+  <color name="widget_finished">#1F7A4A</color>
+  <color name="widget_failed">#B3403D</color>
+  <color name="widget_dots">#B4BAC6</color>
+  <color name="widget_on_tone">#FFFFFF</color>
+  <color name="widget_usage">#257DE0</color>
+  <color name="widget_limit">#F47230</color>
+  <color name="widget_limit_two">#6A4CE2</color>
+  <color name="widget_low">#96600A</color>
+  <color name="cursor_logo">#26251E</color>
+  <color name="codex_logo">#111111</color>
+  <color name="opencode_ground">#FDFCFC</color>
+  <color name="opencode_fill">#E6E5E6</color>
+  <color name="opencode_logo">#17181C</color>
 </resources>

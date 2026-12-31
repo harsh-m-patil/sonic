@@ -276,7 +276,7 @@ function page(id: string) {
   closeFamily();leaveDictation();
   for(const item of ['setup','projects','chat','shell','editor','preferences','repo','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
-  placeToast();
+  placeToast();tellWidgets();
 }
 let trigger: HTMLElement | null | undefined;
 let drag: {id: number; height: number; start: number; last: number; time: number; velocity: number; y: number} | null | undefined;
@@ -1591,6 +1591,7 @@ window.receive=e=>{
     return;
   }
   if(e.kind==='routines') return routinesChanged();
+  if(e.kind==='custom_widgets') return refreshSettings('widgets');
   if(e.kind==='render' || e.kind==='error' && e.command==='render') return visualResult(e);
   if(e.kind==='attachment' && e.epoch===TERMINAL_PASTE) return pasteTerminal(e);
   if(e.kind==='attachment' && e.epoch!<0) return inboxDictation(e);
@@ -1667,7 +1668,8 @@ window.receive=e=>{
       const last=waiting?saved:e.live || saved;
       const target=last && (recent.find(t=>t.session===last.session) || {cwd:last.cwd,session:last.session,harness:last.harness});
       if(e.live?.epoch) epoch=e.live.epoch;
-      if(target && !localStorage.getItem('inboxOpen')) {
+      if(followWidget()) {} // A tap says where to go.
+      else if(target && !localStorage.getItem('inboxOpen')) {
         openThread(target,!!e.live && !waiting);
         if(reconnectImages && reconnectImages.session===target.session) setImages(reconnectImages.images);
       } else {
@@ -1675,7 +1677,9 @@ window.receive=e=>{
         // Most likely the next to open.
         if(recent.length) rpc('preload',{harness:recent[0].harness || 'pi'});
       }
-      reconnectImages=null;rollLink(e);break;
+      reconnectImages=null;rollLink(e);
+      if(globalThis.Device?.widgetsShowUsage) setTimeout(refreshWidgets,5000); // Once the thread has opened.
+      break;
     }
     case 'folders':showFolders(e as unknown as FolderList);break;
     case 'changes':case 'artifacts':case 'artifact':
@@ -1739,7 +1743,7 @@ window.receive=e=>{
       } else if(first) {
         queued=null;echo=first.node;submit(first.payload);refreshThreadViews();
       }
-      requestRing();break;
+      requestRing();threadReady();break;
     }
     case 'approval':
       if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
@@ -1774,7 +1778,7 @@ window.receive=e=>{
       setRun(current!.session,null,e.aborted?null:e.failed || outcome==='Failed'?'Failed':$('chat').hidden?'Finished':null);
       preview=approval=null;tools.reset();clearPending();
       if(!replay) keepChat();
-      requestRing();
+      requestRing();refreshWidgets();
       if(sheet==='context') requestContext();
       refreshEditor();
       if(e.aborted) {outcome='Stopped';add(el('p','notice','Stopped.'));}

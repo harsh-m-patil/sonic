@@ -33,6 +33,16 @@ final class Routines {
         }
         return null;
     }
+    /** The routine that runs next, or null. */
+    synchronized JSONObject next(long now) {
+        JSONObject next=null;
+        for(int i=0;i<routines.length();i++) {
+            JSONObject r=routines.optJSONObject(i);
+            if(r==null || r.optBoolean("paused") || r.optLong("nextAt")<=now) continue;
+            if(next==null || r.optLong("nextAt")<next.optLong("nextAt")) next=r;
+        }
+        return next;
+    }
     private static long next(JSONObject r,long after) {
         return Schedule.next(r.optString("type"),r.optString("spec"),r.optLong("anchor"),after,ZoneId.systemDefault());
     }

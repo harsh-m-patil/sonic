@@ -1,0 +1,7 @@
+<!-- A widget an agent made: its picture, with places to tap laid over it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent">
+  <ImageView android:id="@+id/widget_art" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no" />
+  <TextView android:id="@+id/widget_note" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:padding="20dp"
+    android:background="@drawable/widget_card" android:text="@string/widget_loading" android:textColor="@color/widget_dim" android:textSize="14sp" />
+  <FrameLayout android:id="@+id/widget_taps" android:layout_width="match_parent" android:layout_height="match_parent" />
+</FrameLayout>

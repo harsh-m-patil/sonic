@@ -397,7 +397,7 @@ function saveRecent() {
     for(let p: Thread | undefined=t;p && !keep.has(p.session);p=byId.get(p.parent!)) keep.add(p.session);
   }
   recent=recent.filter(t=>keep.has(t.session));
-  store('threads',JSON.stringify(recent));
+  store('threads',JSON.stringify(recent));tellWidgets();
 }
 function rememberAgents(threads: Thread[]) {
   if(!threads.length) return;

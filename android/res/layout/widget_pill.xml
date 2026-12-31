@@ -1,0 +1,30 @@
+<!-- The home screen widget. WidgetViews.java fills it in; as it stands it is a new, idle one. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent">
+  <LinearLayout android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="64dp"
+    android:layout_gravity="center_vertical" android:background="@drawable/widget_pill" android:gravity="center_vertical" android:paddingEnd="8dp">
+    <LinearLayout android:id="@+id/widget_main" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+      android:background="@drawable/widget_press" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="8dp">
+      <FrameLayout android:layout_width="38dp" android:layout_height="38dp">
+        <ImageView android:id="@+id/widget_logo" android:layout_width="36dp" android:layout_height="36dp" android:padding="8dp"
+          android:background="@drawable/widget_disc" android:src="@drawable/widget_mark" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/widget_dot" android:layout_width="14dp" android:layout_height="14dp" android:padding="2dp" android:layout_gravity="bottom|end"
+          android:background="@drawable/widget_edge" android:src="@drawable/widget_dot" android:importantForAccessibility="no" android:visibility="gone" />
+      </FrameLayout>
+      <TextView android:id="@+id/widget_hint" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp"
+        android:text="@string/widget_hint" android:textColor="@color/widget_dim" android:textSize="15sp" android:singleLine="true" android:ellipsize="end" />
+      <LinearLayout android:id="@+id/widget_task" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp"
+        android:orientation="vertical" android:visibility="gone">
+        <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:textColor="@color/widget_ink" android:textSize="14sp" android:fontFamily="sans-serif-medium" android:singleLine="true" android:ellipsize="end" />
+        <Chronometer android:id="@+id/widget_timer" android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:textColor="@color/widget_working" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" />
+        <TextView android:id="@+id/widget_note" android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:textSize="12sp" android:singleLine="true" android:ellipsize="end" />
+      </LinearLayout>
+    </LinearLayout>
+    <ImageView android:id="@+id/widget_mic" android:layout_width="48dp" android:layout_height="48dp" android:padding="13dp"
+      android:background="@drawable/widget_button" android:src="@drawable/widget_mic" android:contentDescription="@string/widget_dictate" />
+    <TextView android:id="@+id/widget_action" android:layout_width="wrap_content" android:layout_height="48dp" android:gravity="center" android:paddingStart="18dp" android:paddingEnd="18dp"
+      android:background="@drawable/widget_button" android:textColor="@color/widget_on_primary" android:textSize="14sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:visibility="gone" />
+  </LinearLayout>
+</FrameLayout>

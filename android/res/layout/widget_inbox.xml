@@ -1,0 +1,16 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+  android:orientation="vertical" android:background="@drawable/widget_card" android:padding="6dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:gravity="center_vertical">
+    <TextView android:id="@+id/widget_title" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical"
+      android:paddingStart="14dp" android:text="@string/widget_quiet" android:textColor="@color/widget_ink" android:textSize="16sp" android:fontFamily="sans-serif-medium" android:singleLine="true" android:ellipsize="end" />
+    <ImageView android:id="@+id/widget_plus" android:layout_width="48dp" android:layout_height="48dp" android:padding="14dp"
+      android:background="@drawable/widget_press" android:src="@drawable/widget_plus" android:contentDescription="@string/widget_new" />
+  </LinearLayout>
+  <LinearLayout android:id="@+id/widget_rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
+  <LinearLayout android:id="@+id/widget_next" android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center_vertical"
+    android:background="@drawable/widget_press" android:paddingStart="12dp" android:paddingEnd="12dp" android:visibility="gone">
+    <ImageView android:layout_width="34dp" android:layout_height="18dp" android:src="@drawable/widget_clock" android:importantForAccessibility="no" />
+    <TextView android:id="@+id/widget_next_text" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp"
+      android:textColor="@color/widget_dim" android:textSize="13sp" android:singleLine="true" android:ellipsize="end" />
+  </LinearLayout>
+</LinearLayout>
