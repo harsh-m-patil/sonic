@@ -97,3 +97,19 @@ test('one live entry containing over 150 messages renders every message',async()
   await apply(next);
   assert.equal(events.length,240);
 });
+
+test('the replay limit counts attached images, not what tools saw',async()=>{
+  const image={data:'x'.repeat(400000)};
+  const all=[entry(1),entry(2)];
+  const events=[];
+  const apply=vm.runInNewContext(`${effect}${source}
+  (function(){
+    let view=initial,partial='',busy=false,activity='',failed=false,shown=null,pending=null,stopping=false,compacting=false;
+    ${updateSource}
+    return (...args)=>Effect.runPromise(update(...args));
+  })()`,{...globals,root:store(all),initial:snapshot(all),ctx:{},emit:e=>events.push(e),
+    state:()=>{},tokens:()=>1,text:()=>'',publishApproval:()=>{},maxImageChars:100000,
+    message:m=>[{kind:m.content==='1'?'user':'result',images:[image]}]});
+  await apply(snapshot(all),true);
+  assert.deepEqual(events.filter(e=>e.images).map(e=>e.kind),['user','result']);
+});

@@ -19,7 +19,8 @@ import {bin, createHash, embedded, fs, home, net, path, projects, randomUUID, ru
 import {Accounts, AppLink, Threads} from './services.ts';
 import {anyObject, attempt, attemptSync, decodeJson, enableCodeCache, fail, saveCodeCache, setupProgress, type SonicError, streamOf, trapped} from './sonic-path.ts';
 import {openTerminals} from './terminal.ts';
-import {loadPicture, storeImage, threadsLayer} from './threads.ts';
+import {loadPicture, storeImage} from './pictures.ts';
+import {threadsLayer} from './threads.ts';
 import {usageReport} from './usage.ts';
 
 // JSONL splits on LF only. Avoid splitting Unicode line separators in prompts/output.

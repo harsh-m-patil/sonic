@@ -8,7 +8,7 @@ const {execFileSync} = require('node:child_process');
 const assets = path.join(__dirname, '../android/assets');
 const {read} = require('../android/runtime/source.cjs');
 const bridge = read('bridge.ts').replace(/\nmain\(\)[\s\S]*$/, '');
-const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'cursor-sdk.ts', 'opencode-sdk.ts', 'opencode-runtime.ts', 'claude-sdk.ts', 'antigravity-runtime.ts', 'codex-runtime.ts', 'harness.ts', 'agents.ts', 'usage.ts', 'subagent.ts', 'renders.ts', 'codex.ts', 'format.ts', 'services.ts', 'threads.ts'].map(read), bridge].join('\n');
+const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'cursor-sdk.ts', 'opencode-sdk.ts', 'opencode-runtime.ts', 'claude-sdk.ts', 'antigravity-runtime.ts', 'codex-runtime.ts', 'harness.ts', 'agents.ts', 'usage.ts', 'subagent.ts', 'renders.ts', 'pictures.ts', 'codex.ts', 'format.ts', 'services.ts', 'threads.ts'].map(read), bridge].join('\n');
 const session = '00000000-0000-4000-8000-000000000001';
 
 // Stands in for `codex app-server`, with the messages 0.180.0 sends, and logs what Sonic sends.
@@ -48,6 +48,8 @@ process.stdin.on('data',chunk=>{
       send({id:1,method:'item/fileChange/requestApproval',params:{threadId:'cx-1',turnId:'turn-1',itemId:'f1'}});
     } else if(m.id===1&&!m.method) {
       note('item/completed',{item:{...edit,status:m.result.decision==='accept'?'completed':'declined'}});
+      note('item/completed',{item:{type:'mcpToolCall',id:'m1',server:'sonic',tool:'html_preview',arguments:{},status:'completed',
+        result:{content:[{type:'image',mimeType:'image/png',data:'aGk='}]}}});
       note('item/agentMessage/delta',{itemId:'a1',delta:'Done.'});
       note('item/completed',{item:{type:'agentMessage',id:'a1',text:'Done.'}});
       const last={totalTokens:7,inputTokens:5,cachedInputTokens:2,outputTokens:2};
@@ -122,7 +124,9 @@ test('a turn asks before commands, lets project edits through and is restored fr
   const again = await open();
   await again.replay();
   assert.deepEqual(events.filter(e => e.history && e.kind !== 'history').map(e => e.kind),
-    ['user', 'tool', 'result', 'tool', 'result', 'answer', 'answer']);
+    ['user', 'tool', 'result', 'tool', 'result', 'tool', 'result', 'answer', 'answer']);
+  // The transcript keeps the names of what a tool saw.
+  assert.match(events.filter(e => e.kind === 'result').at(-1).pictures[0], /^[0-9a-f]{64}\.png$/);
   assert.equal(events.find(e => e.kind === 'history').tokens, 7); // Repeated usage counts once.
   await again.command({type: 'set_model', modelId: 'large'});
   await again.command({type: 'set_thinking_level', level: 'high'});

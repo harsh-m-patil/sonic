@@ -5,6 +5,7 @@
 
 import {agyProfile, agyStart} from './antigravity-runtime.ts';
 import {editReview, readMeta, writeMeta} from './harness.ts';
+import {keepPictures} from './pictures.ts';
 import {fs, path} from './runtime-prelude.ts';
 import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock} from './sonic-path.ts';
 import {subagentEndpoint} from './subagent.ts';
@@ -84,9 +85,10 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
   let {modelId, level, antigravitySessionId, antigravityContext: usage} = (yield* readMeta(dir, session)) as AgySaved;
   const transcript = path.join(dir, `${session}.antigravity.jsonl`);
   const record = (row: FmtRow) => {
-    const {images, ...saved} = row;
+    const kept = keepPictures(row) as FmtRow; // What a tool saw is saved by name.
+    const {images, ...saved} = kept;
     fs.appendFileSync(transcript, JSON.stringify(images ? {...saved, imageCount: images.length} : saved)+'\n', {mode: 0o600});
-    emit(row);
+    emit(kept);
   };
 
   let acp: AgyClient | null | undefined, endpoint: HarnessEndpoint | undefined,

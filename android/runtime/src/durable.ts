@@ -270,7 +270,7 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
       const rows: DurableRow[]=entries.flatMap(entry=>entry.kind==='pi.compaction' ? [{kind:'notice',body:'Context compacted.'}] :
         (entry.model || []).flatMap(m=>message(m,replay) as DurableRow[]));
       let budget=6*maxImageChars;
-      for(const row of rows.slice().reverse()) if(row.images) {
+      for(const row of rows.slice().reverse()) if(row.kind==='user' && row.images) { // Tool pictures reach the app by name.
         for(const image of row.images) budget-=image.data.length;
         if(budget<0) delete row.images;
       }

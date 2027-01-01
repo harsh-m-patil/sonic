@@ -8,7 +8,7 @@ const {execFileSync} = require('node:child_process');
 const assets = path.join(__dirname, '../android/assets');
 const {read} = require('../android/runtime/source.cjs');
 const bridge = read('bridge.ts').replace(/\nmain\(\)[\s\S]*$/, '');
-const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'cursor-sdk.ts', 'opencode-sdk.ts', 'opencode-runtime.ts', 'claude-sdk.ts', 'antigravity-runtime.ts', 'codex-runtime.ts', 'harness.ts', 'agents.ts', 'usage.ts', 'subagent.ts', 'renders.ts', 'antigravity.ts', 'format.ts', 'services.ts', 'threads.ts'].map(read), bridge].join('\n');
+const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'cursor-sdk.ts', 'opencode-sdk.ts', 'opencode-runtime.ts', 'claude-sdk.ts', 'antigravity-runtime.ts', 'codex-runtime.ts', 'harness.ts', 'agents.ts', 'usage.ts', 'subagent.ts', 'renders.ts', 'pictures.ts', 'antigravity.ts', 'format.ts', 'services.ts', 'threads.ts'].map(read), bridge].join('\n');
 const session = '00000000-0000-4000-8000-000000000001';
 
 // Stands in for `agy`: answers ACP on stdio and logs what Sonic sends.
@@ -37,7 +37,8 @@ process.stdin.on('data',chunk=>{
         options:[{optionId:'yes',kind:'allow_once'},{optionId:'no',kind:'reject_once'}]}});
     } else if(m.method==='session/cancel' && turn) {send({id:turn,result:{stopReason:'cancelled'}});turn=null;}
     else if(m.id==='p1') {
-      update({sessionUpdate:'tool_call_update',toolCallId:'t1',status:'completed',rawOutput:{exitCode:1,combinedOutput:'nope'}});
+      update({sessionUpdate:'tool_call_update',toolCallId:'t1',status:'completed',rawOutput:{exitCode:1,combinedOutput:'nope'},
+        content:[{type:'content',content:{type:'image',mimeType:'image/png',data:'aGk='}}]});
       update({sessionUpdate:'usage_update',used:10,size:100});
       send({id:turn,result:{stopReason:'end_turn',usage:{totalTokens:7}}});turn=null;
     } else if(m.method) send({id:m.id,result:{}});
@@ -100,6 +101,8 @@ test('a turn asks before commands, reports failures and is restored from Sonicâ€
   const again = await open();
   await again.replay();
   assert.deepEqual(events.filter(e => e.history && e.kind !== 'history').map(e => e.kind), ['user', 'answer', 'tool', 'result', 'answer']);
+  // The transcript keeps the names of what a tool saw.
+  assert.match(events.find(e => e.kind === 'result').pictures[0], /^[0-9a-f]{64}\.png$/);
   assert.equal(events.find(e => e.kind === 'history').tokens, 7);
   await again.command({type: 'set_thinking_level', level: 'high'});
   assert(seen().some(m => m.method === 'session/resume' && m.params.sessionId === 'agy-1'));

@@ -5,6 +5,7 @@
 
 import {type Client, codexAccount, codexModels, codexStart, listCodexModelsEffect} from './codex-runtime.ts';
 import {editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
+import {keepPictures} from './pictures.ts';
 import {fs, path, randomUUID} from './runtime-prelude.ts';
 import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentEndpoint} from './subagent.ts';
@@ -80,9 +81,10 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
   let {modelId, level, codexThreadId, codexContext: usage} = (yield* readMeta(dir, session)) as CodexSaved;
   const transcript = path.join(dir, `${session}.codex.jsonl`);
   const record = (row: FmtRow) => {
-    const {images, ...saved} = row;
+    const kept = keepPictures(row) as FmtRow; // What a tool saw is saved by name.
+    const {images, ...saved} = kept;
     fs.appendFileSync(transcript, JSON.stringify(images ? {...saved, imageCount: images.length} : saved)+'\n', {mode: 0o600});
-    emit(row);
+    emit(kept);
   };
 
   let server: Client | null | undefined, endpoint: HarnessEndpoint | undefined,
