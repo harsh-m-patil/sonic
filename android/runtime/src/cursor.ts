@@ -526,7 +526,6 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
           return answerApproval(item, all || req.value === 'Allow once');
         }
         case 'abort':
-          if (!turn.busy) return;
           turn.stop();
           turn.granted.clear();
           rejectApprovals();
