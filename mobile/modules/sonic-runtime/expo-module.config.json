@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["dev.pipocket.app.SonicRuntimeModule"]
+  }
+}

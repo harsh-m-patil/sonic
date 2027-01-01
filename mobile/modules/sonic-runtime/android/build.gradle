@@ -1,0 +1,29 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.pipocket.runtime'
+version = '0.1.0'
+
+def generated = file("${projectDir}/generated")
+
+android {
+  namespace "dev.pipocket.runtime"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  // Written by `npm run runtime`: shared Java, the bridge and the bundled tools.
+  sourceSets {
+    main {
+      java.srcDirs += "${generated}/java"
+      assets.srcDirs += "${generated}/assets"
+      jniLibs.srcDirs += "${generated}/jniLibs"
+    }
+  }
+}
+
+if (!new File(generated, "assets/bridge.js").exists()) {
+  throw new GradleException("Run `npm run runtime -- <path to Sonic.apk>` in mobile/ first. See mobile/README.md.")
+}
