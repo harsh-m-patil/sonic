@@ -1,7 +1,6 @@
 {
   "dependencies": {
     "@pierre/diffs": "1.7.3",
-    "@pierre/trees": "1.5.0",
     "@pierre/words": "0.3.0",
     "ghostty-web": "0.4.0-next.66.gf027daf",
     "mermaid": "13.0.0"

@@ -36,7 +36,7 @@ interface BridgeEvent extends ChatRow, CursorAuth {
   thread?: Thread; live?: Thread & {epoch?: number}; subagents?: Thread[]; cursor?: CursorAuth;
   lineage?: {self?: Thread; children: Thread[]}; results?: Record<string, string>; runs?: Record<string, boolean>;
   // Files and Git changes.
-  format?: string; html?: string; branch?: string; files?: ChangedFile[]; paths?: string[]; truncated?: boolean; path?: string;
+  format?: string; html?: string; branch?: string; files?: ChangedFile[]; paths?: string[]; times?: number[]; bytes?: number[]; ignored?: string[]; truncated?: boolean; path?: string;
   version?: string; base?: string | null; locked?: string; removed?: boolean; conflict?: boolean; text?: string; data?: string;
   // Context usage.
   used?: number; max?: number; reserve?: number; rows?: ContextRow[]; sizes?: Record<string, number>; rest?: string; expires?: number;
@@ -100,7 +100,8 @@ interface OperationGroup {
 /** A subagent a call started. */
 interface AgentTask {title: string; harness?: string}
 /** A file as `git status` lists it. `index` and `work` are its two status marks. */
-interface ChangedFile {path: string; old?: string; index: string; work: string}
+/** The Files page also gets how many lines changed. */
+interface ChangedFile {path: string; old?: string; index: string; work: string; added?: number; deleted?: number}
 interface ContextRow {name?: string; tokens: number}
 type ContextUsage = Pick<BridgeEvent, 'used' | 'max' | 'reserve' | 'rows' | 'sizes' | 'rest'>;
 
@@ -196,7 +197,7 @@ interface Window {
 interface Unsaved {cwd: string; path: string; version?: string; body: string}
 
 /** Where a full page was opened from, to go back there. */
-interface PageMark {chat: boolean; repo: boolean; top?: number; folder?: string}
+interface PageMark {chat: boolean; repo: boolean; files?: boolean; changes?: boolean; top?: number; folder?: string}
 
 /** A setting the search finds, with the words that find it. */
 type SettingMatch = [title: string, words: string, open: () => unknown];

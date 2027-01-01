@@ -11,4 +11,3 @@ for (const [source, name] of [
 ]) fs.copyFileSync(path.join(__dirname, 'node_modules', source), path.join(target, name));
 require('./build-words.cjs');
 require('./build-diffs.cjs');
-require('./build-trees.cjs');

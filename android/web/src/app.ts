@@ -281,10 +281,10 @@ function rpc(type: string, props: object={}) {
 let gitFolder='';
 const folderRpc=(type: string,props: object={})=>rpc(type,gitFolder?{project:gitFolder,...props}:props);
 function page(id: string) {
-  if(id!=='editor' && id!=='repo') gitFolder='';
+  if(id!=='editor' && id!=='repo' && id!=='git') gitFolder='';
   if(rolling) id='onboard'; // The app loads behind the first run.
   closeFamily();leaveDictation();
-  for(const item of ['setup','projects','chat','shell','editor','preferences','repo','onboard']) $(item).hidden=item!==id;
+  for(const item of ['setup','projects','chat','shell','editor','files','git','preferences','repo','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
   placeToast();tellWidgets();
 }
@@ -311,7 +311,7 @@ function modal(id: string, title: string) {
 }
 function close() {
   if(!sheet) return;
-  if(!editorOpen() && !githubOpen()) gitFolder='';
+  if(!editorOpen() && !githubOpen() && !changesOpen()) gitFolder='';
   if(sheet==='provider') endLogin();
   const quick=sheet==='quick';sheet='';effort=null;resetDrag();veil.classList.remove('open');veil.inert=true;
   for(const page of document.querySelectorAll<HTMLElement>('body > section')) page.inert=false;
@@ -393,6 +393,8 @@ window.goBack=()=>{
   }
   if(terminalOpen()){leaveTerminal();return true;}
   if(editorOpen()){backEditor();return true;}
+  if(filesOpen()){backFiles();return true;}
+  if(changesOpen()){backChanges();return true;}
   if(settingsOpen()){backSettings();return true;}
   if(githubOpen()){githubBack();return true;}
   if(!$('suggest').hidden){dismissed=suggestion!.start;hideSuggest();return true;}
@@ -896,7 +898,7 @@ $('menu').onclick=()=>{
   const search=rows.querySelector('input');
   if(search) search.onfocus=()=>rows.scrollIntoView({block:'start'});
 };
-$('artifacts').onclick=()=>reviewRequest('artifacts','Files');
+$('artifacts').onclick=openFiles;
 $('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
   const item=row(symbol,title,'',()=>{draft.value=text;persistDraft();resize();draft.focus()});
   item.append(icon('insert'));return item;
@@ -1436,6 +1438,7 @@ window.imeDismissed=()=>{
     while(at?.shadowRoot?.activeElement) at=at.shadowRoot.activeElement; // The code editor types inside one.
     (at as HTMLElement | null)?.blur();
   }
+  else if(filesOpen() || changesOpen()) $(filesOpen()?'filesQuery':'gitQuery').blur();
   else if(!sheet) (editing?draft:$('quickDraft')).blur();
 };
 // Follow the latest message through the composer transition, unless the user scrolled up.
@@ -1552,8 +1555,10 @@ function problem(e: BridgeEvent) {
   if(e.command==='subagent') {toast(error,'failed');return;}
   if(e.command==='browse'){if(sheet==='folders' && (!e.id || e.id===folderRequest)){showFolders(null);panel.append(el('p','error',error));}return;}
   if(['open','get_messages','get_state'].includes(e.command!)){failed(error);return;}
-  if(e.command==='artifact' && markdownImageResult(e)) return;
-  if(['changes','artifacts','artifact'].includes(e.command!)) return reviewResult(e);
+  if(e.command==='artifact' && (markdownImageResult(e) || thumbnailResult(e))) return;
+  if(e.command==='artifacts') return filesListed(e);
+  if(e.command==='changes') return changesListed(e);
+  if(e.command==='artifact') return reviewResult(e);
   if(e.command==='file') return fileResult(e);
   if(e.command==='save_file') return saveResult(e);
   if(e.command==='context') return contextResult(e);
@@ -1706,8 +1711,10 @@ window.receive=e=>{
       break;
     }
     case 'folders':showFolders(e as unknown as FolderList);break;
-    case 'changes':case 'artifacts':case 'artifact':
-      if(!markdownImageResult(e)) reviewResult(e);break;
+    case 'artifacts':filesListed(e);break;
+    case 'changes':changesListed(e);break;
+    case 'artifact':
+      if(!markdownImageResult(e) && !thumbnailResult(e)) reviewResult(e);break;
     case 'file':fileResult(e);break;
     case 'save_file':saveResult(e);break;
     case 'context':contextResult(e);break;
@@ -1772,7 +1779,8 @@ window.receive=e=>{
     case 'approval':
       if(stage==='stopping') {rpc('decision',{request:e.id,value:'Deny'});break;}
       approval=e;requests.set(current!.session,e);setRun(current!.session,'Review');updateActivity();
-      if(editorOpen()) toast('Needs your approval','blocked',['Review',()=>leaving(()=>{dropEditor();returnToPage({...editorFrom!,chat:true});})]);break;
+      if(editorOpen()) toast('Needs your approval','blocked',['Review',()=>leaving(()=>{dropEditor();returnToPage({...editorFrom!,chat:true});})]);
+      else if(filesOpen() || changesOpen()) toast('Needs your approval','blocked',['Review',()=>{close();returnToPage({chat:true,repo:false,top:scroller.scrollTop});}]);break;
     case 'steered':steering.delete(e.id!);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'thought':muse(e.body!);break;
@@ -1804,7 +1812,7 @@ window.receive=e=>{
       if(!replay) keepChat();
       requestRing();refreshWidgets();
       if(sheet==='context') requestContext();
-      refreshEditor();
+      refreshEditor();refreshFiles();refreshChanges();
       if(e.aborted) {outcome='Stopped';add(el('p','notice','Stopped.'));}
       sync();scroll();
       if(agentOff(ownHarness())) turnedOff(); // It was only finishing its task.

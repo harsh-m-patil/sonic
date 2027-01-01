@@ -5,11 +5,13 @@ const settingsOpen=()=>!$('preferences').hidden;
 // A page that covers the Inbox or a thread goes back to it, at the same place.
 const pageScroller=(from: {chat?: boolean})=>from.chat?scroller:$('projects').querySelector('main')!;
 function leavingPage(): PageMark {
-  const from: PageMark={chat:!$('chat').hidden,repo:!$('repo').hidden,folder:sheet==='workspace'?projectShown:''};
-  from.top=(from.repo?$('repo'):pageScroller(from)).scrollTop;return from;
+  const from: PageMark={chat:!$('chat').hidden,repo:!$('repo').hidden,files:filesOpen(),changes:changesOpen(),folder:sheet==='workspace'?projectShown:''};
+  from.top=(from.repo?$('repo'):from.files?$('filesList'):from.changes?$('gitList'):pageScroller(from)).scrollTop;return from;
 }
 function returnToPage(from: PageMark) {
   if(from.repo) {page('repo');$('repo').scrollTop=from.top!;}
+  else if(from.files && !from.chat) {page('files');$('filesList').scrollTop=from.top!;refreshFiles();}
+  else if(from.changes && !from.chat) {page('git');$('gitList').scrollTop=from.top!;refreshChanges();}
   else if(from.chat && current) {
     page('chat');
     if(!isBusy() && isReady()) setRun(current.session); // Seen now, so not news.

@@ -1,0 +1,59 @@
+/* Files, and Git changes. */
+.files-page {display:flex;flex-direction:column}
+#files header,#git header {padding:0 8px;gap:0;min-height:56px}
+#filesViews,#filesPath {flex:none;display:flex;overflow-x:auto;scrollbar-width:none}
+#filesViews::-webkit-scrollbar,#filesPath::-webkit-scrollbar {display:none}
+#filesViews {gap:6px;padding:2px 16px 8px}
+#filesViews button {flex:none;min-height:36px;padding:0 13px;gap:6px;border-radius:var(--pill);background:var(--panel);color:var(--dim);font-weight:500}
+#filesViews [aria-pressed=true] {color:var(--accent);background:var(--tint)}
+#filesViews span {opacity:.75;font-variant-numeric:tabular-nums}
+#filesPath {padding:0 12px;border-bottom:1px solid var(--line)}
+#filesPath button {flex:none;padding:0 8px;color:var(--dim);font-weight:450}
+#filesPath [aria-current] {color:var(--ink);font-weight:550}
+#filesPath svg {align-self:center;width:14px;height:14px;color:var(--soft)}
+.file-list {flex:1;min-height:0;padding-bottom:12px}
+.file-list>p {margin:20px var(--gutter)}
+.file-list h3 {position:sticky;top:0;z-index:1;padding:10px var(--gutter) 6px;font-size:.8125rem;font-weight:550;color:var(--dim);background:var(--bg)}
+.file-list .row {min-height:56px;gap:14px;padding:6px var(--gutter);font-weight:450;border-radius:0}
+.file-list .row:active {background:var(--pressed)}
+.file-list .row>span:not(.file-lines) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-list .row small {margin:0;color:var(--soft);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+/* A long folder loses its start, as its end says more. */
+.file-list .file-folder {direction:rtl;text-align:left}
+.file-list mark {color:var(--accent);background:none;font-weight:600}
+.file-list .last>span:not(.file-lines) {color:var(--accent)}
+.file-lines {flex:none!important;display:flex;gap:6px;font-size:.75rem;font-variant-numeric:tabular-nums;color:var(--accent)}
+.file-lines .plus,.file-lines .new {color:var(--gh-open)}
+.file-lines .minus {color:var(--gh-closed)}
+.file-list svg.file-type {width:20px;height:20px;color:var(--soft)}
+.file-list .file-type[data-type=typescript],.file-list .file-type[data-type=folder] {color:var(--accent)}
+.file-list .file-type:is([data-type=javascript],[data-type=json]) {color:var(--hl-number)}
+.file-list .file-type:is([data-type=markdown],[data-type=bash]) {color:var(--done)}
+.file-list .file-type:is([data-type=css],[data-type=font]) {color:var(--hl-keyword)}
+.file-list .file-type[data-type=html] {color:var(--slot-2)}
+.file-list .file-type[data-type=image] {color:var(--slot-5)}
+.file-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px 10px;padding:4px var(--gutter)}
+.file-grid button {display:block;padding:0;font-size:.75rem;font-weight:450;text-align:left}
+.file-grid .thumb {display:grid;place-items:center;aspect-ratio:1;margin-bottom:4px;border-radius:var(--radius);background:var(--panel);overflow:hidden}
+.file-grid canvas {width:100%;height:100%;object-fit:contain}
+.file-grid button>span:last-child {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+.file-find {flex:none;position:relative;display:flex;align-items:center;padding:8px 16px max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.file-find>svg {position:absolute;left:28px;width:18px;height:18px;color:var(--soft);pointer-events:none}
+.file-find input {padding-inline:40px 44px}
+#filesClear {margin-left:-44px}
+#filesClear svg {width:16px;height:16px}
+/* What happened to the file, then its folder. */
+.file-list .change-note {display:flex;gap:6px}
+.change-note span {flex:none}
+.change-note .file-folder {flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+.change-note .plus {color:var(--gh-open)}
+.change-note .minus {color:var(--gh-closed)}
+#gitFoot {flex:none;padding:8px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#gitFoot .file-find {padding:0 0 8px;border:0}
+#gitFoot .file-find>svg {left:12px}
+#gitReview {margin:0}
+@media (prefers-reduced-motion:no-preference) {
+  #filesList.deeper>* {animation:settings-in 180ms var(--ease)}
+  #filesList.higher>* {animation:files-up 180ms var(--ease)}
+}
+@keyframes files-up {from {opacity:0;transform:translateX(-16px)}}

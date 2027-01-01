@@ -66,6 +66,12 @@ interface PageElements {
   editorWrap: HTMLButtonElement;
   editorFind: HTMLButtonElement;
   editorComments: HTMLButtonElement;
+  filesBack: HTMLButtonElement;
+  filesQuery: HTMLInputElement;
+  filesClear: HTMLButtonElement;
+  gitBack: HTMLButtonElement;
+  gitQuery: HTMLInputElement;
+  gitReview: HTMLButtonElement;
   rollBall: HTMLButtonElement;
   rollBack: HTMLButtonElement;
   close: HTMLButtonElement;

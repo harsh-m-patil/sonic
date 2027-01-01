@@ -774,8 +774,8 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 .model-row>svg:last-child:not(.model-fav svg) {flex:none;color:var(--accent)}
 #content {padding-bottom:8px;min-height:0}
 [data-theme=dark] #content {--panel:var(--raised)}
-.branch-name,.path-input input,#content .path {font:.8125rem/1.5 var(--mono);overflow-wrap:anywhere}
-.branch-name svg,.dirs .row svg:first-child {width:18px}
+.path-input input,#content .path {font:.8125rem/1.5 var(--mono);overflow-wrap:anywhere}
+.dirs .row svg:first-child {width:18px}
 #content>.line {margin:4px 0 12px}
 #content .primary {margin:12px 0 4px}
 #content .loading {padding:20px 0;text-align:center}

@@ -281,7 +281,7 @@ function dropEditor() {
   $('noteText').value='';$('annotate').hidden=true;$('editorBody').replaceChildren();
 }
 function leaveEditor() {
-  const back=opened?.back || opened?.review?.back;
+  const back=opened?.back;
   dropEditor();returnToPage(editorFrom!);back?.();
 }
 function backEditor() {
