@@ -71,9 +71,7 @@ export function createCursorAuth() {
       ...snapshot,
       sdkReady,
       signedIn,
-      canSignIn: sdkReady && !signedIn && !configuredKey && snapshot.phase === 'idle' && operation === 'idle',
       canSignOut: signedIn && !configuredKey && !inFlow && operation === 'idle',
-      canCopyLink: snapshot.phase === 'waiting' && !!snapshot.authorizationUrl,
       usesApiKey: !!configuredKey,
     };
   });

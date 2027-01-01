@@ -12,7 +12,7 @@ function localImageRef(href: string) {
   return 'file';
 }
 function queueMarkdownImage(img: HTMLImageElement,href: string) {
-  if(phase!=='ready' || !current) {
+  if(!isReady() || !current) {
     img.replaceWith(el('span','markdown-image',`[Image: ${img.alt || 'image'}]`));return;
   }
   pendingMarkdownImages.set(rpc('artifact',{path:href}),img);

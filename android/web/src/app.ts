@@ -41,7 +41,13 @@ const ideas=[['plus','Implement a feature','Implement the following feature: '],
 let recent: Thread[]=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map<string, string>(); // Session -> status, independent of the displayed transcript.
 const requests=new Map<string, BridgeEvent>(); // Session -> the approval it waits for, oldest first.
-let home='', current: Thread | null=null, epoch=0, seq=0, phase='offline', sheet='', busy=false, selectedModel: Model | null | undefined, level: string | null | undefined, levels: string[] | null | undefined;
+// The open thread. A turn only runs in an open one, so 'idle', 'running' and 'stopping' are all ready.
+type Stage='offline' | 'connected' | 'choose' | 'starting' | 'failed' | 'idle' | 'running' | 'stopping';
+let stage: Stage='offline';
+const isReady=()=>stage==='idle' || stage==='running' || stage==='stopping';
+const isBusy=()=>stage==='running' || stage==='stopping';
+function endTurn() {if(isBusy()) stage='idle';}
+let home='', current: Thread | null=null, epoch=0, seq=0, sheet='', selectedModel: Model | null | undefined, level: string | null | undefined, levels: string[] | null | undefined;
 let cursorAuthSnapshot: CursorAuth | null=null, cursorAuthUrl='', cursorAuthFlowId: string | null=null, lastAutoOpenedCursorUrl='';
 const HARNESSES: Record<string, string>={pi:'Pi Durable',cursor:'Cursor',opencode:'OpenCode',claude:'Claude',codex:'Codex',antigravity:'Antigravity'};
 // The bundled tools ship Pi only. The other harnesses run from Termux.
@@ -59,10 +65,10 @@ function switchAgent(id: string, on: boolean) {
   if(!on) agentsOff.push(id);
   store('agentsOff',JSON.stringify(agentsOff));
   delete catalog[id]; // It may only say that the agent was off.
-  if(phase==='offline') return; // Sent on connecting.
+  if(stage==='offline') return; // Sent on connecting.
   sendAgentsOff();
   if(on) checkAgents();
-  else if(current && ownHarness()===id && !busy && ['ready','starting'].includes(phase)) turnedOff();
+  else if(current && ownHarness()===id && (stage==='idle' || stage==='starting')) turnedOff();
 }
 // The runtime must refuse them too: routines and subagents don't go through these lists.
 function sendAgentsOff() {if(termuxRuntime()) rpc('agents_off',{off:agentsOff});}
@@ -72,7 +78,7 @@ const threadIds=()=>harnessIds().filter(id=>agentOn(id) || id===ownHarness() && 
 // A tab already open stays, even if its agent turns out to need signing in.
 const pickerIds=()=>harnessIds().filter(id=>threadIds().includes(id) || id===pickerTab);
 function checkAgents() {
-  if(!standalone() && phase!=='offline') rpc('harness_status');
+  if(!standalone() && stage!=='offline') rpc('harness_status');
 }
 function setAgent(id: string, state: string) {
   if(standalone() || agentStates[id]===state) return;
@@ -112,7 +118,7 @@ function showApprovals() {
   }));
 }
 $('access').onclick=showApprovals;
-let preview: AnswerNode | null | undefined, following=true, startupTimer: number | undefined, pendingText='', streamFrame: number | null | undefined, approval: Approval | null | undefined, activity='', stopping=false;
+let preview: AnswerNode | null | undefined, following=true, startupTimer: number | undefined, pendingText='', streamFrame: number | null | undefined, approval: Approval | null | undefined, activity='';
 let thoughtStart: number | null=null, thoughtTimer: number | undefined;
 const tools=operationLog(log,add,previewFile), steering=new Map<string, Payload>();
 let pendingImages: PromptImage[]=[], reconnectImages: {session: string; images: PromptImage[]} | null | undefined, threadTokens=0, outcome='Ready';
@@ -427,13 +433,13 @@ function connecting() {
 $('connect').onclick=()=>{connecting();Device.connect();};
 function manageProvider() {
   if(!standalone()) return;
-  if(busy || runs.size) return toast('Wait for all tasks to finish before changing providers.','blocked');
+  if(isBusy() || runs.size) return toast('Wait for all tasks to finish before changing providers.','blocked');
   if(creating) return toast('Wait for project creation to finish first.','blocked');
   persistDraft();startLogin();
 }
 function chooseRuntime(next: string) {
   if(next===runtimeMode()) return;
-  if(busy || runs.size) return toast('Wait for all tasks to finish before changing runtime.','blocked');
+  if(isBusy() || runs.size) return toast('Wait for all tasks to finish before changing runtime.','blocked');
   if(creating) return toast('Wait for project creation to finish first.','blocked');
   settingsConfirm(next==='termux'?'Switch to Termux?':'Switch to bundled tools?',
     'Your thread and project lists will be cleared, because each runtime uses its own folders. Your files stay on this phone.',
@@ -447,7 +453,7 @@ function switchRuntime(next: string, quiet=false) {
   if(next==='termux' && !quiet && canOnboard()) {
     // Termux may already be set up from before, so try it before asking for anything.
     const at=rollNext(),probe=at==='run';
-    startRolling(at,{probe});if(probe) rollTry();
+    startRolling(at,{run:probe?{step:'probing'}:undefined});if(probe) rollTry();
     return;
   }
   if(!quiet) toast(next==='termux'?'Switched to Termux. Finish setup, then connect.':'Switched to bundled tools.');
@@ -496,7 +502,7 @@ function disconnect(){store('active','');store('configured','');Device.disconnec
 // A thread without a harness is waiting for the user to pick one. There is no
 // default. Stored threads that predate the choice ran on Pi.
 function ownHarness() {
-  return current ? current.harness || (phase==='choose'?'':'pi') : '';
+  return current ? current.harness || (stage==='choose'?'':'pi') : '';
 }
 // Each harness keeps its own history, so a thread can only change harness
 // until its first message.
@@ -710,8 +716,8 @@ function visitThread(t: Thread) {
   if(terminalOpen()) {detachTerminal();dropTerminal();}
   // Opening a thread that woke up acknowledges it.
   if(woke(t)) {wake(t);saveRecent();}
-  if(current?.session===t.session && phase==='ready'){
-    if(!busy) setRun(t.session);
+  if(current?.session===t.session && isReady()){
+    if(!isBusy()) setRun(t.session);
     dropEditor();close();page('chat');return;
   }
   openThread(t);
@@ -829,10 +835,10 @@ function openThread(thread: Thread, resume=false, model: Model | null=null) {
   leaveDictation();persistDraft();dropEditor();dropToasts(thread.session);current=thread;epoch++;store('active',JSON.stringify(current));
   const session=current.session;
   for(const id of Object.keys(catalog)) if(catalog[id].live) delete catalog[id];
-  busy=stopping=false;followUp='';levels=level=null;switching=false;approvals='';syncThought();updateMenu();
+  endTurn();followUp='';levels=level=null;switching=false;approvals='';syncThought();updateMenu();
   draft.value=localStorage.getItem('draft:'+session) || '';loadPicks();loadNotes();
   pendingText=localStorage.getItem('pending:'+session) || '';
-  close();page('chat');phase=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
+  close();page('chat');stage=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
   $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
   activity='';outcome='Ready';setTokens(keptThread().tokens || 0);ringRequest='';cached=null;drawRing(keptThread().ring || 0);
   opening=model?{model,level:model.level}:keptThread();
@@ -855,7 +861,7 @@ function turnedOff() {
   failed(HARNESSES[id]+' is turned off.',button('Turn on '+HARNESSES[id],()=>{switchAgent(id,true);openThread(current!);}));
 }
 function failed(error: string, fix?: Node) {
-  clearTimeout(startupTimer);phase='failed';busy=false;approval=null;replay=null;unqueue();close();tools.reset();sync();
+  clearTimeout(startupTimer);stage='failed';approval=null;replay=null;unqueue();close();tools.reset();sync();
   log.append(el('div','error',error),fix || button(standalone() || ownHarness()!=='pi'?'Try again':'Restart Pi',()=>openThread(current!)));
   if(!threadStarted()) log.append(button('Choose another harness',()=>showPicker()));
   log.append(button('Choose a folder',()=>browse()));
@@ -980,7 +986,7 @@ globalThis.addEventListener?.('resize',placeQuick);
 function showPicker(tab=ownHarness()) {
   pickerTab=!tab || tab==='all' || tab==='favorites' || threadIds().includes(tab)?tab:'';pickerProvider=pickerQuery='';
   modal('models','Harness and model');
-  if(phase==='ready') {
+  if(isReady()) {
     // The open thread already has its engine running. Ask it directly.
     catalog[ownHarness()]={loading:true,live:true};
     rpc('get_available_models');rpc('get_available_thinking_levels');
@@ -996,7 +1002,7 @@ function showTab(id: string) {
   tab?.focus({preventScroll:true});tab?.scrollIntoView?.({block:'nearest',inline:'nearest'});
 }
 const showAllModels=()=>showPicker(threadIds().length>1?'all':ownHarness());
-$('model').onclick=()=>phase==='ready'?showQuick():showPicker();
+$('model').onclick=()=>isReady()?showQuick():showPicker();
 function catalogResult(e: BridgeEvent & {harness: string}) {
   if(!HARNESSES[e.harness]) return;
   const before=JSON.stringify(shownModels(e.harness));
@@ -1028,17 +1034,17 @@ function commitLevel(value: string) {
 }
 // A favorite's level can only be set once its model is running.
 function applyWantedLevel() {
-  if(!wantedLevel || phase!=='ready' || busy || wantedLevel.session!==current!.session || selectedModel?.id!==wantedLevel.id) return;
+  if(!wantedLevel || !isReady() || isBusy() || wantedLevel.session!==current!.session || selectedModel?.id!==wantedLevel.id) return;
   const value=wantedLevel.level;wantedLevel=null;
   if(value!==level) quietLevel=rpc('set_thinking_level',{level:value});
 }
 function pickModel(m: HarnessModel) {
   const own=ownHarness(),model={provider:m.provider,id:m.id,name:m.name,level:m.level},started=threadStarted();
-  if(isActiveModel(m) && phase==='ready') {
+  if(isActiveModel(m) && isReady()) {
     if(m.level && m.level!==level && levels?.includes(m.level)) commitLevel(m.level);
     return close();
   }
-  if(own===m.harness && phase==='ready') {
+  if(own===m.harness && isReady()) {
     levels=null;switching=true;rpc('set_model',{provider:m.provider,modelId:m.id});
     // The list stays open to adjust reasoning for the new model.
     if(sheet==='models') renderPicker();else close();
@@ -1150,7 +1156,7 @@ function renderPicker() {
   harnessTab(tabs,{id:'favorites',label:'Favorites',iconNode:icon(favorites?'starOn':'star')});
   for(const id of ids) harnessTab(tabs,{id,label:HARNESSES[id],iconNode:harnessMark(id)});
   panel.replaceChildren(tabs,list);tabs.scrollLeft=chipsLeft;
-  const dock=phase==='ready' && effortPanel();
+  const dock=isReady() && effortPanel();
   if(dock) panel.append(dock);
   if(!tab) {list.append(harnessList());return;}
   const setup=favorites?null:harnessSetup(all?own:tab);
@@ -1252,21 +1258,21 @@ function updateActivity(next?: string, thinking=false) {
   // never infer thinking from a busy task, model choice or replayed history.
   if(next===undefined) thinking=thoughtStart!==null;
   else activity=next;
-  const state=phase==='failed'?'Unavailable':phase==='choose'?'Choose a harness':phase==='starting'?'Starting':stopping?'Stopping':approval?'Review':busy?'Running':outcome;
+  const state=stage==='failed'?'Unavailable':stage==='choose'?'Choose a harness':stage==='starting'?'Starting':stage==='stopping'?'Stopping':approval?'Review':isBusy()?'Running':outcome;
   if($('status').textContent!==state) {
     $('status').textContent=state;
     $('workspace').dataset.state=state==='Failed'||state==='Unavailable'?'error':'normal';
   }
   const tool=tools.describe();
-  const title=phase==='starting'?'Opening workspace…':stopping?'Stopping…':approval?'Waiting for approval':tool || activity;
-  syncThought(thinking && phase==='ready' && busy && !stopping && !approval && !tool);
+  const title=stage==='starting'?'Opening workspace…':stage==='stopping'?'Stopping…':approval?'Waiting for approval':tool || activity;
+  syncThought(thinking && isReady() && isBusy() && stage!=='stopping' && !approval && !tool);
   const label=$('activityLabel');
   if(label.textContent!==title) label.textContent=title;
   syncApproval();paintJump();scroll();
 }
 // Scrolled up, the status line is out of view, so the jump button says what's going on.
 function paintJump() {
-  const state=!busy || approval?'':stopping?'Stopping':thoughtStart!==null?'Thinking '+thoughtDuration():
+  const state=!isBusy() || approval?'':stage==='stopping'?'Stopping':thoughtStart!==null?'Thinking '+thoughtDuration():
     tools.describe()?'Working':activity==='Writing a reply…'?'Writing':'Working';
   const label=$('latest').querySelector('span')!;
   if(label.textContent!==state) label.textContent=state;
@@ -1287,7 +1293,7 @@ function syncApproval() {
   const dock=$('approval');
   // A running tool's row, a streaming reply and the approval card already show
   // what's happening, so the status line is only read aloud.
-  const shown=!!approval || !stopping && (!!tools.describe() || !!preview && activity==='Writing a reply…');
+  const shown=!!approval || stage!=='stopping' && (!!tools.describe() || !!preview && activity==='Writing a reply…');
   document.querySelector('.activity-line')!.classList.toggle('quiet',shown);
   if(docked!==approval) {
     docked=approval;dock.hidden=!approval;dock.replaceChildren();
@@ -1324,7 +1330,7 @@ function approvalCard(dock: HTMLElement, request: Approval) {
 $('approval').onmousedown=e=>{if(document.activeElement===draft && (e.target as Element).closest('button')) e.preventDefault();};
 let opening: {model?: Model; level?: string | null}={}; // Stands in for the model's name until the thread reports it.
 function sync() {
-  const ready=phase==='ready',choosing=phase==='choose',harness=ownHarness();
+  const ready=isReady(),choosing=stage==='choose',harness=ownHarness();
   const model=selectedModel || opening.model,effortNow=selectedModel?level:opening.level;
   const modelName=choosing?'Choose harness':model?.name || model?.id || 'Model';
   const shownLevel=!choosing && effortNow && effortNow!=='off'?effortLabel(effortNow):'';
@@ -1332,16 +1338,16 @@ function sync() {
     $('model').replaceChildren(harness?harnessMark(harness):icon('layers'),el('span','',modelName),...(shownLevel?[el('em','',shownLevel)]:[]),icon('down'));
     $('model').setAttribute('aria-label',choosing?'Choose a harness and model':
       `${HARNESSES[harness] || 'Harness'}, model and reasoning: ${modelName}${shownLevel?', '+shownLevel:''}`);
-    $('model').disabled=busy || !(ready || choosing || phase==='failed');$('changes').disabled=$('github').disabled=$('artifacts').disabled=$('usage').disabled=!ready;
+    $('model').disabled=isBusy() || !(ready || choosing || stage==='failed');$('changes').disabled=$('github').disabled=$('artifacts').disabled=$('usage').disabled=!ready;
     const [modeName,modeIcon]=APPROVALS[approvals] || APPROVALS.edits;
     $('access').replaceChildren(icon(modeIcon));$('access').dataset.mode=approvals;
     $('access').setAttribute('aria-label','Approvals: '+modeName);
     $('access').disabled=!ready || !approvals;
     $('chatProvider').hidden=!needsProvider();
-    $('welcome').hidden=!(ready || choosing || phase==='starting' && !threadStarted()) || !!log.childElementCount || busy;
-    $('activity').hidden=!busy && phase!=='starting';
-    $('send').replaceChildren(icon(busy?'stop':'up'));
-    $('send').setAttribute('aria-label',busy?'Stop':'Send');
+    $('welcome').hidden=!(ready || choosing || stage==='starting' && !threadStarted()) || !!log.childElementCount || isBusy();
+    $('activity').hidden=!isBusy() && stage!=='starting';
+    $('send').replaceChildren(icon(isBusy()?'stop':'up'));
+    $('send').setAttribute('aria-label',isBusy()?'Stop':'Send');
   } finally {
     updateActivity();resize();
   }
@@ -1352,7 +1358,7 @@ let editing=false;
 const hasMessage=()=>!!(draft.value.trim() || images.length || notes.length);
 // The agent's guess at your next message. It is only ever inserted, never sent.
 let followUp='';
-const suggested=()=>!!followUp && phase==='ready' && !busy && !importing && !draft.value && !images.length && !notes.length;
+const suggested=()=>!!followUp && isReady() && !isBusy() && !importing && !draft.value && !images.length && !notes.length;
 function acceptFollowUp() {
   if(!suggested()) return;
   draft.value=followUp;followUp='';persistDraft();resize();
@@ -1360,7 +1366,7 @@ function acceptFollowUp() {
 }
 function resize() {
   const filled=!!(draft.value || images.length || notes.length || importing);
-  const choosing=phase==='choose';
+  const choosing=stage==='choose';
   // Keep the harness button in view until one is chosen.
   const mode=editing?'editing':filled || choosing || sheet==='quick'?'filled':'compact';
   const composer=$('composer');
@@ -1369,17 +1375,17 @@ function resize() {
   $('model').hidden=mode==='compact';
   $('ring').hidden=mode==='compact';
   const canSend=!importing && hasMessage();
-  $('attachMenu').disabled=$('dictate').disabled=phase!=='ready' || importing;
+  $('attachMenu').disabled=$('dictate').disabled=!isReady() || importing;
   $('attach').disabled=$('attachMenu').disabled || images.length>=imageLimit;
-  $('ring').disabled=phase!=='ready';
-  $('send').hidden=!busy && !canSend;
-  $('send').disabled=!choosing && phase!=='ready' && !canQueue() || stopping || (!busy && (!canSend || needsProvider()));
-  $('steer').hidden=!busy || !canSend || stopping || needsProvider();
+  $('ring').disabled=!isReady();
+  $('send').hidden=!isBusy() && !canSend;
+  $('send').disabled=!choosing && !isReady() && !canQueue() || stage==='stopping' || (!isBusy() && (!canSend || needsProvider()));
+  $('steer').hidden=!isBusy() || !canSend || stage==='stopping' || needsProvider();
   $('access').hidden=mode==='compact' || !approvals || !$('steer').hidden; // Steer needs the room.
-  $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && busy);
+  $('dictate').hidden=!Device.dictate || !$('steer').hidden || (mode==='compact' && isBusy());
   const offered=suggested(),harness=ownHarness();
   composer.classList.toggle('suggested',offered);$('accept').hidden=!offered;
-  draft.placeholder=offered?followUp:busy || log.childElementCount || current?.title?'Follow up…':harness?`What should ${harness==='pi'?'Pi':HARNESSES[harness]} do?`:'What should we build?';
+  draft.placeholder=offered?followUp:isBusy() || log.childElementCount || current?.title?'Follow up…':harness?`What should ${harness==='pi'?'Pi':HARNESSES[harness]} do?`:'What should we build?';
   paintPills();syncApproval();paintCache();
 }
 $('accept').onclick=acceptFollowUp;
@@ -1403,7 +1409,7 @@ draft.onkeydown=e=>{
   if(!(e.ctrlKey || e.metaKey)) return;
   if(e.key==='Enter') {
     e.preventDefault();
-    if(!e.repeat && !stopping && !importing && hasMessage()) $(busy?'steer':'send').click();
+    if(!e.repeat && stage!=='stopping' && !importing && hasMessage()) $(isBusy()?'steer':'send').click();
   }
   if(e.key==='v' && !e.shiftKey) {e.preventDefault();pasteClipboard();}
 };
@@ -1414,7 +1420,7 @@ scroller.onscroll=()=>{
 // Batch history and token bursts into one layout read per frame. Recheck
 // following at paint time so a user scrolling up always wins.
 function scroll() {
-  if(!following || streamFrame || !log.childElementCount || phase==='starting' && !replay && !queued) return;
+  if(!following || streamFrame || !log.childElementCount || stage==='starting' && !replay && !queued()) return;
   streamFrame=requestAnimationFrame(()=>{
     streamFrame=null;
     if(following) {scroller.scrollTop=scroller.scrollHeight;$('latest').hidden=true;}
@@ -1489,31 +1495,35 @@ function recover(text?: string, photos: PromptImage[]=[]) {
   draft.value=[text,draft.value].filter(Boolean).join('\n');persistDraft();setImages([...photos,...images]);
 }
 // A new thread takes its first message before its agent is ready, and sends it then.
-let queued: {session: string; payload: Payload; node: HTMLElement} | null=null; // {session, payload, node}. The node stands in until the agent repeats the message.
-let echo: HTMLElement | null=null; // That node, once the message is sent.
-const canQueue=()=>phase==='starting' && !threadStarted() && !queued && !pendingText;
+// `node` stands in for the message until the agent repeats it.
+let outgoing: {step: 'queued'; session: string; payload: Payload; node: HTMLElement} | {step: 'sent'; node: HTMLElement} | null=null;
+const queued=()=>outgoing?.step==='queued'?outgoing:null;
+function dropStandIn() {if(outgoing?.step==='sent') {outgoing.node.remove();outgoing=null;}}
+const canQueue=()=>stage==='starting' && !threadStarted() && !queued() && !pendingText;
 function queue(payload: Payload) {
   const {session}=current!;
   pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+session,pendingText);following=true;
-  queued={session,payload,node:add(userMessage({body:payload.message,images:payload.images}))};
+  outgoing={step:'queued',session,payload,node:add(userMessage({body:payload.message,images:payload.images}))};
   sync();
 }
 // The thread didn't open, or was left first. Nothing was sent, so it is a draft again.
 function unqueue() {
-  const waiting=queued;queued=null;
-  if(!waiting || current?.session!==waiting.session) return;
+  const waiting=queued();
+  if(!waiting) return;
+  outgoing=null;
+  if(current?.session!==waiting.session) return;
   waiting.node.remove();clearPending();recover(waiting.payload.message,waiting.payload.images);
   if(!recent.some(t=>t.session===waiting.session)) saveThread(); // Listed, so the draft can be found.
 }
 function submit(payload: Payload) {
   const thread=current!;
   pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+thread.session,pendingText);following=true;
-  busy=true;outcome='Ready';activity='Sending task…';reactivate(thread.session);setRun(thread.session,'Running');saveThread(pendingText || 'Image');
+  stage='running';outcome='Ready';activity='Sending task…';reactivate(thread.session);setRun(thread.session,'Running');saveThread(pendingText || 'Image');
   $('projectTitle').textContent=thread.title!;sync();rpc('prompt',payload);
 }
 function takeDraft(): Payload | undefined {
   const typed=draft.value.trim(),message=withNotes(typed);
-  if(importing || phase!=='ready' && !canQueue() || !hasMessage() || needsProvider()) return;
+  if(importing || !isReady() && !canQueue() || !hasMessage() || needsProvider()) return;
   if(message.length>64000) return void toast('Message would exceed 64,000 characters.','blocked');
   if(images.length>imageLimit) return void toast('Remove images to send up to three at once.','blocked');
   if(images.length && selectedModel?.vision===false) return void toast('Choose a model that supports images.','blocked');
@@ -1523,15 +1533,15 @@ function takeDraft(): Payload | undefined {
   draft.value='';editing=false;draft.blur();persistDraft();images=[];setNotes([]);return payload;
 }
 $('send').onclick=()=>{
-  if(!busy && runCommand()) return;
-  if(phase==='choose') return showPicker(); // The draft stays in the editor.
-  if(busy){stopping=true;approval=null;setRun(current!.session,'Stopping');rpc('abort');sync();return;}
+  if(!isBusy() && runCommand()) return;
+  if(stage==='choose') return showPicker(); // The draft stays in the editor.
+  if(isBusy()){stage='stopping';approval=null;setRun(current!.session,'Stopping');rpc('abort');sync();return;}
   const payload=takeDraft();if(!payload) return;
   if(!localStorage.getItem('askedAlerts')) {Device.notifications();store('askedAlerts','1');}
-  if(phase==='starting') queue(payload);else submit(payload);
+  if(stage==='starting') queue(payload);else submit(payload);
 };
 function steer() {
-  if(!busy || stopping || runCommand()) return;
+  if(!isBusy() || stage==='stopping' || runCommand()) return;
   const payload=takeDraft();if(!payload) return;
   reactivate(current!.session);saveRecent();steering.set(rpc('steer',payload),payload);
   return true;
@@ -1566,8 +1576,8 @@ function problem(e: BridgeEvent) {
     if(payload) recover(payload.message,payload.images);
   }
   if(e.command==='prompt') {
-    echo?.remove();echo=null;
-    busy=stopping=false;setRun(current!.session,null,'Failed');outcome='Failed';recover(pendingText,pendingImages);clearPending();sync();
+    dropStandIn();
+    endTurn();setRun(current!.session,null,'Failed');outcome='Failed';recover(pendingText,pendingImages);clearPending();sync();
   }
   add(el('div','error',error));
 }
@@ -1628,7 +1638,7 @@ window.receive=e=>{
   if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e as BridgeEvent & {harness: string});
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
-  if(replay && phase==='starting' && REPLAYED.includes(e.kind)) {replay.push(e);return;}
+  if(replay && stage==='starting' && REPLAYED.includes(e.kind)) {replay.push(e);return;}
   noteRow(e);
   switch(e.kind) {
     case 'connecting':connecting();break;
@@ -1636,11 +1646,12 @@ window.receive=e=>{
       unqueue();replay=null;
       // Keep unsent photos in memory for the same thread across a key change.
       if(standalone() && current && images.length) reconnectImages={session:current.session,images};
-      clearTimeout(startupTimer);phase='offline';busy=false;runs.clear();requests.clear();syncThought();leaveDictation();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
+      clearTimeout(startupTimer);stage='offline';runs.clear();requests.clear();syncThought();leaveDictation();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
+      creating=null;codexLogin=agyLogin=null;
+      cursorAuthSnapshot=null;cursorAuthFlowId=null;cursorAuthUrl=lastAutoOpenedCursorUrl='';
       if(standalone()) {
-        creating=null;
         // A key change restarts the runtime natively; don't start a second connection.
         if(!e.error) {connecting();break;}
         $('setupTitle').textContent=e.retrying?'Restarting Sonic':'Couldn’t start Sonic';
@@ -1656,7 +1667,7 @@ window.receive=e=>{
       for(const id of Object.keys(harnessWork)) delete harnessWork[id];
       rollLink(e);break;
     case 'connected': {
-      home=e.home!;phase='connected';store('configured','1');
+      home=e.home!;stage='connected';store('configured','1');
       if(e.cursor) applyCursorSnapshot(e.cursor);
       if(!suggestionsOn()) rpc('suggestions',{on:false});
       catalog={}; // Providers may have changed with the runtime.
@@ -1718,7 +1729,7 @@ window.receive=e=>{
           if(moved) levels=levels || kept(levelsKey(e.model));
         }
         approvals=APPROVALS[e.approvals!]?e.approvals!:'';sync();
-        if(moved) {refreshPicker();if(phase==='ready') requestRing();}else effort?.sync();
+        if(moved) {refreshPicker();if(isReady()) requestRing();}else effort?.sync();
         applyWantedLevel();
       }
       break;
@@ -1735,12 +1746,12 @@ window.receive=e=>{
       chatRows=[];syncThought();activity='';setTokens(e.tokens || 0);
       if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
     case 'ready': {
-      const reading=!!replay && !following,first=queued;
+      const reading=!!replay && !following,first=queued();
       if(replay) showReplay();
-      clearTimeout(startupTimer);phase='ready';picked.delete(current!.session);busy=!!e.busy;stopping=busy && !!e.stopping;
-      if(busy) followUp='';
-      setRun(current!.session,stopping?'Stopping':busy?'Running':null);
-      if(!busy) {
+      clearTimeout(startupTimer);stage=!e.busy?'idle':e.stopping?'stopping':'running';picked.delete(current!.session);
+      if(isBusy()) followUp='';
+      setRun(current!.session,stage==='stopping'?'Stopping':isBusy()?'Running':null);
+      if(!isBusy()) {
         tools.reset();
         if(!first && pendingText && !Array.from(log.querySelectorAll('.user')).some(user=>user.textContent===pendingText)) {
           recover(pendingText);toast('Unfinished message restored to drafts.');
@@ -1750,23 +1761,23 @@ window.receive=e=>{
       }
       if(!reading) following=true;
       sync();scroll();applyWantedLevel();
-      if(first && (busy || first.payload.images && selectedModel?.vision===false)) {
+      if(first && (isBusy() || first.payload.images && selectedModel?.vision===false)) {
         unqueue();sync();
-        if(!busy) toast('Choose a model that supports images.','blocked');
+        if(!isBusy()) toast('Choose a model that supports images.','blocked');
       } else if(first) {
-        queued=null;echo=first.node;submit(first.payload);refreshThreadViews();
+        outgoing={step:'sent',node:first.node};submit(first.payload);refreshThreadViews();
       }
       requestRing();threadReady();break;
     }
     case 'approval':
-      if(stopping) {rpc('decision',{request:e.id,value:'Deny'});break;}
+      if(stage==='stopping') {rpc('decision',{request:e.id,value:'Deny'});break;}
       approval=e;requests.set(current!.session,e);setRun(current!.session,'Review');updateActivity();
       if(editorOpen()) toast('Needs your approval','blocked',['Review',()=>leaving(()=>{dropEditor();returnToPage({...editorFrom!,chat:true});})]);break;
     case 'steered':steering.delete(e.id!);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'thought':muse(e.body!);break;
     case 'attachment':attachmentResult(e);break;
-    case 'user':followUp='';echo?.remove();echo=null;add(userMessage(e));updateActivity('Waiting for the model…');resize();break;
+    case 'user':followUp='';dropStandIn();add(userMessage(e));updateActivity('Waiting for the model…');resize();break;
     case 'suggestion':followUp=e.body!;resize();break;
     case 'delta':
       if(!preview || thoughtStart!==null) {
@@ -1787,7 +1798,7 @@ window.receive=e=>{
     case 'tool':tools.start(e);updateActivity();scroll();break;
     case 'result':tools.finish(e);updateActivity('Reviewing results…');scroll();break;
     case 'idle':
-      busy=stopping=false;
+      endTurn();
       setRun(current!.session,null,e.aborted?null:e.failed || outcome==='Failed'?'Failed':$('chat').hidden?'Finished':null);
       preview=approval=null;tools.reset();clearPending();
       if(!replay) keepChat();

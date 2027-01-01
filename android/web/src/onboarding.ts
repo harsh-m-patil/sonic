@@ -2,7 +2,7 @@
 // First run: from "only Sonic is installed" to a first agent in Termux. The Sonic
 // mark is a ball that rolls through a small world. There is one button per screen,
 // and steps Sonic can check for itself move on without a tap.
-let rolling: Rolling | null=null; // {at, pick, pasted, waiting, work, snag, stuck, probe, denied, cheer, tries}
+let rolling: Rolling | null=null; // {at, run, pick, pasted, denied, cheer, tries}
 let claudeState: ClaudeStatus | null=null,claudeWork: {stage?: string; percent?: number; detail?: string; error?: string} | null=null; // {stage,percent} while Sonic sets Claude up, or {error}.
 // Android's permission is not enough: Termux has a switch of its own, and only a
 // command typed in Termux can turn it on. Sonic does the rest itself.
@@ -28,7 +28,7 @@ function stopRolling() {
 function usePi() {
   stopRolling();
   if(!standalone()) return switchRuntime('bundled'); // Shows its own progress.
-  if(phase==='offline') page('setup');else projects();
+  if(stage==='offline') page('setup');else projects();
 }
 function finishRolling() {stopRolling();projects();}
 function roll(change: Partial<Rolling>) {Object.assign(rolling!,change);drawRoll();}
@@ -39,19 +39,20 @@ function hop() {
 // Celebrate the finished step in place, then roll on.
 function cheer(at: string) {
   if(rolling!.cheer) return;
-  roll({cheer:true,waiting:false,work:null,snag:'',stuck:false,probe:false,denied:false});hop();
+  roll({cheer:true,run:undefined,denied:false});hop();
   rolling!.cheerTimer=setTimeout(()=>roll({cheer:false,at}),1150);
 }
 window.resumed=()=>{
   if(!rolling) {
     // You may be back from signing in inside Termux.
     if(settingsOpen()) checkAgents();
-    if(phase!=='offline') {followWidget();refreshWidgets();} // Otherwise once connected.
+    if(stage!=='offline') {followWidget();refreshWidgets();} // Otherwise once connected.
     return;
   }
   const {at}=rolling;
   if((at==='get' || at==='allow') && rollNext()!==at) return cheer(rollNext());
-  if(at==='run' && rolling.pasted && !rolling.work && !rolling.snag) {rolling.tries=0;roll({waiting:true,stuck:false});return rollTry();}
+  const step=rolling.run?.step;
+  if(at==='run' && rolling.pasted && step!=='working' && step!=='snag') {rolling.tries=0;roll({run:{step:'waiting'}});return rollTry();}
   if(at==='pick' && rolling.signingIn) recheckAgent();
 };
 // Sonic can't see whether the line was pasted, only whether Termux answers. Keep trying for a while.
@@ -60,24 +61,28 @@ function rollTry() {
   clearTimeout(rolling!.timer);rolling!.trying=true;Device.setupTermux();
 }
 function rollSilent() {
-  if(rolling!.probe) return roll({probe:false,waiting:false});
-  if(!rolling!.waiting) return;
+  if(rolling!.run?.step==='probing') return roll({run:undefined});
+  if(rolling!.run?.step!=='waiting') return;
   const wait=ROLL_WAITS[rolling!.tries!++];
-  if(wait) rolling!.timer=setTimeout(rollTry,wait);else roll({waiting:false,stuck:true});
+  if(wait) rolling!.timer=setTimeout(rollTry,wait);else roll({run:{step:'stuck'}});
 }
 // Sonic's own setup, running in Termux.
 function rollSetup(e: BridgeEvent) {
   if(!rolling || rolling.at!=='run' || rolling.cheer) return;
   if(e.silent) {rolling.trying=false;return rollSilent();}
   const failed=e.error || e.lost;
-  if(failed) {rolling.trying=false;return roll({work:null,waiting:false,probe:false,snag:failed});}
-  const stage=e.done?'link':e.stage || rolling.work?.stage || 'update',next=stage!==rolling.work?.stage;
-  rolling.work={stage,line:e.line || (next?'':rolling.work!.line)};
+  if(failed) {rolling.trying=false;return roll({run:{step:'snag',message:failed}});}
+  const work=rolling.run?.step==='working'?rolling.run:undefined;
+  const now=e.done?'link':e.stage || work?.stage || 'update',next=now!==work?.stage;
+  rolling.run={step:'working',stage:now,line:e.line || (next?'':work!.line)};
   if(e.done) Device.connect();
-  if(next) roll({waiting:false,probe:false,stuck:false});
+  if(next) drawRoll();
   else for(const bar of $('rollWords').querySelectorAll('.setup-bar')) paintBar(bar,termuxWork());
 }
-const termuxWork=()=>{const [label,percent]=TERMUX_STAGES[rolling!.work!.stage] || TERMUX_STAGES.update!;return {label,fill:percent,detail:rolling!.work!.line};};
+const termuxWork=()=>{
+  const work=rolling!.run as {stage: string; line?: string};
+  const [label,percent]=TERMUX_STAGES[work.stage] || TERMUX_STAGES.update!;return {label,fill:percent,detail:work.line};
+};
 function rollLink(e: BridgeEvent) {
   if(!rolling) return;
   if(e.kind==='connected') {
@@ -88,8 +93,8 @@ function rollLink(e: BridgeEvent) {
   }
   if(!e.error || standalone()) return; // Switching runtime also ends a connection.
   rolling.trying=false;
-  if(rolling.at==='pick') return roll({at:'run',stuck:true});
-  if(rolling.work) roll({work:null,snag:e.error});
+  if(rolling.at==='pick') return roll({at:'run',run:{step:'stuck'}});
+  if(rolling.run?.step==='working') roll({run:{step:'snag',message:e.error}});
 }
 function rollAccess(e: BridgeEvent) {
   if(!rolling || rolling.at!=='allow') return;
@@ -97,7 +102,7 @@ function rollAccess(e: BridgeEvent) {
 }
 function pasteSetup() {
   if(standalone()) switchRuntime('termux',true);
-  Device.copy(allowLine);roll({pasted:true,waiting:true,stuck:false,snag:'',tries:0});Device.termux();
+  Device.copy(allowLine);roll({pasted:true,run:{step:'waiting'},tries:0});Device.termux();
 }
 function pickAgent(id: string) {
   roll({pick:id,signingIn:false});switchAgent(id,true);
@@ -199,9 +204,9 @@ const aboutTermux=()=>rollExplain('What’s Termux?',el('p','','A free, open sou
 const aboutCommand=()=>rollExplain('What the line does',el('p','','Lets Sonic use Termux, then returns you here.'),
   el('p','','Then installs Node.js, Git and Pi.'),block('Termux',allowLine));
 
-function retrySetup() {roll({waiting:true,stuck:false,snag:'',tries:ROLL_WAITS.length});rollTry();}
-function snagLog() {
-  const lines=rolling!.snag!.split('\n').slice(1).join('\n').trim();
+function retrySetup() {roll({run:{step:'waiting'},tries:ROLL_WAITS.length});rollTry();}
+function snagLog(message: string) {
+  const lines=message.split('\n').slice(1).join('\n').trim();
   return lines?[block('Termux',lines)]:[];
 }
 
@@ -222,11 +227,11 @@ const ROLL_VIEWS: Record<string, ()=>[title: string, note: string, ...nodes: Nod
       rollButton('Try again',()=>Device.allowTermux()),rollLinkButton('Open App info',()=>Device.settings())]:
     ['Open the gate','Android will ask if Sonic can use Termux. Tap Allow.',rollButton('Ask me',()=>Device.allowTermux())],
   run:()=>rolling!.cheer?['Connected!','That was the last step.']:
-    rolling!.probe?['Looking for Termux','One moment.']:
-    rolling!.work?['Setting up Termux','Sonic is installing what your agents need. The first time takes a few minutes.',progressBar('termux',termuxWork())]:
-    rolling!.snag?['Setup hit a snag',rolling!.snag.split('\n')[0]!,...snagLog(),rollButton('Try again',retrySetup),rollLinkButton('Open Termux',()=>Device.termux())]:
-    rolling!.waiting?['Waiting for Termux','Paste the line there and tap Enter. We’ll roll on by ourselves.',rollButton('Open Termux',()=>Device.termux()),rollLinkButton('Copy the line again',()=>{Device.copy(allowLine);toast('Copied.');})]:
-    rolling!.stuck?['No answer yet','Termux isn’t taking commands from Sonic. Paste the line again and tap Enter. That’s safe.',
+    rolling!.run?.step==='probing'?['Looking for Termux','One moment.']:
+    rolling!.run?.step==='working'?['Setting up Termux','Sonic is installing what your agents need. The first time takes a few minutes.',progressBar('termux',termuxWork())]:
+    rolling!.run?.step==='snag'?['Setup hit a snag',rolling!.run.message.split('\n')[0]!,...snagLog(rolling!.run.message),rollButton('Try again',retrySetup),rollLinkButton('Open Termux',()=>Device.termux())]:
+    rolling!.run?.step==='waiting'?['Waiting for Termux','Paste the line there and tap Enter. We’ll roll on by ourselves.',rollButton('Open Termux',()=>Device.termux()),rollLinkButton('Copy the line again',()=>{Device.copy(allowLine);toast('Copied.');})]:
+    rolling!.run?.step==='stuck'?['No answer yet','Termux isn’t taking commands from Sonic. Paste the line again and tap Enter. That’s safe.',
       rollButton('Copy and open Termux',pasteSetup),rollLinkButton('Check again',()=>retrySetup)]:
     ['Flip Termux’s switch','In Termux, hold the screen, tap Paste, then Enter.',
       rollButton('Copy and open Termux',pasteSetup),rollLinkButton('What does it do?',aboutCommand)],
@@ -256,9 +261,9 @@ function drawRoll() {
   const tuning=rollShows('claude') && (!!claudeWork || !!claudeSteps() || claudeState?.managed);
   const place=at==='pick'?(tuning?'tune':'end'):at,i=ROLL_ORDER.indexOf(place);
   const has=(...places: string[])=>places.includes(at),landed=!has('hello','get') || rolling.cheer;
-  const work=has('run') && !rolling.cheer && rolling.work;
+  const doing=rolling.run?.step,work=has('run') && doing==='working';
   root.className=['roll-'+place,landed && 'landed',(has('run','pick') || at==='allow' && rolling.cheer) && 'gate-open',
-    rolling.denied && 'denied',(rolling.waiting || rolling.probe || work) && 'waiting',(rolling.stuck || rolling.snag) && 'stuck',
+    rolling.denied && 'denied',(doing==='waiting' || doing==='probing' || work) && 'waiting',(doing==='stuck' || doing==='snag') && 'stuck',
     (at==='pick' || at==='run' && rolling.cheer) && 'linked',claudeWork?.stage && 'tuning'].filter(Boolean).join(' ');
   $('rollBall').style.setProperty('--turn',i*540+'deg');
   const fitted=claudeState?.installed && !claudeWork;
@@ -272,7 +277,7 @@ function drawRoll() {
   const now=at==='hello'?ROLL_ORDER.indexOf(rollNext())-1:step;
   $('rollPips').replaceChildren(...[0,1,2].map(n=>el('i',n<now || n===step && rolling!.cheer?'did':n===step?'now':'')));
   $('rollPips').setAttribute('aria-label',`${now+(rolling.cheer?1:0)} of 3 steps done`);
-  $('rollBack').hidden=step<0 || rolling.cheer || rolling.waiting || !!work;
+  $('rollBack').hidden=step<0 || rolling.cheer || doing==='waiting' || work;
   if(at==='pick' && !rolling.party) {rolling.party=true;confetti();}
 }
 function confetti() {
@@ -286,7 +291,7 @@ function confetti() {
 // app.js loads after this file and calls this once its helpers exist.
 function setupRolling() {
   $('rollBall').onclick=hop;
-  $('rollBack').onclick=()=>roll({at:'hello',denied:false,stuck:false,snag:''});
+  $('rollBack').onclick=()=>roll({at:'hello',run:undefined,denied:false});
   [[-126,34],[-76,104],[0,132],[76,104],[126,34]].forEach(([x,y],i)=>{
     const pal=el('div','pal');pal.append(icon('harness-'+['claude','cursor','antigravity','opencode','pi'][i]));
     pal.style.cssText=`left:calc(50% + ${x}px);bottom:${y}px;animation-delay:${-i*420}ms`;

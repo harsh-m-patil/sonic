@@ -41,7 +41,7 @@ test('ask mode reviews edits as well as commands; full access answers by itself'
   const gate = full.slice(full.indexOf('  const approvals = approvalQueue'), full.indexOf('  function settle('));
   const asking = full.slice(full.indexOf('  const ask ='), full.indexOf('  const receive ='));
   const {ask, tools, approvals, permissions} = new Function('fs', 'path', 'thread', 'emit', 'connect', read('effect.js')+read('sonic-path.ts')+read('harness.ts')+`
-    const mcpName='sonic_1',session='s',cwd='/w',stopping=false,granted=new Set(),tools=new Map(),format={};
+    const mcpName='sonic_1',session='s',cwd='/w',turn=turnState(),tools=new Map(),format={};
     const opencodeTool=()=>({title:undefined});
     ${rules}${gate}${asking}
     return {ask:request=>Effect.runSync(ask(request)),tools,approvals,permissions};`)(fs, path, thread, e => events.push(e),

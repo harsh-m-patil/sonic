@@ -40,7 +40,7 @@ function tellWidgets() {
 }
 // Each agent has to start to report its limits, so ask only for widgets that show them, and seldom.
 function refreshWidgets() {
-  if(phase==='offline' || Date.now()-widgetsAsked<WIDGET_FRESH || !globalThis.Device?.widgetsShowUsage?.()) return;
+  if(stage==='offline' || Date.now()-widgetsAsked<WIDGET_FRESH || !globalThis.Device?.widgetsShowUsage?.()) return;
   widgetsAsked=Date.now();requestUsage();requestLimits();
 }
 /** Goes where a tap on the widget asked. False if there was none. */
@@ -75,12 +75,12 @@ function widgetPrompt(dictating: boolean) {
     return;
   }
   // Tapping twice shouldn't leave an empty thread behind.
-  const unused=current && !current.title && current.cwd===target.cwd && !busy && !queued && ['ready','starting','choose'].includes(phase);
+  const unused=current && !current.title && current.cwd===target.cwd && !isBusy() && !queued() && (isReady() || stage==='starting' || stage==='choose');
   if(unused) {close();page('chat');}
   // An agent that can't start leaves the choice to you.
   else openThread({cwd:target.cwd,session:uuid(),...(agentOn(target.harness)?{harness:target.harness}:{})});
   if(dictating) whenReady(()=>$('dictate').click());
-  else if(phase!=='choose') {draft.focus();Device.keyboard?.();}
+  else if(stage!=='choose') {draft.focus();Device.keyboard?.();}
 }
 // A widget an agent made can fill in a prompt, never send one.
 function widgetDraft(text: string) {
@@ -91,7 +91,7 @@ function widgetDraft(text: string) {
   if(field===draft) {persistDraft();resize();} else updateQuickDraft();
 }
 function whenReady(run: ()=>unknown) {
-  if(phase==='ready') run();else onceReady={session:current!.session,run};
+  if(isReady()) run();else onceReady={session:current!.session,run};
 }
 function threadReady() {
   const next=onceReady;onceReady=null;

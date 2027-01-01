@@ -37,7 +37,7 @@ function reviewChanges(files: ChangedFile[],at=0) {
 const reviewCalls=new Map<string, {source: ReviewSource; file: ReviewFile}>(); // Request -> the file in the list that is waiting for it.
 function openReview(source: ReviewSource) {
   const folder=gitFolder;
-  if(!folder && phase!=='ready') return toast('Wait for the thread to open, then try again.','blocked');
+  if(!folder && !isReady()) return toast('Wait for the thread to open, then try again.','blocked');
   if(!editorOpen()) editorFrom=leavingPage();
   close();dropEditor();gitFolder=folder;
   opened={review:source,path:'',at:0};

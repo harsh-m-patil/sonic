@@ -4,7 +4,7 @@ import {maxImageChars, message, model, text, tokens} from './format.ts';
 import {deniedNote, editReview, mustAsk} from './harness.ts';
 import {RENDER_NOTE, renderTools} from './renders.ts';
 import {bin, embedded, fs, home, path} from './runtime-prelude.ts';
-import {attempt, attemptSync, fail, importModule, sonicRuntimeRoot} from './sonic-path.ts';
+import {attempt, attemptSync, fail, importModule, sonicRuntimeRoot, turnState} from './sonic-path.ts';
 import {clipReport, describeModelsEffect, manualSubagent, planSubagentsEffect, SUBAGENT_ROLE, subagentReports, subagentRequest, subagentTools} from './subagent.ts';
 
 const loadEngineEffect = Effect.gen(function*() {
@@ -189,12 +189,12 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
   // Each signal belongs to one tool task. Park before execution; only the
   // explicit decision persists. A task-wide grant never survives a restart.
   const Approval=defineSignal({name:'sonic.approval',version:1,schema:schema.obj({allow:schema.bool()})});
-  const granted=new Set<string>(); // Kinds of work.
+  const turn=turnState(); // Grants are kinds of work.
   const kinds: Record<string, string | undefined>={bash:'commands',edit:'edits',write:'edits'};
-  let pending: DurableApproval | null | undefined, shown: string | null | undefined, stopping=false;
+  let pending: DurableApproval | null | undefined, shown: string | null | undefined;
   registry.install(defineExtension({name:'sonic',tools,hooks:[
     hook(GenerationTask,{
-      onRunEnd(){granted.clear();},
+      onRunEnd(){turn.granted.clear();},
       afterResponse(message) {
         // Provider errors can echo a rejected key. Redact before Durable stores it.
         if(login && message.errorMessage) message.errorMessage=login.redact(message.errorMessage);
@@ -205,7 +205,7 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
       if(!kind) return;
       const decision=yield* attempt(()=>api.readSignal(Approval,'decision',context));
       if(decision) return decision.value?.allow ? undefined : {block:deniedNote(kind)};
-      if(granted.has(kind) || !mustAsk(thread.mode,kind)) return;
+      if(turn.granted.has(kind) || !mustAsk(thread.mode,kind)) return;
       pending={task:api.taskId,id:session+':'+api.taskId,kind,card:kind==='commands'?{body:args.command}:
         editReview(cwd,args.path,Array.isArray(args.edits)?args.edits.map(e=>[e?.oldText,e?.newText]):[[args.oldText,args.newText ?? args.content ?? args.edits]])};
       return {sleep:{signals:[Approval.key('decision')]}};
@@ -221,6 +221,7 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
   const updated=Effect.void.pipe(updating.withPermits(1));
   const close=Effect.suspend(()=>{
     closing=true;
+    turn.unwatch();
     return Effect.gen(function*() {
       yield* attempt(async()=>graph?.stop());
       yield* attempt(async()=>watch?.stop());
@@ -289,14 +290,15 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
       if(live.runFailure && live.runFailure.reason!=='aborted' && (replay || wasBusy && !busy) && !rows.some(r=>r.error)) {
         emit({kind:'answer',body:'',history:replay,error:live.runFailure.detail || live.runFailure.reason});
       }
-      if(replay) emit({kind:'ready',busy:busy || compacting,stopping});
+      if(replay) emit({kind:'ready',busy:busy || compacting,stopping:turn.stopping});
       if(!busy) {
         pending=null;shown=null;activity='';
         if(!replay && wasBusy) {
-          const aborted=stopping || live.runFailure?.reason==='aborted';
+          const aborted=turn.stopping || live.runFailure?.reason==='aborted';
           emit({kind:'idle',aborted,failed:!aborted && (failed || !!live.runFailure)});
         }
-        stopping=failed=false;
+        if(!compacting) turn.end();
+        failed=false;
         return;
       }
       // Only the current block indicates thinking, not the whole run or the
@@ -375,7 +377,8 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
         return state.outcome;
       }).pipe(Effect.catch(err=>Effect.succeed<DurableOutcome>({status:'failed',error:err as SonicErrorLike})));
       if(closing) return;
-      compacting=stopping=false;
+      compacting=false;
+      turn.end();
       const aborted=outcome.status==='aborted',failed=!aborted && outcome.status!=='completed';
       const reason=outcome.error?.message || 'Could not compact this thread.';
       if(failed) emit({kind:'answer',body:'',error:login?login.redact(reason):reason});
@@ -407,14 +410,21 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
           if(!pending || pending.id!==req.request || shown!==req.request) return yield* fail('This approval is no longer pending.');
           const question=pending;
           const allow=req.value==='Allow once' || req.value==='Allow for task';
-          if(req.value==='Allow for task') granted.add(question.kind);
+          if(req.value==='Allow for task') turn.granted.add(question.kind);
           yield* attempt(()=>harness.signal(question.task,Approval,'decision',{allow},ctx)).pipe(
             Effect.flatMap(sent=>sent==='delivered' ? Effect.void : fail('Approval expired.')),
-            Effect.onError(()=>Effect.sync(()=>{granted.delete(question.kind);})));
+            Effect.onError(()=>Effect.sync(()=>{turn.granted.delete(question.kind);})));
           if(pending===question) pending=null;
           return;
         }
-        case 'abort':stopping=true;granted.clear();yield* attempt(()=>root.abort(ctx));return;
+        case 'abort':
+          turn.granted.clear();
+          if(busy || compacting) {
+            turn.start();turn.stop();
+            // Durable owns the run, so it can't be declared over here. Closing the thread lets it be reopened.
+            turn.watch(()=>{if(!closing) emit({kind:'closed',error:'Pi did not stop. Reopen the thread.'});});
+          }
+          yield* attempt(()=>root.abort(ctx));return;
         case 'prompt':case 'steer': {
           if(!current) return yield* fail(embedded?'Sign in to a provider or add an API key in Sonic.':'No model available. Run /login in Pi and reopen the thread.');
           if(req.compact) {

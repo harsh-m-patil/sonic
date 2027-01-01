@@ -3099,3 +3099,31 @@ test('Settings lists the widgets agents made, to add, change or delete',()=>{
   tap($('preferences'),'Pull requests');tap($('content'),'Change it');
   assert.match($('draft').value,/“Pull requests” \(prs\)/);
 });
+
+test('losing Termux while a project is being created leaves the form usable',()=>{
+  const {$,emit,start,sent}=app([],false,undefined,{},{embedded:()=>true,runtime:()=>'termux',provider:()=>''});
+  const button=()=>$('content').querySelector('button.primary');
+  const open=()=>{$('newProject').click();const name=$('content').querySelector('#projectName');name.value='site';name.oninput();};
+  start();
+  $('menu').click();emit('offline',{error:'Termux disconnected.'});emit('connected',{home});
+  open();button().click();
+  assert.equal(sent.at(-1).type,'createProject');assert(button().disabled);
+  emit('offline',{error:'Termux disconnected.'});emit('connected',{home});
+  open();
+  assert.equal(button().textContent,'Create project');assert(!button().disabled);
+});
+
+test('losing Termux while a sign-in starts offers to sign in again',()=>{
+  for(const [harness,name] of [['codex','Codex'],['antigravity','Antigravity']]) {
+    const {$,emit,sent}=app([],false,undefined,{},{termux:()=>{}});
+    const labels=()=>[...$('preferences').querySelectorAll('button')].map(b=>b.textContent);
+    const open=()=>{$('workspaceSettings').click();$('preferences').querySelector('[data-view=agents]').click();$('preferences').querySelector(`[data-view=${harness}]`).click();};
+    emit('connected',{home});emit('harness_status',{harness,state:'signed_out'});
+    open();
+    [...$('preferences').querySelectorAll('button')].find(b=>b.textContent==='Sign in to '+name).click();
+    assert(!labels().includes('Sign in to '+name));
+    emit('offline',{error:'Termux disconnected.'});emit('connected',{home});emit('harness_status',{harness,state:'signed_out'});
+    open();
+    assert(labels().includes('Sign in to '+name),harness);
+  }
+});

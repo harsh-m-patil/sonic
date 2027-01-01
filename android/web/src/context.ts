@@ -94,7 +94,7 @@ function cacheResult(e: BridgeEvent) {
   paintCache();
 }
 function paintCache() {
-  const cold=!!cached && phase==='ready' && !busy && cached.used>=5e4 && Date.now()>=cached.expires;
+  const cold=!!cached && isReady() && !isBusy() && cached.used>=5e4 && Date.now()>=cached.expires;
   $('cold').hidden=!cold;
   if(!cold) return;
   $('coldTitle').textContent=cached!.expires?'Cache expired':'Model changed';

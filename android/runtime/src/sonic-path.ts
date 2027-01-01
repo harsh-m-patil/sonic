@@ -75,6 +75,43 @@ export function isInside(cwd: string, file: string): boolean {
 }
 
 /** Parallel calls can all ask for approval, and one card is shown at a time. */
+/** One agent turn: idle → running → stopping → idle. Grants and the stop watchdog last only as long as the turn. */
+export function turnState<Grant = string>() {
+  let state: 'idle' | 'running' | 'stopping' = 'idle', serial = 0;
+  let watchdog: Fiber.Fiber<void> | undefined;
+  const granted = new Set<Grant>();
+  const unwatch = () => {watchdog?.interruptUnsafe(); watchdog = undefined;};
+  return {
+    granted,
+    unwatch,
+    get busy() {return state !== 'idle';},
+    get stopping() {return state === 'stopping';},
+    /** Returns a number that tells this turn from later ones. */
+    start() {
+      if (state === 'idle') {state = 'running'; serial++;}
+      return serial;
+    },
+    is: (turn: number) => state !== 'idle' && turn === serial,
+    /** Only a running turn can be stopped, so a late Stop never marks the next one. */
+    stop() {
+      if (state !== 'idle') state = 'stopping';
+    },
+    /** Agents normally end a stopped turn themselves. `force` runs if this one hasn't. */
+    watch(force: () => void) {
+      unwatch();
+      watchdog = Effect.runFork(Effect.sync(() => {if (state === 'stopping') force();}).pipe(Effect.delay('10 seconds')));
+    },
+    /** Returns whether the turn had been stopped. */
+    end() {
+      unwatch();
+      const aborted = state === 'stopping';
+      state = 'idle';
+      granted.clear();
+      return aborted;
+    },
+  };
+}
+
 export function approvalQueue<T>(show: (item: T) => void) {
   const items: T[] = [];
   const showFirst = () => { if (items.length) show(items[0]); };

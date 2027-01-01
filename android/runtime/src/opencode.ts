@@ -5,7 +5,7 @@
 import {deniedNote, editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
 import {opencodeRuntime, shared, subscribeOpencodeSession, opencodeServer} from './opencode-runtime.ts';
 import {path} from './runtime-prelude.ts';
-import {approvalQueue, attempt, fail, trapped, inScope, threadLock} from './sonic-path.ts';
+import {approvalQueue, attempt, fail, trapped, inScope, threadLock, turnState} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentEndpoint} from './subagent.ts';
 
 function parseModelRef(raw: string | undefined): OpencodeModelRef | null {
@@ -115,12 +115,11 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
   }).pipe(trapped);
 
   let {modelId, opencodeSessionId} = (yield* readMeta(dir, session)) as OpencodeMeta;
-  let modelRecord: OpencodeModel | undefined, endpoint: OpencodeEndpoint | undefined, stopTimer: Fiber.Fiber<void> | undefined;
-  const clearStopTimer = () => stopTimer?.interruptUnsafe();
+  let modelRecord: OpencodeModel | undefined, endpoint: OpencodeEndpoint | undefined;
   let threadTokens = 0, turnTokens = 0;
   let sent = false; // The running turn has reached the server.
-  let busy = false, stopping = false, closing = false, compacting = false;
-  const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
+  let closing = false, compacting = false;
+  const turn = turnState(); // Grants are kinds of work.
   const tools = new Map<string | undefined, OpencodeToolState>(); // Call id -> name, then input as well.
   const subscriptions: (() => boolean | undefined)[] = [];
 
@@ -187,11 +186,9 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     void Effect.runFork(work.pipe(Effect.catch(err => Effect.sync(() => console.error(err.message)))));
 
   function settle(error?: string) {
-    if (!busy) return;
-    clearStopTimer();
-    const aborted = stopping;
-    busy = sent = stopping = compacting = false;
-    granted.clear();
+    if (!turn.busy) return;
+    const aborted = turn.end();
+    sent = compacting = false;
     approvals.drain();
     if (turnTokens) emit({kind: 'answer', body: '', tokens: turnTokens});
     threadTokens += turnTokens;
@@ -229,7 +226,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
 
   const ask = ({id: requestID, sessionID, action, resources, source}: OpencodePermissionAsked) => Effect.gen(function*() {
     const kind = ({shell: 'commands', edit: 'edits'} as Partial<Record<string, string>>)[action] || 'actions', request = {sessionID, requestID, kind};
-    if (stopping || granted.has(kind) || !mustAsk(thread.mode, kind)) return quietly(reply(request, !stopping));
+    if (turn.stopping || turn.granted.has(kind) || !mustAsk(thread.mode, kind)) return quietly(reply(request, !turn.stopping));
     const input = tools.get(source?.id)?.input, files = resources.join('\n');
     approvals.add({...request, id: session+':'+requestID, ...(kind === 'commands' ?
       {title: opencodeTool(format, '', 'shell', input).title as string | undefined, body: (input?.command || files || action) as string} :
@@ -240,9 +237,10 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
 
   const receive = (type: string, data: OpencodeEventData) => Effect.gen(function*() {
     // OpenCode can start a turn itself, such as when a background command finishes.
-    if (type === 'session.execution.started' && !busy) {
-      busy = sent = true;
-      emit({kind: 'ready', busy, stopping});
+    if (type === 'session.execution.started' && !turn.busy) {
+      turn.start();
+      sent = true;
+      emit({kind: 'ready', busy: true, stopping: false});
     }
     switch (type) {
       case 'server.connected':
@@ -293,7 +291,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
         settle();
         break;
       case 'session.execution.interrupted':
-        stopping = true;
+        turn.stop();
         settle();
         break;
       case 'session.execution.failed':
@@ -314,17 +312,17 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
   });
 
   const prompt = (req: OpencodeRequest) => Effect.gen(function*() {
-    busy = true;
+    turn.start();
     emit({kind: 'user', body: req.message ?? '', images: req.images});
     emit({kind: 'activity', body: 'Waiting for OpenCode…', thinking: false});
     yield* Effect.gen(function*() {
       const client = yield* connected;
       yield* ensureSession(client);
       yield* offerSubagents(client);
-      if (stopping) return settle();
+      if (turn.stopping) return settle();
       yield* send(req);
-      sent = busy;
-      if (stopping) yield* interrupt;
+      sent = turn.busy;
+      if (turn.stopping) yield* interrupt;
     }).pipe(Effect.catchCause(cause => Effect.sync(() => {
       const err = Cause.squash(cause) as SonicErrorLike;
       settle(err.message || String(err));
@@ -336,12 +334,11 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     yield* attempt(() => client.session.interrupt({sessionID: opencodeSessionId!}));
   });
   const abort = Effect.gen(function*() {
-    if (!busy) return;
-    stopping = true;
+    if (!turn.busy) return;
+    turn.stop();
     for (const item of approvals.drain()) quietly(reply(item, false));
     // OpenCode normally ends the turn itself. Don't leave the thread stuck if it can't.
-    clearStopTimer();
-    stopTimer = Effect.runFork(Effect.sync(() => { if (stopping) settle(); }).pipe(Effect.delay('10 seconds')));
+    turn.watch(() => settle());
     if (opencodeSessionId) yield* interrupt;
   });
 
@@ -361,7 +358,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
   const leaveServer = Effect.gen(function*() {
     if (!shared) return; // Never start a server just to clean up.
     const {client} = shared;
-    if (busy) yield* Effect.ignore(attempt(() => client.session.interrupt({sessionID: opencodeSessionId!})));
+    if (turn.busy) yield* Effect.ignore(attempt(() => client.session.interrupt({sessionID: opencodeSessionId!})));
     if (endpoint) yield* Effect.ignore(attempt(() => client.experimental.mcp.remove({server: mcpName, location})));
   });
   yield* threadLock(path.join(dir, `${session}.lock`));
@@ -370,7 +367,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
   // Registered before the thread is read, so a failed open cleans up the same way.
   yield* Effect.addFinalizer(() => Effect.suspend(() => {
     closing = true;
-    clearStopTimer();
+    turn.unwatch();
     for (const unsubscribe of subscriptions) unsubscribe();
     return leaveServer;
   }).pipe(Effect.ignore));
@@ -388,7 +385,8 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     modelRecord = models.find(m => m.id === modelId);
     if (opencodeSessionId) subscribe(opencodeSessionId);
     threadTokens = opencodeTokens((yield* ensureSession(client)).tokens);
-    busy = sent = opencodeSessionId! in (yield* attempt(() => client.session.active()));
+    sent = opencodeSessionId! in (yield* attempt(() => client.session.active()));
+    if (sent) turn.start();
   });
 
   const state = () => emit({kind: 'state', model: format.model(modelRecord), level: null, harness: 'opencode'});
@@ -398,7 +396,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     const rows = opencodeHistory(yield* savedMessages(yield* connected), format);
     emit({kind: 'history', partial: false, tokens: threadTokens+turnTokens});
     for (const row of rows) emit(row);
-    emit({kind: 'ready', busy, stopping});
+    emit({kind: 'ready', busy: turn.busy, stopping: turn.stopping});
     approvals.show();
   });
 
@@ -436,7 +434,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
         const item = approvals.items[0];
         if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
         const all = req.value === 'Allow for task';
-        if (all) granted.add(item.kind);
+        if (all) turn.granted.add(item.kind);
         const answered = approvals.items.filter(a => a === item || all && a.kind === item.kind);
         approvals.take(answered, () => {});
         for (const each of answered) yield* reply(each, all || req.value === 'Allow once');
@@ -445,11 +443,11 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
       case 'abort':
         return yield* abort;
       case 'prompt':
-        if (busy) return yield* fail('Wait for the current turn to finish or steer.');
+        if (turn.busy) return yield* fail('Wait for the current turn to finish or steer.');
         yield* Effect.forkDetach(prompt(req), {startImmediately: true});
         return;
       case 'steer':
-        if (!busy || stopping) return yield* fail('OpenCode is not ready for directions. Send it as a message instead.');
+        if (!turn.busy || turn.stopping) return yield* fail('OpenCode is not ready for directions. Send it as a message instead.');
         yield* send(req, 'steer');
         emit({kind: 'user', body: req.message ?? '', images: req.images});
         return emit({kind: 'steered', id: req.id, queued: true});
@@ -470,7 +468,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     offers: () => Effect.runPromise(offers),
     applyMode: (mode: ApprovalMode) => Effect.runPromise(applyMode(mode)),
     selection: () => ({model: modelRecord}),
-    isBusy: () => busy,
+    isBusy: () => turn.busy,
   };
 });
 export function openOpencode(...args: Parameters<typeof openOpencodeEffect>) {
