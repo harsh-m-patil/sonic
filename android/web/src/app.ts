@@ -173,7 +173,7 @@ function noteRow(e: BridgeEvent) {
   else if(kind==='answer' && (body || error)) chatRows.push({kind,body,timestamp,error,history:true});
   else if(kind==='notice') chatRows.push({kind,body});
   else if(kind==='tool') chatRows.push({kind,id,name:e.name,label:e.label,title:e.title,tasks:e.tasks});
-  else if(kind==='result') chatRows.push({kind,id,failed:e.failed,body:body && body.length>CHAT_OUTPUT?body.slice(0,CHAT_OUTPUT)+'\n…':body});
+  else if(kind==='result') chatRows.push({kind,id,failed:e.failed,pictures:e.pictures,body:body && body.length>CHAT_OUTPUT?body.slice(0,CHAT_OUTPUT)+'\n…':body});
   if(chatRows.length>400) chatRows=chatRows.slice(-200);
 }
 function keepChat() {
@@ -1593,6 +1593,7 @@ window.receive=e=>{
   if(e.kind==='routines') return routinesChanged();
   if(e.kind==='custom_widgets') return refreshSettings('widgets');
   if(e.kind==='render' || e.kind==='error' && e.command==='render') return visualResult(e);
+  if(e.kind==='picture') return visualResult(e);
   if(e.kind==='attachment' && e.epoch===TERMINAL_PASTE) return pasteTerminal(e);
   if(e.kind==='attachment' && e.epoch!<0) return inboxDictation(e);
   if(e.kind==='dictation') return dictationEvent(e);

@@ -15,6 +15,40 @@ function rememberVisual(id: string,value: {html: string; height: number}) {
   visuals.delete(id);visuals.set(id,value);
   if(visuals.size>30) visuals.delete(visuals.keys().next().value!);
 }
+// What tools saw, by the name it is stored under.
+const pictures=new Map<string, string>();
+function withPicture(name: string,use: (src: string)=>unknown) {
+  const known=pictures.get(name);
+  if(known) {use(known);return;}
+  visualRequests.set(rpc('picture',{picture:name}),e=>{
+    const {data,mimeType}=e as BridgeEvent & {data?: string; mimeType?: string};
+    if(!data) {use('');return;}
+    const src=`data:${mimeType};base64,${data}`;
+    pictures.set(name,src);
+    if(pictures.size>20) pictures.delete(pictures.keys().next().value!);
+    use(src);
+  });
+}
+// A picture that opens full screen. It loads once it is nearly in view.
+function pictureButton(name: string,title: string,root: Element) {
+  let src='';
+  const box=button('',()=>{
+    if(src) Device.render(title,`<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;display:grid;place-items:center;min-height:100vh"><img src="${src}" style="max-width:100%">`,visualTheme());
+  },'picture'),image=el('img');
+  box.setAttribute('aria-label','Open '+title+' full screen');image.alt='';box.append(image);
+  const load=()=>withPicture(name,data=>{
+    src=data;
+    if(data) image.src=data; else box.remove(); // No longer stored.
+  });
+  if(pictures.has(name) || !window.IntersectionObserver) load();
+  else {
+    const near=new window.IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)) {near.disconnect();load();}
+    },{root,rootMargin:'600px'});
+    near.observe(box);
+  }
+  return box;
+}
 function visualCard(id: string,title: string) {
   const card=el('figure','visual'),bar=el('figcaption','line'),frame=el('iframe');
   const full=button('',()=>{const saved=visuals.get(id);if(saved) Device.render(title,saved.html,visualTheme());},'icon-btn');

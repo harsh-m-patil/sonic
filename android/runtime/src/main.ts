@@ -20,6 +20,7 @@ import './renders.ts';
 import './composer.ts';
 import './cursor.ts';
 import './opencode.ts';
+import './pictures.ts';
 import './claude.ts';
 import './antigravity.ts';
 import './codex.ts';

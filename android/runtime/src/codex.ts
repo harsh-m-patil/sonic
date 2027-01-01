@@ -5,6 +5,7 @@
 
 import {type Client, codexAccount, codexModels, codexStart, listCodexModelsEffect} from './codex-runtime.ts';
 import {editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
+import {keepPictures} from './pictures.ts';
 import {fs, path, randomUUID} from './runtime-prelude.ts';
 import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentEndpoint} from './subagent.ts';
@@ -34,8 +35,18 @@ function codexTool(format: FmtHelpers, item: CodexItem): FmtRow | undefined {
   }
 }
 
+// Codex names the picture it looked at, not what was in it.
+function codexViewed(file: string): object[] {
+  const type = /\.(png|jpe?g|webp|gif)$/i.exec(file || '')?.[1]?.toLowerCase();
+  if (!type) return [];
+  try {
+    if (fs.statSync(file).size > 5*1024*1024) return [];
+    return [{type: 'image', mimeType: 'image/'+(type === 'jpg' ? 'jpeg' : type), data: fs.readFileSync(file).toString('base64')}];
+  } catch { return []; } // Gone since.
+}
+
 function codexResult(format: FmtHelpers, item: CodexItem): FmtRow {
-  let body = '', failed = ['failed', 'declined'].includes(item.status!);
+  let body = '', failed = ['failed', 'declined'].includes(item.status!), pictures: object[] = [];
   if (item.type === 'commandExecution') {
     body = item.aggregatedOutput || (item.status === 'declined' ? 'Not approved.' : '');
     failed ||= item.exitCode! > 0;
@@ -44,8 +55,11 @@ function codexResult(format: FmtHelpers, item: CodexItem): FmtRow {
   } else if (item.type === 'mcpToolCall') {
     body = item.error?.message || (item.result?.content || []).map(c => c.text || '').join('\n');
     failed ||= !!item.error;
+    pictures = (item.result?.content || []).filter(c => (c as {type?: string}).type === 'image');
+  } else if (item.type === 'imageView') {
+    pictures = codexViewed(item.path!);
   }
-  return format.result(item.id, {content: body.slice(0, 8000)}, failed);
+  return format.result(item.id, {content: [{type: 'text', text: body.slice(0, 8000)}, ...pictures]}, failed);
 }
 
 // Codex has no predictor of its own here (`thread/prediction/request` is a stub), so ask the
@@ -67,9 +81,10 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
   let {modelId, level, codexThreadId, codexContext: usage} = (yield* readMeta(dir, session)) as CodexSaved;
   const transcript = path.join(dir, `${session}.codex.jsonl`);
   const record = (row: FmtRow) => {
-    const {images, ...saved} = row;
+    const kept = keepPictures(row) as FmtRow; // What a tool saw is saved by name.
+    const {images, ...saved} = kept;
     fs.appendFileSync(transcript, JSON.stringify(images ? {...saved, imageCount: images.length} : saved)+'\n', {mode: 0o600});
-    emit(row);
+    emit(kept);
   };
 
   let server: Client | null | undefined, endpoint: HarnessEndpoint | undefined,

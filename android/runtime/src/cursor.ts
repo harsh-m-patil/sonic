@@ -25,6 +25,11 @@ function toolResultBody(toolCall: {result?: CursorToolResult} | undefined): stri
   return JSON.stringify(ok).slice(0, 32000);
 }
 
+function toolPictures(toolCall: {result?: CursorToolResult} | undefined): any[] {
+  const ok: any = toolCall?.result?.success || toolCall?.result;
+  return Array.isArray(ok?.content) ? ok.content.filter((c: any) => c?.image || c?.type === 'image') : [];
+}
+
 function sdkUserContent(message: string | undefined, images: ImageBlock[] | undefined): CursorUserContent {
   const text = message ?? '';
   if (!images?.length) return text;
@@ -127,7 +132,7 @@ function rowsFromSdkMessage(msg: CursorSdkMessage, format: SonicFormat, history 
   }
   if (msg.type === 'tool_call') {
     const failed = msg.status === 'error';
-    return [format.result(msg.call_id!, {content: [{type: 'text', text: toolResultBody({result: msg.result})}]}, failed)];
+    return [format.result(msg.call_id!, {content: [{type: 'text', text: toolResultBody({result: msg.result})}, ...toolPictures({result: msg.result})]}, failed)];
   }
   return [];
 }
@@ -298,7 +303,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
         emit({kind: 'activity', body: 'Running tool…', thinking: false});
         break;
       case 'tool-call-completed':
-        emit(format.result(update.callId, {content: [{type: 'text', text: toolResultBody(update.toolCall)}]},
+        emit(format.result(update.callId, {content: [{type: 'text', text: toolResultBody(update.toolCall)}, ...toolPictures(update.toolCall)]},
           !!update.toolCall?.result?.error));
         break;
       case 'thinking-delta':

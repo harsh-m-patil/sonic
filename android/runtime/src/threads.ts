@@ -11,6 +11,7 @@ import {listCursorModels, openCursor} from './cursor.ts';
 import {listPiModels, openDurable} from './durable.ts';
 import {message, model, result, text, tokens, tool} from './format.ts';
 import {agentsOff, HARNESSES} from './harness.ts';
+import {imageDir, keepPictures, storeImage, type StoredImage} from './pictures.ts';
 import {acquireOpencodeRuntime, releaseOpencodeRuntime} from './opencode-runtime.ts';
 import {listOpencodeModelsEffect, openOpencode} from './opencode.ts';
 import {createHash, fs, home, path} from './runtime-prelude.ts';
@@ -18,17 +19,6 @@ import {Accounts, AppLink, Threads, type ThreadsApi} from './services.ts';
 import {attempt, attemptSync, fail, saveCodeCache} from './sonic-path.ts';
 import {untilAborted} from './subagent.ts';
 
-// Most harness histories keep only an image count, so Sonic keeps the images:
-// each file once by hash, and per thread which message had which.
-type StoredImage = NonNullable<BridgeRequest['images']>[number];
-const imageDir=path.join(home,'.pi','pocket','images');
-export const storeImage = (image: StoredImage) => attemptSync(() => {
-  const name=createHash('sha256').update(image.data!).digest('hex')+'.'+image.mimeType!.slice(6);
-  fs.mkdirSync(imageDir,{recursive:true,mode:0o700});
-  try {fs.writeFileSync(path.join(imageDir,name),Buffer.from(image.data!,'base64'),{flag:'wx',mode:0o600});}
-  catch(err) {if((err as BridgeProcessError).code!=='EEXIST') throw err;}
-  return name;
-});
 function imageLog(file: string, harness: () => string | undefined) {
   type Entry={body: string; files: string[]};
   let replay: Entry[] | undefined;
@@ -124,7 +114,7 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
       }
       const hidden=thread!==selected;
       if(event.kind==='user' && event.body) event={...event,body:visibleText(event.body as string)};
-      event=keepImages(event);
+      event=keepPictures(keepImages(event));
       if(event.kind==='state') event={...event,approvals:thread.mode};
       if(!hidden || ['approval','idle','closed'].includes(event.kind))
         forward({...event,session,epoch:thread.epoch});

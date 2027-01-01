@@ -5,6 +5,7 @@
 
 import {agyProfile, agyStart} from './antigravity-runtime.ts';
 import {editReview, readMeta, writeMeta} from './harness.ts';
+import {keepPictures} from './pictures.ts';
 import {fs, path} from './runtime-prelude.ts';
 import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock} from './sonic-path.ts';
 import {subagentEndpoint} from './subagent.ts';
@@ -46,7 +47,8 @@ function agyResult(format: FmtHelpers, call: AgyCall): FmtRow {
     c.type === 'diff' ? c.path+'\n'+String(c.newText ?? '') : c.content?.text || '').join('\n');
   if (!body && typeof call.rawOutput === 'string') body = call.rawOutput;
   if (Array.isArray(call.rawInput?.steps)) body = call.rawInput!.steps!.map(s => (s.status === 'done' ? '✓ ' : '• ')+s.title).join('\n');
-  return format.result(call.toolCallId, {content: String(body || '').slice(0, 8000)}, call.status === 'failed' || code! > 0);
+  const pictures = (call.content || []).map(c => c.content).filter(c => (c as {type?: string} | undefined)?.type === 'image');
+  return format.result(call.toolCallId, {content: [{type: 'text', text: String(body || '').slice(0, 8000)}, ...pictures]}, call.status === 'failed' || code! > 0);
 }
 
 // What Sonic lets through without asking: reading, and edits inside the project unless every edit is reviewed.
@@ -83,9 +85,10 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
   let {modelId, level, antigravitySessionId, antigravityContext: usage} = (yield* readMeta(dir, session)) as AgySaved;
   const transcript = path.join(dir, `${session}.antigravity.jsonl`);
   const record = (row: FmtRow) => {
-    const {images, ...saved} = row;
+    const kept = keepPictures(row) as FmtRow; // What a tool saw is saved by name.
+    const {images, ...saved} = kept;
     fs.appendFileSync(transcript, JSON.stringify(images ? {...saved, imageCount: images.length} : saved)+'\n', {mode: 0o600});
-    emit(row);
+    emit(kept);
   };
 
   let acp: AgyClient | null | undefined, endpoint: HarnessEndpoint | undefined,

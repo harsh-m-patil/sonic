@@ -24,7 +24,7 @@ interface CursorAuth {
 /** A tool call, a message or a notice, as the transcript saves it. */
 interface ChatRow {
   kind: string; id?: string; body?: string; timestamp?: number | string; error?: string; history?: boolean;
-  images?: PromptImage[]; imageCount?: number; name?: string; label?: string; title?: string; tasks?: unknown[]; failed?: boolean;
+  images?: PromptImage[]; imageCount?: number; pictures?: string[]; name?: string; label?: string; title?: string; tasks?: unknown[]; failed?: boolean;
 }
 
 /** What the runtime, or Android, tells the page. Each kind reads the fields it needs. */
@@ -94,7 +94,7 @@ interface LoginPrompt {
 /** A call, and its result once it has one. */
 interface Operation {event: ChatRow; group: OperationGroup; index: number; started: number; ended?: number; result?: Partial<ChatRow>}
 interface OperationGroup {
-  id: string; entries: Operation[]; title: HTMLElement; errors: HTMLElement; done: number; failed: number; root: HTMLButtonElement;
+  id: string; entries: Operation[]; title: HTMLElement; errors: HTMLElement; done: number; failed: number; root: HTMLButtonElement; looks?: HTMLElement | null;
 }
 /** A subagent a call started. */
 interface AgentTask {title: string; harness?: string}
