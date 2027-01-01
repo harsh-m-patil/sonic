@@ -7,7 +7,7 @@ import {agyProfile, agyStart} from './antigravity-runtime.ts';
 import {editReview, readMeta, writeMeta} from './harness.ts';
 import {keepPictures} from './pictures.ts';
 import {fs, path} from './runtime-prelude.ts';
-import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock} from './sonic-path.ts';
+import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock, turnState} from './sonic-path.ts';
 import {subagentEndpoint} from './subagent.ts';
 import {recordUsage} from './usage.ts';
 
@@ -92,9 +92,9 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
   };
 
   let acp: AgyClient | null | undefined, endpoint: HarnessEndpoint | undefined,
-    options: AgyConfigOption[] | undefined, models: ModelInfo[] | undefined, stopTimer: Fiber.Fiber<void> | undefined;
-  const clearStopTimer = () => stopTimer?.interruptUnsafe();
-  let busy = false, stopping = false, closing = false, granted = false;
+    options: AgyConfigOption[] | undefined, models: ModelInfo[] | undefined;
+  let closing = false;
+  const turn = turnState(); // A grant, 'actions', covers every tool.
   let inFlight = 0, replied = false, text = '';
   const tools = new Map<string, AgyCall>(); // Call id -> what is known about it so far.
   const approvals = approvalQueue<AgyApproval>(({id, body, title, action}) =>
@@ -106,8 +106,8 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     const once = pick('allow_once'), reject = pick('reject_once');
     const select = (choice: {optionId: string}) => ({outcome: 'selected', optionId: choice.optionId});
     // Antigravity also asks questions this way. Sonic has no sheet for them.
-    if (!once || !reject || stopping || closing) return {outcome: 'cancelled'};
-    if (granted || agyAllowed(cwd, call, thread.mode)) return select(once);
+    if (!once || !reject || turn.stopping || closing) return {outcome: 'cancelled'};
+    if (turn.granted.has('actions') || agyAllowed(cwd, call, thread.mode)) return select(once);
     const input: AgyRawInput = call.rawInput || {};
     const allow = yield* Effect.callback<boolean>(resume => {
       const command = input.CommandLine || input.command_line || input.command;
@@ -116,7 +116,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
         body: command || [call.title || call.kind || AGY_DENIED, JSON.stringify(input).slice(0, 2000)].join(': '),
         ...(diffs.length === 1 && editReview(cwd, diffs[0].path!, [[diffs[0].oldText, diffs[0].newText]]))});
     });
-    return stopping || closing ? {outcome: 'cancelled'} : select(allow ? once : reject);
+    return turn.stopping || closing ? {outcome: 'cancelled'} : select(allow ? once : reject);
   });
 
   function flush() {
@@ -131,7 +131,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
       return flush();
     }
     if (type === 'config_option_update') { options = event.configOptions; return; }
-    if (!busy) return; // Resuming may repeat the end of an earlier turn.
+    if (!turn.busy) return; // Resuming may repeat the end of an earlier turn.
     if (type === 'agent_message_chunk' && event.content?.type === 'text') {
       replied = true;
       text += event.content.text;
@@ -160,11 +160,9 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     own?.close();
   }
   const settle = (error?: string) => Effect.gen(function*() {
-    if (!busy) return;
-    clearStopTimer();
-    const aborted = stopping;
+    if (!turn.busy) return;
+    const aborted = turn.end();
     flush();
-    busy = stopping = granted = false;
     inFlight = 0;
     tools.clear();
     for (const item of approvals.drain()) item.resolve(false);
@@ -205,7 +203,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
         acp = null;
         Effect.runSync(settle('Antigravity stopped. Send your message again to resume. '+why));
       }}));
-    if (closing || stopping) return own.close();
+    if (closing || turn.stopping) return own.close();
     acp = own;
     yield* Effect.gen(function*() {
       if (thread.tools.length) endpoint ??= yield* subagentEndpoint(thread.tools);
@@ -264,7 +262,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     ));
   }
   const replyDone = (own: AgyClient, result: AgyPromptResult) => Effect.gen(function*() {
-    if (acp !== own || !busy) return;
+    if (acp !== own || !turn.busy) return;
     const u = result.usage;
     const tokens = u ? u.totalTokens || (u.inputTokens || 0)+(u.outputTokens || 0)+(u.cachedReadTokens || 0) : 0;
     flush();
@@ -274,33 +272,32 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
         output: Math.max(u!.outputTokens || 0, tokens-input-cacheRead-cacheWrite)}); // Includes thinking.
     }
     if (tokens) record({kind: 'answer', body: '', tokens});
-    if (--inFlight > 0 && !stopping) return;
+    if (--inFlight > 0 && !turn.stopping) return;
     const reason = result.stopReason;
-    if (reason === 'cancelled') stopping = true;
+    if (reason === 'cancelled') turn.stop();
     yield* settle(reason && reason !== 'end_turn' && reason !== 'cancelled' ? `Antigravity stopped: ${reason.replaceAll('_', ' ')}.` :
       replied ? '' : 'Antigravity sent no reply. Your quota may be used up, or the sign-in expired.');
   }).pipe(trapped);
 
   const prompt = (req: SonicRequest) => Effect.gen(function*() {
-    busy = true;
+    turn.start();
     replied = false;
     yield* Effect.gen(function*() {
       record({kind: 'user', body: req.message ?? '', images: req.images});
       emit({kind: 'activity', body: acp ? 'Waiting for Antigravity…' : 'Starting Antigravity…', thinking: false});
-      if (!(yield* ready) || stopping) return yield* settle();
+      if (!(yield* ready) || turn.stopping) return yield* settle();
       yield* attemptSync(() => send(req));
     }).pipe(Effect.catchCause(cause => settle((Cause.squash(cause) as Error).message)));
   });
 
   function abort() {
-    if (!busy) return;
-    stopping = true;
+    if (!turn.busy) return;
+    turn.stop();
     for (const item of [...approvals.items]) answerApproval(item, false);
     if (!acp || !inFlight) return; // prompt() is still starting it and will settle.
     acp.notify('session/cancel', {sessionId: antigravitySessionId});
     // Don't leave the thread stuck if it can't end the turn.
-    clearStopTimer();
-    stopTimer = Effect.runFork(Effect.sync(() => { if (stopping) Effect.runSync(settle()); }).pipe(Effect.delay('10 seconds')));
+    turn.watch(() => Effect.runSync(settle()));
   }
 
   // Antigravity stores the conversation. Never let two bridges resume it at once.
@@ -322,7 +319,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     }
     emit({kind: 'history', partial: false, tokens: rows.reduce((sum, row) => sum+(row.tokens || 0), 0)});
     for (const row of rows) emit({...row, history: true, tokens: 0});
-    emit({kind: 'ready', busy, stopping});
+    emit({kind: 'ready', busy: turn.busy, stopping: turn.stopping});
     approvals.show();
   });
 
@@ -335,7 +332,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
       case 'get_available_thinking_levels':
         return emit({kind: 'levels', levels: agyLevelOption(options)?.choices.map(c => c.value) || []});
       case 'set_model': {
-        if (busy) return yield* fail('Wait for the current turn to finish.');
+        if (turn.busy) return yield* fail('Wait for the current turn to finish.');
         if (!(yield* catalog).some(m => m.id === req.modelId)) return yield* fail('Unknown model');
         modelId = req.modelId;
         yield* save({modelId});
@@ -344,7 +341,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
         return emit({kind: 'changed'});
       }
       case 'set_thinking_level': {
-        if (busy) return yield* fail('Wait for the current turn to finish.');
+        if (turn.busy) return yield* fail('Wait for the current turn to finish.');
         yield* ready;
         if (!agyLevelOption(options)?.choices.some(c => c.value === req.level)) return yield* fail('Unsupported reasoning level');
         level = req.level;
@@ -354,18 +351,19 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
       case 'decision': {
         const item = approvals.items[0];
         if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
-        granted = req.value === 'Allow for task';
-        if (granted) for (const next of approvals.items.slice(1)) answerApproval(next, true);
-        return answerApproval(item, granted || req.value === 'Allow once');
+        const all = req.value === 'Allow for task';
+        if (all) turn.granted.add('actions');
+        if (all) for (const next of approvals.items.slice(1)) answerApproval(next, true);
+        return answerApproval(item, all || req.value === 'Allow once');
       }
       case 'abort':
         return abort();
       case 'prompt':
-        if (busy) return yield* fail('Wait for the current turn to finish or steer.');
+        if (turn.busy) return yield* fail('Wait for the current turn to finish or steer.');
         yield* Effect.forkDetach(prompt(req), {startImmediately: true});
         return;
       case 'steer':
-        if (!busy || stopping || !inFlight) return yield* fail('Antigravity is not ready for directions. Send it as a message instead.');
+        if (!turn.busy || turn.stopping || !inFlight) return yield* fail('Antigravity is not ready for directions. Send it as a message instead.');
         yield* attemptSync(() => {
           send(req);
           record({kind: 'user', body: req.message ?? '', images: req.images});
@@ -376,7 +374,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
 
   yield* Effect.addFinalizer(() => Effect.sync(() => {
     closing = true;
-    clearStopTimer();
+    turn.unwatch();
     for (const item of approvals.drain()) item.resolve(false);
     stop();
     endpoint?.close();
@@ -387,7 +385,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     replay: () => Effect.runPromise(replay),
     context: async () => ({used: usage?.used || 0, max: usage?.max, rows: []}),
     selection: () => ({model: modelId ? current() : undefined, level}),
-    isBusy: () => busy,
+    isBusy: () => turn.busy,
   };
 });
 export function openAntigravity(...args: Parameters<typeof openAntigravityEffect>) {

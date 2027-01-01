@@ -3,7 +3,7 @@
 import {cursorSdkEntry, installCursorSdk, loadCursorSdkEffect} from './cursor-sdk.ts';
 import {deniedNote, editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
 import {path, randomUUID} from './runtime-prelude.ts';
-import {approvalQueue, attempt, attemptSync, fail, importModule, trapped, inScope, threadLock} from './sonic-path.ts';
+import {approvalQueue, attempt, attemptSync, fail, importModule, trapped, inScope, threadLock, turnState} from './sonic-path.ts';
 import {recordUsage} from './usage.ts';
 
 const loadSqliteStore = Effect.gen(function*() {
@@ -206,9 +206,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
   let agent!: CursorAgent;
   let activeRun: CursorRunHandle | undefined;
   let partial = '';
-  let busy = false;
-  let stopping = false;
-  const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
+  const turn = turnState(); // Grants are kinds of work.
   let threadTokens = 0, turnTokens = 0;
   let lastCall = 0;
   let closing = false;
@@ -232,8 +230,8 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
   }
   const askApproval = (request: CursorApprovalRequest, signal?: AbortSignal) => Effect.suspend((): Effect.Effect<CursorApprovalDecision> => {
     const kind = ({shell: 'commands', write: 'edits', delete: 'edits'} as Partial<Record<string, string>>)[request.kind] || 'actions';
-    if (granted.has(kind) || !mustAsk(thread.mode, kind)) return Effect.succeed({kind: 'approved'});
-    if (stopping || closing) return Effect.succeed({kind: 'rejected', reason: deniedNote(kind)});
+    if (turn.granted.has(kind) || !mustAsk(thread.mode, kind)) return Effect.succeed({kind: 'approved'});
+    if (turn.stopping || closing) return Effect.succeed({kind: 'rejected', reason: deniedNote(kind)});
     return Effect.callback<CursorApprovalDecision>(resume => {
       const item: CursorApprovalItem = {id: session+':'+(request.toolCallId || randomUUID()), kind, card: approvalCard(request),
         resolve: decision => resume(Effect.succeed(decision))};
@@ -353,14 +351,28 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
     return tokens;
   }
 
+  // Ends the turn once, whether the run finished, never started or would not stop.
+  const finishTurn = (failed: boolean, stopped = false) => Effect.gen(function*() {
+    activeRun = undefined;
+    const aborted = turn.end() || stopped;
+    rejectApprovals();
+    if (aborted && lastOutboundPrompt) yield* persistInterruptedPrompt(lastOutboundPrompt);
+    else if (!failed && !aborted) {
+      lastOutboundPrompt = null;
+      yield* clearInterruptedPrompt();
+    }
+    emit({kind: 'idle', aborted, failed: failed && !aborted});
+  }).pipe(trapped, Effect.orDie);
+
   const runToIdle = (run: CursorRunHandle) => Effect.suspend(() => {
     activeRun = run;
-    busy = true;
+    const mine = turn.start();
     let turnFailed = false;
-    let aborted = stopping;
+    let aborted = turn.stopping;
     return attempt(() => run.wait()).pipe(
       Effect.flatMap(result => attemptSync(() => {
-        aborted = stopping || result?.status === 'cancelled';
+        aborted = turn.stopping || result?.status === 'cancelled';
+        if (!turn.is(mine)) return; // The stop watchdog ended it.
         if (result?.status === 'error' && result.error && !aborted) {
           turnFailed = true;
           emit({kind: 'answer', body: '', error: result.error.message || String(result.error), tokens: unsentTokens()});
@@ -369,19 +381,13 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
           if (text || turnTokens) emit({kind: 'answer', body: text || '', tokens: unsentTokens()});
         }
       })),
-      Effect.ensuring(Effect.gen(function*() {
-        activeRun = undefined;
-        busy = false;
-        granted.clear();
-        rejectApprovals();
-        if (aborted && lastOutboundPrompt) yield* persistInterruptedPrompt(lastOutboundPrompt);
-        else if (!turnFailed && !aborted) {
-          lastOutboundPrompt = null;
-          yield* clearInterruptedPrompt();
-        }
-        emit({kind: 'idle', aborted, failed: turnFailed && !aborted});
-        stopping = false;
-      }).pipe(trapped, Effect.orDie)),
+      Effect.tapError(err => Effect.sync(() => {
+        if (!turn.is(mine) || turn.stopping) return;
+        turnFailed = true;
+        emit({kind: 'answer', body: '', error: (err as Error).message});
+      })),
+      // A steer can replace the run. Only the latest one ends the turn.
+      Effect.ensuring(Effect.suspend(() => activeRun === run && turn.is(mine) ? finishTurn(turnFailed, aborted) : Effect.void)),
     );
   });
 
@@ -406,10 +412,14 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
       if (outcome && typeof outcome === 'object' && outcome.run) yield* runToIdle(outcome.run);
       return;
     }
-    if (busy) return yield* fail('Wait for the current turn to finish or steer.');
+    if (turn.busy) return yield* fail('Wait for the current turn to finish or steer.');
     partial = '';
-    busy = true;
-    yield* runToIdle(yield* startSend(payload, sendOptions()));
+    const mine = turn.start();
+    const run = yield* startSend(payload, sendOptions());
+    // Stopped while sending. The watchdog may already have ended the turn.
+    if (!turn.is(mine)) return yield* Effect.ignore(cancelRunHandle(run));
+    if (turn.stopping) yield* Effect.ignore(cancelRunHandle(run));
+    yield* runToIdle(run);
   });
 
   function emitUserTurn(message: string | undefined, images: ImageBlock[] | undefined): void {
@@ -418,10 +428,11 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
     emit(row);
   }
 
+  // A stopped turn still has to end, though its error is not worth showing.
   function failTurn(err: SonicErrorLike): void {
-    busy = false;
-    emit({kind: 'answer', body: '', error: err.message});
-    emit({kind: 'idle', aborted: false, failed: true});
+    if (!turn.busy) return;
+    if (!turn.stopping) emit({kind: 'answer', body: '', error: err.message});
+    Effect.runFork(finishTurn(true));
   }
 
   function queueTurn(message: string | undefined, images: ImageBlock[] | undefined, steer: boolean, id: string | number | undefined): void {
@@ -436,7 +447,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
     });
     Effect.runFork(sendTurn(outbound.message, outbound.images, steering).pipe(
       Effect.tap(() => Effect.sync(() => { if (steering) emit({kind: 'steered', id, queued: true}); })),
-      Effect.catchCause(cause => Effect.sync(() => { if (!stopping) failTurn(Cause.squash(cause) as Error); })),
+      Effect.catchCause(cause => Effect.sync(() => failTurn(Cause.squash(cause) as Error))),
     ));
   }
 
@@ -468,16 +479,16 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
           }
         })),
         Effect.ignore);
-      if (!busy && typeof agent.resumeTurn === 'function') {
+      if (!turn.busy && typeof agent.resumeTurn === 'function') {
         const run = yield* attempt(() => agent.resumeTurn!(sendOptions())).pipe(
           Effect.catch(() => cancelRunningRuns(Agent, agent.agentId, apiKey).pipe(Effect.as(undefined))));
         if (run) {
-          emit({kind: 'ready', busy: true, stopping});
+          emit({kind: 'ready', busy: true, stopping: false});
           yield* Effect.forkDetach(Effect.ignoreCause(runToIdle(run)), {startImmediately: true});
           return;
         }
       }
-      emit({kind: 'ready', busy, stopping});
+      emit({kind: 'ready', busy: turn.busy, stopping: turn.stopping});
       approvals.show();
     });
 
@@ -510,14 +521,16 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
           const item = approvals.items[0];
           if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
           const all = req.value === 'Allow for task';
-          if (all) granted.add(item.kind);
+          if (all) turn.granted.add(item.kind);
           for (const next of all ? approvals.items.filter(a => a !== item && a.kind === item.kind) : []) answerApproval(next, true);
           return answerApproval(item, all || req.value === 'Allow once');
         }
         case 'abort':
-          stopping = true;
-          granted.clear();
+          if (!turn.busy) return;
+          turn.stop();
+          turn.granted.clear();
           rejectApprovals();
+          turn.watch(() => Effect.runFork(finishTurn(false)));
           if (activeRun) yield* cancelRunHandle(activeRun);
           else yield* cancelRunningRuns(Agent, agent.agentId, apiKey);
           return;
@@ -525,7 +538,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
         case 'steer': {
           const steering = req.type === 'steer';
           if (!modelRecord) return yield* fail('No Cursor model available. Sign in and reopen the thread.');
-          if (!steering && busy) return yield* fail('Wait for the current turn to finish or steer.');
+          if (!steering && turn.busy) return yield* fail('Wait for the current turn to finish or steer.');
           queueTurn(req.message, req.images, steering, req.id);
           return;
         }
@@ -534,6 +547,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
 
     const close = Effect.gen(function*() {
       closing = true;
+      turn.unwatch();
       rejectApprovals();
       if (activeRun) yield* Effect.ignore(cancelRunHandle(activeRun));
       if (agent) yield* cancelRunningRuns(Agent, agent.agentId, apiKey);
@@ -545,7 +559,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
       command: (req: SonicRequest) => Effect.runPromise(command(req)),
       context: () => Effect.runPromise(context),
       selection: () => ({model: modelRecord}),
-      isBusy: () => busy,
+      isBusy: () => turn.busy,
       replay: () => Effect.runPromise(replay),
     };
   });

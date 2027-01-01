@@ -7,7 +7,7 @@ import {type Client, codexAccount, codexModels, codexStart, listCodexModelsEffec
 import {editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
 import {keepPictures} from './pictures.ts';
 import {fs, path, randomUUID} from './runtime-prelude.ts';
-import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock} from './sonic-path.ts';
+import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock, turnState} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentEndpoint} from './subagent.ts';
 import {recordUsage} from './usage.ts';
 
@@ -88,23 +88,22 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
   };
 
   let server: Client | null | undefined, endpoint: HarnessEndpoint | undefined,
-    models: CodexModel[] | undefined, stopTimer: Fiber.Fiber<void> | undefined, turnId: string | undefined;
-  const clearStopTimer = () => stopTimer?.interruptUnsafe();
-  let busy = false, stopping = false, closing = false, failure = '', turnTokens = 0, seenTotal = 0, turns = 0, suggestion = '';
+    models: CodexModel[] | undefined, turnId: string | undefined;
+  let closing = false, failure = '', turnTokens = 0, seenTotal = 0, turns = 0, suggestion = '';
   const items = new Map<string, CodexItem>(); // Item id -> the item as it started.
-  const granted = new Set<string>(); // Kinds of work allowed until the turn ends.
+  const turn = turnState(); // Grants are kinds of work.
   let thoughtPart = '';
   const approvals = approvalQueue<CodexApproval>(({id, card}) => emit({kind: 'approval', id, ...card}));
   const answerApproval = (item: CodexApproval, allow: boolean) => approvals.take([item], each => each.resolve(allow));
   // Succeeds with whether the work may run. `card` is what the user is shown.
   const approve = (kind: string, id: string, card: CodexCard) => Effect.suspend(() => {
-    if (stopping || closing) return Effect.succeed(false);
-    if (granted.has(kind) || !mustAsk(thread.mode, kind)) return Effect.succeed(true);
+    if (turn.stopping || closing) return Effect.succeed(false);
+    if (turn.granted.has(kind) || !mustAsk(thread.mode, kind)) return Effect.succeed(true);
     return Effect.callback<boolean>(resume => {
       approvals.add({id: session+':'+id, kind, card, resolve: allow => resume(Effect.succeed(allow))});
     });
   });
-  const decision = (allow: boolean) => ({decision: allow ? 'accept' : stopping || closing ? 'cancel' : 'decline'});
+  const decision = (allow: boolean) => ({decision: allow ? 'accept' : turn.stopping || closing ? 'cancel' : 'decline'});
 
   const request = (method: string, params: CodexParams) => Effect.gen(function*() {
     switch (method) {
@@ -137,7 +136,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
   });
 
   const notify = (method: string, params: CodexParams) => Effect.gen(function*() {
-    if (closing || params?.threadId !== codexThreadId || !busy) return; // Resuming may repeat an earlier turn.
+    if (closing || params?.threadId !== codexThreadId || !turn.busy) return; // Resuming may repeat an earlier turn.
     const {item} = params as {item: CodexItem};
     switch (method) {
       case 'turn/started':
@@ -195,21 +194,21 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
         else failure = (params.error as {message: string}).message;
         break;
       case 'turn/completed':
-        if (params.turn!.status === 'interrupted') stopping = true;
+        if (params.turn!.status === 'interrupted') turn.stop();
         const completed = params.turn!.status === 'completed';
         yield* settle(params.turn!.status === 'failed' ? params.turn!.error?.message || failure || 'Codex could not finish.' : '');
         // After the bridge has had the chance to let go of a thread nobody is viewing.
-        if (completed) setImmediate((turn: string, at: number) => Effect.runFork(suggest(turn, at)), params.turn!.id, turns);
+        if (completed) setImmediate((finished: string, at: number) => Effect.runFork(suggest(finished, at)), params.turn!.id, turns);
         break;
     }
   });
 
-  const suggest = (turn: string, at: number) => Effect.gen(function*() {
+  const suggest = (finished: string, at: number) => Effect.gen(function*() {
     const own = server;
-    const stale = () => at !== turns || busy || closing || server !== own || thread.watched?.() === false || thread.suggests?.() === false;
+    const stale = () => at !== turns || turn.busy || closing || server !== own || thread.watched?.() === false || thread.suggests?.() === false;
     if (!own || stale()) return;
     const sample = yield* attempt(() => own.request<CodexSample>('thread/sample',
-      {threadId: codexThreadId, expectedTurnId: turn, prompt: CODEX_SUGGEST, effort: 'low'}));
+      {threadId: codexThreadId, expectedTurnId: finished, prompt: CODEX_SUGGEST, effort: 'low'}));
     const cacheRead = sample.cachedInputTokens || 0;
     yield* recordUsage({harness: 'codex', session, model: modelId!, context: true, cacheRead, cacheWrite: 0,
       input: Math.max(0, (sample.inputTokens || 0)-cacheRead), output: sample.outputTokens || 0});
@@ -225,14 +224,11 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     own?.close();
   }
   const settle = (error?: string) => Effect.gen(function*() {
-    if (!busy) return;
-    clearStopTimer();
-    const aborted = stopping, tokens = turnTokens;
-    busy = stopping = false;
+    if (!turn.busy) return;
+    const aborted = turn.end(), tokens = turnTokens;
     turnId = undefined;
     turnTokens = 0;
     failure = '';
-    granted.clear();
     items.clear();
     for (const item of approvals.drain()) item.resolve(false);
     if (usage) yield* save({codexContext: usage});
@@ -258,7 +254,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
         server = null;
         Effect.runSync(settle('Codex stopped. Send your message again to resume. '+why));
       }}));
-    if (closing || stopping) return own.close();
+    if (closing || turn.stopping) return own.close();
     server = own;
     yield* Effect.gen(function*() {
       yield* codexAccount(own);
@@ -305,18 +301,18 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
   ];
 
   const prompt = (req: SonicRequest) => Effect.gen(function*() {
-    busy = true;
+    turn.start();
     turns++;
     suggestion = '';
     yield* Effect.gen(function*() {
       record({kind: 'user', body: req.message ?? '', images: req.images});
       emit({kind: 'activity', body: server ? 'Waiting for Codex…' : 'Starting Codex…', thinking: false});
-      if (!(yield* ready) || stopping) return yield* settle();
-      const {turn} = yield* attempt(() => server!.request<CodexTurnStarted>('turn/start', {threadId: codexThreadId, input: input(req), ...policy(),
+      if (!(yield* ready) || turn.stopping) return yield* settle();
+      const {turn: started} = yield* attempt(() => server!.request<CodexTurnStarted>('turn/start', {threadId: codexThreadId, input: input(req), ...policy(),
         sandboxPolicy: {type: 'dangerFullAccess'}, model: modelId, ...(level && {effort: level})}));
       // It may already have finished.
-      if (busy) turnId ??= turn.id;
-      if (stopping) interrupt();
+      if (turn.busy) turnId ??= started.id;
+      if (turn.stopping) interrupt();
     }).pipe(Effect.catchCause(cause => settle((Cause.squash(cause) as Error).message)));
   });
 
@@ -324,8 +320,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     if (!server || !turnId) return; // prompt() is still starting it and will stop it.
     server.request('turn/interrupt', {threadId: codexThreadId, turnId}).catch((err: Error) => console.error(err.message));
     // Don't leave the thread stuck if it can't end the turn.
-    clearStopTimer();
-    stopTimer = Effect.runFork(Effect.sync(() => { if (stopping) { stop(); Effect.runSync(settle()); } }).pipe(Effect.delay('10 seconds')));
+    turn.watch(() => { stop(); Effect.runSync(settle()); });
   }
 
   // Codex stores the conversation. Never let two bridges resume it at once.
@@ -350,8 +345,8 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     }
     emit({kind: 'history', partial: false, tokens: rows.reduce((sum, row) => sum+(row.tokens || 0), 0)});
     for (const row of rows) emit({...row, history: true, tokens: 0});
-    emit({kind: 'ready', busy, stopping});
-    if (!busy && suggestion && thread.suggests?.() !== false) emit({kind: 'suggestion', body: suggestion});
+    emit({kind: 'ready', busy: turn.busy, stopping: turn.stopping});
+    if (!turn.busy && suggestion && thread.suggests?.() !== false) emit({kind: 'suggestion', body: suggestion});
     approvals.show();
   });
 
@@ -367,7 +362,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
         state();
         return emit({kind: 'levels', levels: chosen()?.levels || []});
       case 'set_model': {
-        if (busy) return yield* fail('Wait for the current turn to finish.');
+        if (turn.busy) return yield* fail('Wait for the current turn to finish.');
         const model = (yield* catalog).find(m => m.id === req.modelId);
         if (!model) return yield* fail('Unknown model');
         modelId = model.id;
@@ -376,7 +371,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
         return emit({kind: 'changed'});
       }
       case 'set_thinking_level': {
-        if (busy) return yield* fail('Wait for the current turn to finish.');
+        if (turn.busy) return yield* fail('Wait for the current turn to finish.');
         yield* catalog;
         if (!chosen()?.levels.includes(req.level as string)) return yield* fail('Unsupported reasoning level');
         level = req.level;
@@ -387,21 +382,21 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
         const item = approvals.items[0];
         if (!item || item.id !== req.request) return yield* fail('This approval is no longer pending.');
         const all = req.value === 'Allow for task';
-        if (all) granted.add(item.kind);
+        if (all) turn.granted.add(item.kind);
         for (const next of all ? approvals.items.filter(a => a !== item && a.kind === item.kind) : []) answerApproval(next, true);
         return answerApproval(item, all || req.value === 'Allow once');
       }
       case 'abort':
-        if (!busy) return;
-        stopping = true;
+        if (!turn.busy) return;
+        turn.stop();
         for (const item of [...approvals.items]) answerApproval(item, false);
         return interrupt();
       case 'prompt':
-        if (busy) return yield* fail('Wait for the current turn to finish or steer.');
+        if (turn.busy) return yield* fail('Wait for the current turn to finish or steer.');
         yield* Effect.forkDetach(prompt(req), {startImmediately: true});
         return;
       case 'steer':
-        if (!busy || stopping || !turnId) return yield* fail('Codex is not ready for directions. Send it as a message instead.');
+        if (!turn.busy || turn.stopping || !turnId) return yield* fail('Codex is not ready for directions. Send it as a message instead.');
         yield* attempt(() => server!.request('turn/steer', {threadId: codexThreadId, expectedTurnId: turnId, input: input(req)}));
         yield* attemptSync(() => record({kind: 'user', body: req.message ?? '', images: req.images}));
         return emit({kind: 'steered', id: req.id, queued: true});
@@ -410,7 +405,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
 
   yield* Effect.addFinalizer(() => Effect.sync(() => {
     closing = true;
-    clearStopTimer();
+    turn.unwatch();
     for (const item of approvals.drain()) item.resolve(false);
     stop();
     endpoint?.close();
@@ -421,7 +416,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     replay: () => Effect.runPromise(replay),
     context: async () => ({used: usage?.used || 0, max: usage?.max, rows: []}),
     selection: () => ({model: current(), level}),
-    isBusy: () => busy,
+    isBusy: () => turn.busy,
   };
 });
 export function openCodex(...args: Parameters<typeof openCodexEffect>) {

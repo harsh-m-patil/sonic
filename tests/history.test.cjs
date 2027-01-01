@@ -66,7 +66,8 @@ function renderer(root,initial) {
   const events=[];
   const apply=vm.runInNewContext(`${effect}${source}
   (function(){
-    let view=initial,partial='',busy=false,activity='',failed=false,shown=null,pending=null,stopping=false,compacting=false;
+    let view=initial,partial='',busy=false,activity='',failed=false,shown=null,pending=null,compacting=false;
+    const turn=turnState();
     ${updateSource}
     return (...args)=>Effect.runPromise(update(...args));
   })()`,{...globals,root,initial,ctx:{},emit:e=>events.push(e),
@@ -104,7 +105,8 @@ test('the replay limit counts attached images, not what tools saw',async()=>{
   const events=[];
   const apply=vm.runInNewContext(`${effect}${source}
   (function(){
-    let view=initial,partial='',busy=false,activity='',failed=false,shown=null,pending=null,stopping=false,compacting=false;
+    let view=initial,partial='',busy=false,activity='',failed=false,shown=null,pending=null,compacting=false;
+    const turn=turnState();
     ${updateSource}
     return (...args)=>Effect.runPromise(update(...args));
   })()`,{...globals,root:store(all),initial:snapshot(all),ctx:{},emit:e=>events.push(e),

@@ -123,7 +123,7 @@ test('parallel approvals queue, and a task grant covers one kind of work', async
   const gate = full.slice(full.indexOf('  const approvals = approvalQueue'), full.indexOf('  const listModels ='));
   const events = [], thread = {mode: 'ask'};
   const {ask, approvals, granted, answerApproval} = vm.runInNewContext(`(() => {${effect}${harness}
-    const granted=new Set(),stopping=false,closing=false;
+    const turn=turnState(),{granted}=turn,closing=false;
     ${gate}
     return {ask:toolApproval(),approvals,granted,answerApproval};
   })()`, {fs, path, process, setTimeout, clearTimeout, setImmediate, AbortController, thread, session: 's', cwd: '/w', emit: e => events.push(JSON.parse(JSON.stringify(e)))});
@@ -146,8 +146,8 @@ test('each turn reports only its own tokens, and a stopped reply keeps its text'
   const turn = full.slice(full.indexOf('  function unsentTokens()'), full.indexOf('  const startSend ='));
   const events = [];
   const api = vm.runInNewContext(`(() => {${effect}
-    let turnTokens=0,activeRun,busy,stopping=false,partial='',lastOutboundPrompt=null;
-    const granted=new Set(),rejectApprovals=()=>{},clearInterruptedPrompt=()=>Effect.void,cursorFinalAnswerText=(p,r)=>r.result;
+    let turnTokens=0,activeRun,partial='',lastOutboundPrompt=null;
+    const turn=turnState(),rejectApprovals=()=>{},clearInterruptedPrompt=()=>Effect.void,cursorFinalAnswerText=(p,r)=>r.result;
     ${turn}
     return {use:n=>{turnTokens+=n;},runToIdle:run=>Effect.runPromise(runToIdle(run))};
   })()`, {process, setTimeout, clearTimeout, setImmediate, AbortController, emit: e => events.push(e)});
@@ -160,4 +160,39 @@ test('each turn reports only its own tokens, and a stopped reply keeps its text'
   assert.deepEqual(await run(5, {status: 'finished', result: 'two'}), [['two', 5]]);
   assert.deepEqual(await run(3, {status: 'cancelled'}), []);
   assert.deepEqual(await run(4, {status: 'error', error: {message: 'No'}}), [['', 7]]);
+});
+
+test('a send that fails after Stop still ends the turn', async () => {
+  const full = require('../android/runtime/source.cjs').read('cursor.ts');
+  const code = full.slice(full.indexOf('  function unsentTokens()'), full.indexOf('  return yield* Effect.gen', full.indexOf('  function queueTurn')));
+  const events = [];
+  let refuse;
+  const {queueTurn, turn} = vm.runInNewContext(`(() => {${effect}
+    let turnTokens=0,activeRun,partial='',lastOutboundPrompt=null,interruptedPrompt=null;
+    const turn=turnState(),agent={send},rejectApprovals=()=>{},sendOptions=()=>({}),persistInterruptedPrompt=()=>Effect.void,clearInterruptedPrompt=()=>Effect.void,
+      sdkUserContent=message=>message,mergeInterruptedPrompt=(_,message)=>({message}),isActiveRunConflict=()=>false;
+    ${code}
+    return {queueTurn,turn};
+  })()`, {process, setTimeout, clearTimeout, setImmediate, AbortController, console, emit: e => events.push(JSON.parse(JSON.stringify(e))),
+    send: () => new Promise((_, reject) => {refuse = reject;})});
+  queueTurn('hi', undefined, false);
+  turn.stop();
+  refuse(Error('Cancelled'));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(turn.busy, false);
+  assert.deepEqual(events.filter(e => e.kind === 'idle' || e.kind === 'answer'), [{kind: 'idle', aborted: true, failed: false}]);
+});
+
+test('one turn at a time: a late Stop does not mark the next one, and grants end with it', () => {
+  const turn = vm.runInNewContext(`(() => {${effect}return turnState();})()`, {process, setTimeout, clearTimeout, setImmediate, AbortController});
+  turn.stop();
+  const first = turn.start();
+  assert.deepEqual([turn.busy, turn.stopping], [true, false]);
+  turn.granted.add('edits');
+  turn.stop();
+  assert.equal(turn.end(), true);
+  assert.equal(turn.granted.size, 0);
+  assert.notEqual(turn.start(), first);
+  assert.equal(turn.is(first), false);
+  assert.equal(turn.end(), false);
 });
