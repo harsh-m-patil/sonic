@@ -346,6 +346,12 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   send({type:'browse',path:'~'});
   assert((await next('folders')).names.includes(path.basename(cwd)));
   send({type:'open',cwd:'missing',session:randomUUID()});await next('error');
+  // A project answers without an open thread.
+  const loose=path.join(home,'loose');fs.mkdirSync(loose);execFileSync('git',['init','-q'],{cwd:loose});fs.writeFileSync(path.join(loose,'a.txt'),'hi\n');
+  send({type:'changes',id:'loose',project:loose});assert.deepEqual((await next('changes')).files.map(file=>file.path),['a.txt']);
+  send({type:'file',path:'a.txt',project:loose});assert.equal((await next('file')).body,'hi\n');
+  send({type:'file',path:'../secret',project:loose});await next('error');
+  send({type:'changes'});assert.match((await next('error')).error,/Open a project first/);
   const open = {type:'open',cwd,session:randomUUID()};
   send(open);await next('state');await next('history');await next('ready');
   const git = (...args)=>execFileSync('git',args,{cwd});

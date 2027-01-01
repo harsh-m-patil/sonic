@@ -5,7 +5,7 @@ const settingsOpen=()=>!$('preferences').hidden;
 // A page that covers the Inbox or a thread goes back to it, at the same place.
 const pageScroller=(from: {chat?: boolean})=>from.chat?scroller:$('projects').querySelector('main')!;
 function leavingPage(): PageMark {
-  const from: PageMark={chat:!$('chat').hidden,repo:!$('repo').hidden};
+  const from: PageMark={chat:!$('chat').hidden,repo:!$('repo').hidden,folder:sheet==='workspace'?projectShown:''};
   from.top=(from.repo?$('repo'):pageScroller(from)).scrollTop;return from;
 }
 function returnToPage(from: PageMark) {
@@ -17,6 +17,7 @@ function returnToPage(from: PageMark) {
   } else {
     projects();pageScroller({}).scrollTop=from.top!;
   }
+  if(from.folder) showWorkspace(from.folder);
 }
 
 function openSettings() {

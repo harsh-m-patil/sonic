@@ -435,7 +435,7 @@ const checkoutPull = (cwd: string, workspace: GithubWorkspace, number: number) =
   return {branch};
 });
 
-export const githubRequest = (thread: BridgeThread, req: BridgeRequest, reads: GithubReads): Effect.Effect<object, Error | GithubMiss> => Effect.gen(function*() {
+export const githubRequest = (thread: Pick<BridgeThread, 'cwd' | 'isBusy'>, req: BridgeRequest, reads: GithubReads): Effect.Effect<object, Error | GithubMiss> => Effect.gen(function*() {
   const {cwd} = thread, {action, body, sha} = req, number = Number(req.number);
   if (action === 'overview') return yield* githubOverview(cwd, reads);
   if (action === 'create') return yield* createPull(cwd, reads, req);

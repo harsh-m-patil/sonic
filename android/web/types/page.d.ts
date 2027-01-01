@@ -69,6 +69,7 @@ interface PageElements {
   rollBall: HTMLButtonElement;
   rollBack: HTMLButtonElement;
   close: HTMLButtonElement;
+  projectPin: HTMLButtonElement;
   workspaceSettings: HTMLButtonElement;
   new: HTMLButtonElement;
   artifacts: HTMLButtonElement;

@@ -236,7 +236,7 @@
   <button id="latest" hidden aria-label="Jump to latest message"><span></span><svg><use href="#up"/></svg></button>
   <section id="approval" aria-labelledby="approvalTitle" hidden></section>
   <button id="chatProvider" hidden>Connect a provider to send tasks<svg><use href="#right"/></svg></button>
-  <p id="cold" role="status" hidden></p>
+  <div id="cold" role="status" hidden><svg aria-hidden="true"><use href="#alert"/></svg><span class="toast-words"><b id="coldTitle"></b><small>Your next message will read about <span id="coldTokens"></span> tokens again. A new thread uses less.</small></span></div>
   <div id="composer">
    <button id="collapse" aria-label="Dismiss keyboard" hidden></button>
    <div id="attachments" class="photos" aria-live="polite"></div>
@@ -279,7 +279,7 @@
    <button id="noteUndo">Undo change</button>
    <button id="noteDelete" class="danger">Delete</button>
    <button id="noteClose" class="icon-btn" aria-label="Cancel comment"><svg><use href="#cross"/></svg></button></div>
-  <div class="note-entry"><textarea id="noteText" rows="1" maxlength="4000" placeholder="Add a comment…" aria-label="Comment"></textarea>
+  <div class="note-entry" id="noteEntry"><textarea id="noteText" rows="1" maxlength="4000" placeholder="Add a comment…" aria-label="Comment"></textarea>
    <button id="noteAdd">Add</button></div>
  </div>
  <div id="editorTools" role="toolbar" aria-label="Editor tools">
@@ -320,6 +320,8 @@
  <header id="grip">
   <button id="close" class="icon-btn sheet-close" aria-label="Close"><svg><use href="#cross"/></svg></button>
   <h2 id="sheetTitle"></h2>
+  <small id="projectNote" hidden></small>
+  <button id="projectPin" class="icon-btn" hidden aria-label="Pin project"><svg><use href="#pin"/></svg></button>
   <button id="workspaceSettings" class="icon-btn" hidden aria-label="Sonic · Appearance, notifications and Termux connection"><svg class="logo"><use href="#mark"/></svg></button>
  </header>
  <div id="threadActions" hidden>

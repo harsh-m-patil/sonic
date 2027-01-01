@@ -436,11 +436,45 @@ test('inbox groups folders, pins projects locally, searches and starts threads i
   assert.equal($('projectList').querySelectorAll('.row').length,1);
   assert(!sent.some(e=>e.type==='open'));assert.deepEqual(JSON.parse(local.get('projects')),[cwd]);
   $('projectList').querySelector('.row').click();assert.equal($('content').querySelectorAll('.threads .row').length,2);
-  $('content').querySelector('.row').click();assert.deepEqual(JSON.parse(local.get('projects')),[]);
+  $('projectPin').click();assert.deepEqual(JSON.parse(local.get('projects')),[]);
+  assert.equal($('projectPin').getAttribute('aria-pressed'),'false');assert.equal($('veil').dataset.view,'workspace');$('close').click();
   $('inboxSearch').click();const filter=$('content').querySelector('input');filter.value='fix 2';filter.oninput();
   assert.equal($('content').querySelectorAll('.row').length,1);assert.match($('content').textContent,/Fix 2/);
-  $('close').click();$('workspaceList').querySelector('.row').click();$('content').querySelector('.primary').click();choose();
+  $('close').click();$('workspaceList').querySelector('.row').click();$('content').querySelector('.project-actions .main').click();choose();
   assert.equal(sent.at(-1).cwd,cwd);assert(!['1','2'].includes(sent.at(-1).session));
+});
+
+test('a project sheet shows Git and threads by state, and opens its tools without a thread',()=>{
+  const cwd=home+'/repo',time=Date.now()-5*3600_000;
+  const threads=[{session:'1',cwd,title:'Quiet',time},{session:'2',cwd,title:'Asks',time},{session:'3',cwd,title:'Kept',time,pinnedAt:1},
+    {session:'4',cwd,title:'Old',time,settledAt:time},{session:'5',cwd:home+'/other',title:'Elsewhere',time}];
+  const {$,emit,sent,local}=app(threads);local.set('sections','[]');
+  emit('connected',{home,runs:{2:true}});
+  const open=()=>[...$('workspaceList').querySelectorAll('.row')].find(row=>/^repo/.test(row.textContent)).click();
+  const tabs=()=>[...$('content').querySelectorAll('.gh-tabs button')],rows=()=>[...$('content').querySelectorAll('.threads .row>span')].map(row=>row.textContent);
+  open();
+  const asked=sent.at(-1);assert.equal(asked.type,'changes');assert.equal(asked.project,cwd);
+  assert.equal($('projectNote').textContent,'~/repo');
+  emit('changes',{id:asked.id,branch:'main...origin/main [ahead 1]',files:[{index:' ',work:'M',path:'a.js'}]});
+  assert.equal($('projectNote').textContent,'main · 1 changed');assert.equal($('projectChanges').querySelector('b').textContent,'1');
+  assert.deepEqual(tabs().map(tab=>tab.textContent),['Active2','Pinned1','Settled1']);
+  assert.deepEqual(rows(),['Asks','Quiet']);assert.match($('content').querySelector('.threads').textContent,/Review.*5h/);
+  tabs()[1].click();assert.deepEqual(rows(),['Kept']);
+  tabs()[2].click();assert.deepEqual(rows(),['Old']);
+
+  // Changes, a file and back again, all in the project's folder.
+  $('projectChanges').click();assert.equal(sent.at(-1).project,cwd);
+  emit('changes',{id:sent.at(-1).id,branch:'main',files:[]});assert.match($('content').textContent,/Working tree clean/);
+  $('content').querySelector('.preview-link').click();assert.equal($('veil').dataset.view,'workspace');
+  emit('error',{command:'changes',id:sent.at(-1).id,error:'not a git repository'});assert.equal($('projectNote').textContent,'~/repo');
+
+  [...$('content').querySelectorAll('.project-actions button')].find(item=>item.textContent==='GitHub').click();
+  assert(!$('repo').hidden);assert.equal(sent.at(-1).type,'github');assert.equal(sent.at(-1).project,cwd);
+  $('repo').querySelector('.settings-back').click();
+  assert(!$('projects').hidden);assert.equal($('veil').dataset.view,'workspace');assert($('veil').classList.contains('open'));
+  // A thread's own tools go back to using its folder.
+  $('content').querySelector('.threads .row').click();emit('ready');$('changes').click();
+  assert.equal(sent.at(-1).type,'changes');assert.equal(sent.at(-1).project,undefined);
 });
 
 test('inbox dictation and draft follow a new workspace, never a running thread or an automatic prompt',()=>{
@@ -657,7 +691,7 @@ test('a large thread warns before a message that its agent has to read again',()
   assert($('cold').hidden);
   emit('cache',{used:240400,expires:now+1000});assert($('cold').hidden);
   now+=1000;$('draft').value='Go on';$('draft').oninput?.();emit('state',{model:{id:'local'}});
-  assert(!$('cold').hidden);assert.match($('cold').textContent,/^Cache expired\. .*about 240k tokens again/);
+  assert(!$('cold').hidden);assert.match($('cold').textContent,/^Cache expired.*about 240k tokens again/);
   $('send').click();assert($('cold').hidden,'not while the agent works');
   emit('idle');emit('cache',{used:240400,expires:0});assert.match($('cold').textContent,/^Model changed/);
   emit('cache',{used:49000,expires:0});assert($('cold').hidden);

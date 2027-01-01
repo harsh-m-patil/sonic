@@ -2,15 +2,20 @@
 // Files with a rendered preview. Everything else opens in the editor.
 const isImage=(name: string)=>/\.(?:png|jpe?g|gif|webp|bmp|svg)$/i.test(name);
 const isPreview=(name: string)=>isImage(name) || /\.(?:md|markdown|html?)$/i.test(name);
+// A project's sheet passes its folder, and is a step back from there.
+function showChanges(folder='') {
+  gitFolder=folder;reviewRequest('changes','Git changes',{},folder?()=>showWorkspace(folder):undefined);
+}
 let reviewId: string | undefined, reviewBack: (()=>unknown) | undefined;
 const treeExpanded=new Map<string, string[]>(); // Project -> the folders to show open.
 function reviewRequest(type: string, title: string, props: object={}, back?: ()=>unknown) {
   modal(type,title);
   reviewBack=back;
   panel.append(el('p','loading','Loading…'));
-  reviewId=rpc(type,props);
+  reviewId=folderRpc(type,props);
 }
 function reviewResult(e: BridgeEvent) {
+  if(projectGit(e)) return;
   if(e.id!==reviewId || sheet!==(e.command || e.kind)) return;
   panel.replaceChildren();
   if(reviewBack) {
@@ -28,7 +33,7 @@ function reviewResult(e: BridgeEvent) {
     const byPath=new Map(e.files!.map(file=>[file.path,file]));
     showTree({paths:[...byPath.keys()],status:e.files!.map(file=>({path:file.path,status:gitStatus(file)})),
       notes:Object.fromEntries(e.files!.map(file=>[file.path,gitNote(file)])),open:'open',onOpen:(path: string)=>{
-        const back=()=>reviewRequest('changes','Git changes'),texts=e.files!.filter(file=>!picture(file.path));
+        const folder=gitFolder,back=()=>showChanges(folder),texts=e.files!.filter(file=>!picture(file.path));
         if(picture(path)) previewFile(path,back);
         else openEditor({files:texts,index:texts.indexOf(byPath.get(path)!),diff:true,back});
       }});

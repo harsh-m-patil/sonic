@@ -7,14 +7,15 @@ let saving: {id: string; then?: (()=>unknown) | null; body: string} | null=null;
 const editorOpen=()=>!$('editor').hidden;
 // target: {path, old, line, side, diff, back} or, from Git changes, {files, index, diff, back}.
 function openEditor(target: EditorTarget) {
-  if(phase!=='ready') return toast('Wait for the thread to open, then try again.','blocked');
+  const folder=gitFolder;
+  if(!folder && phase!=='ready') return toast('Wait for the thread to open, then try again.','blocked');
   if(!editorOpen()) editorFrom=leavingPage();
-  close();dropEditor();
+  close();dropEditor();gitFolder=folder;
   const file=target.files?.[target.index!] || target;
-  opened={...target,path:file.path!,old:file.old};
+  opened={...target,path:file.path!,old:file.old,cwd:folder || current!.cwd};
   page('editor');paintEditor();
   $('editorBody').replaceChildren(el('p','loading','Loading…'));
-  editorId=rpc('file',{path:opened.path,old:opened.old});
+  editorId=folderRpc('file',{path:opened.path,old:opened.old});
 }
 // Text with its line endings set aside. The editor would make mixed ones uniform.
 function readText(raw: string) {
@@ -36,12 +37,12 @@ async function fileResult(e: BridgeEvent) {
   Object.assign(opened,{path:e.path!,version:e.version,rawBase:e.base,eol:text.eol,removed:!!e.removed,
     locked:e.locked || (text.mixed?'This file mixes line endings, so it can’t be edited here.':'')});
   let body=text.body;
-  const kept=readUnsaved(current!.cwd,e.path!);
+  const kept=readUnsaved(opened.cwd!,e.path!);
   if(kept) {
     if(!opened.locked && kept.body!==body) {
       // An older version makes saving ask before it replaces newer changes.
       opened.version=kept.version;body=kept.body;opened.editing=opened.dirty=true;toast('Unsaved changes restored.');
-    } else clearUnsaved(current!.cwd,e.path!);
+    } else clearUnsaved(opened.cwd!,e.path!);
   }
   opened.comparable=!opened.removed && committed!=null && committed!==body;
   opened.diff=opened.comparable && !!opened.diff;
@@ -120,7 +121,7 @@ function paintEditor() {
   $('editorDiff').hidden=!code || !comparable || !!opened.conflicts;$('editorDiff').setAttribute('aria-pressed',String(!!diff));
   $('editorWrap').disabled=$('editorFind').disabled=!code;
   $('editorWrap').setAttribute('aria-pressed',String(localStorage.getItem('wrapCode')==='1'));
-  $('editorComments').hidden=!notes.length || !!edits;
+  $('editorComments').hidden=!notes.length || !!edits || !!gitFolder;
   $('editorComments').querySelector('span')!.textContent=String(notes.length);
   $('editorComments').setAttribute('aria-label',`Go to your message with ${notes.length} comment${notes.length===1?'':'s'}`);
   paintAnnotate();
@@ -129,7 +130,8 @@ function paintEditor() {
 // Comments
 const linesLabel=({line,end}: LineRange)=>line===end?'Line '+line:`Lines ${line}–${end}`;
 // The whole list takes every comment; it sorts them by file itself.
-const fileNotes=()=>opened?.review?notes:notes.filter(note=>note.path===opened?.path);
+// Comments go into the open thread's message, so a project without one has none.
+const fileNotes=()=>gitFolder?[]:opened?.review?notes:notes.filter(note=>note.path===opened?.path);
 function pickLines({side,line}: {side: Side; line: number},extend?: boolean) {
   if(choice?.id) {choice=null;$('noteText').value='';}
   if(extend && choice?.side===side && !(choice.line===line && choice.end===line))
@@ -151,6 +153,8 @@ function paintAnnotate() {
   $('noteHint').hidden=choice.side==='old' && !opened!.removed || !!choice.id;
   $('noteDelete').hidden=!choice.id;
   $('noteUndo').hidden=!!choice.id || !!opened!.locked || code!.without?.(choice)==null;
+  $('noteEntry').hidden=!!gitFolder;
+  if(gitFolder) $('annotate').hidden=$('noteUndo').hidden; // Undoing a change is all there is to do.
   $('noteAdd').textContent=choice.id?'Update':'Add';
   $('noteAdd').disabled=!$('noteText').value.trim();
 }
@@ -170,6 +174,7 @@ function addNote() {
 }
 // Lines move when a file changes. Follow each comment's text to the nearest match.
 function settleNotes(body: string) {
+  if(gitFolder) return;
   const lines=body.split('\n');
   let moved=false;
   const next=notes.map(note=>{
@@ -203,9 +208,9 @@ function clearUnsaved(cwd: string,file: string) {
 }
 // Android can end Sonic in the background, and a lost connection closes this page.
 function keepUnsaved() {
-  if(!opened?.dirty || !code || !current) return;
+  if(!opened?.dirty || !code || !opened.cwd) return;
   const all=readUnsavedStore();
-  all[unsavedKey(current.cwd,opened.path)]={cwd:current.cwd,path:opened.path,version:opened.version,body:code.text()};
+  all[unsavedKey(opened.cwd,opened.path)]={cwd:opened.cwd,path:opened.path,version:opened.version,body:code.text()};
   writeUnsavedStore(all);
 }
 function editFile() {
@@ -221,7 +226,7 @@ function saveEditor({then,force}: {then?: (()=>unknown) | null; force?: boolean}
   if(!opened!.dirty) {stopEditing();return then?.();}
   const body=code.text();
   code.setEditable(false);
-  saving={then,body,id:rpc('save_file',{path:opened!.path,body:body.replace(/\n/g,opened!.eol!),version:opened!.version,force}),};
+  saving={then,body,id:folderRpc('save_file',{path:opened!.path,body:body.replace(/\n/g,opened!.eol!),version:opened!.version,force}),};
   paintEditor();
 }
 function stopEditing() {
@@ -241,7 +246,7 @@ function saveResult(e: BridgeEvent) {
       button('Keep editing',close));
     return;
   }
-  opened.version=e.version;clearUnsaved(current!.cwd,opened.path);
+  opened.version=e.version;clearUnsaved(opened.cwd!,opened.path);
   const places=new Map(code.places().map(place=>[place.id,place]));
   setNotes(notes.map(note=>places.has(note.id)?{...note,...places.get(note.id),quote:code!.lines('new',places.get(note.id)!.line,places.get(note.id)!.end)}:note));
   const original=committedText();
@@ -251,7 +256,7 @@ function saveResult(e: BridgeEvent) {
   opened.stats=opened.comparable?code.stats():null;
   paintEditor();toast('Saved.');then?.();
 }
-function discardEdits() {opened!.editing=opened!.dirty=false;if(opened && current) clearUnsaved(current.cwd,opened.path);}
+function discardEdits() {opened!.editing=opened!.dirty=false;if(opened?.cwd) clearUnsaved(opened.cwd,opened.path);}
 function reopenFile() {
   const {files,index,path,old,diff,back}=opened!;
   openEditor(files?{files,index,diff,back}:{path,old,diff,back});
@@ -259,7 +264,7 @@ function reopenFile() {
 // Agents may have changed the open file.
 function refreshEditor() {
   if(!editorOpen() || !code || opened!.review || opened!.editing || opened!.dirty || choice || saving) return;
-  opened!.refreshing=true;editorId=rpc('file',{path:opened!.path,old:opened!.old});
+  opened!.refreshing=true;editorId=folderRpc('file',{path:opened!.path,old:opened!.old});
 }
 function leaving(then: ()=>unknown) {
   if(saving) return;

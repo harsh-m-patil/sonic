@@ -162,7 +162,7 @@ interface EditorTarget {
 }
 /** What the editor is showing. */
 interface Opened extends EditorTarget {
-  path: string; review?: ReviewSource; at?: number; turn?: number; refreshing?: boolean; editing?: boolean; dirty?: boolean;
+  path: string; cwd?: string; review?: ReviewSource; at?: number; turn?: number; refreshing?: boolean; editing?: boolean; dirty?: boolean;
   version?: string; rawBase?: string | null; eol?: string; removed?: boolean; locked?: string; comparable?: boolean;
   past?: string[]; wasDiff?: boolean; conflicts?: number; stats?: LineStats | null;
 }
@@ -195,7 +195,7 @@ interface Window {
 interface Unsaved {cwd: string; path: string; version?: string; body: string}
 
 /** Where a full page was opened from, to go back there. */
-interface PageMark {chat: boolean; repo: boolean; top?: number}
+interface PageMark {chat: boolean; repo: boolean; top?: number; folder?: string}
 
 /** A setting the search finds, with the words that find it. */
 type SettingMatch = [title: string, words: string, open: () => unknown];

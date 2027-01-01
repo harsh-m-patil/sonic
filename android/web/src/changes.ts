@@ -24,21 +24,22 @@ const picture=(path: string)=>isImage(path) && !/\.svg$/i.test(path);
 // Loads each file, a few at a time, then lists them all.
 // `at` is the file to come back to.
 function reviewChanges(files: ChangedFile[],at=0) {
-  const back=()=>reviewRequest('changes','Git changes');
+  const folder=gitFolder,back=()=>showChanges(folder);
   openReview({title:'All changes',files:files.map(file=>({key:file.path,name:file.path,old:file.old,
     message:picture(file.path)?'Images open on their own.':''})),
     onOpen:(path: string)=>{
       if(picture(path)) return previewFile(path,back);
       const texts=files.filter(file=>!picture(file.path));
       const from=files.findIndex(file=>file.path===path);
-      openEditor({files:texts,index:texts.findIndex(file=>file.path===path),diff:true,back:()=>reviewChanges(files,from)});
+      openEditor({files:texts,index:texts.findIndex(file=>file.path===path),diff:true,back:()=>{gitFolder=folder;reviewChanges(files,from);}});
     },drawn:(view: ReviewView)=>{if(at) opened!.at=view.jump(at);},back});
 }
 const reviewCalls=new Map<string, {source: ReviewSource; file: ReviewFile}>(); // Request -> the file in the list that is waiting for it.
 function openReview(source: ReviewSource) {
-  if(phase!=='ready') return toast('Wait for the thread to open, then try again.','blocked');
+  const folder=gitFolder;
+  if(!folder && phase!=='ready') return toast('Wait for the thread to open, then try again.','blocked');
   if(!editorOpen()) editorFrom=leavingPage();
-  close();dropEditor();
+  close();dropEditor();gitFolder=folder;
   opened={review:source,path:'',at:0};
   page('editor');paintEditor();
   $('editorBody').replaceChildren(el('p','loading','Loading…'));
@@ -46,7 +47,7 @@ function openReview(source: ReviewSource) {
   source.next=()=>{
     const file=waiting.shift();
     if(!file) {if(![...reviewCalls.values()].some(call=>call.source===source)) drawReview(source);return;}
-    reviewCalls.set(rpc('file',{path:file.key,old:file.old}),{source,file});
+    reviewCalls.set(folderRpc('file',{path:file.key,old:file.old}),{source,file});
     $('editorBody').replaceChildren(el('p','loading',`Loading ${source.files.length-waiting.length} of ${source.files.length}…`));
   };
   for(let i=Math.max(1,Math.min(4,waiting.length));i;i--) source.next();
@@ -98,7 +99,7 @@ function reviewCode(view: ReviewView,source: ReviewSource): CodeView {
     pick:lines=>view.pick(opened!.path,lines),
     // Comments for the agent.
     setNotes() {
-      for(const file of source.files) view.setNotes(file.key,notes.filter(note=>note.path===file.key));
+      for(const file of source.files) view.setNotes(file.key,fileNotes().filter(note=>note.path===file.key));
     },
     find:()=>view.find(),setWrap:on=>view.setWrap(on),jump:step=>view.jump(step),
     get scroll() {return view.scroll;},set scroll(top) {view.scroll=top;},
@@ -124,6 +125,6 @@ function paintReview() {
   $('editorPlace').textContent=`${opened!.at!+1}/${files.length}`;
   $('editorWrap').disabled=$('editorFind').disabled=!code;
   $('editorWrap').setAttribute('aria-pressed',String(localStorage.getItem('wrapCode')==='1'));
-  $('editorComments').hidden=!notes.length;
+  $('editorComments').hidden=!notes.length || !!gitFolder;
   $('editorComments').querySelector('span')!.textContent=String(notes.length);
 }

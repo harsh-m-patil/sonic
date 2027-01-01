@@ -1,12 +1,12 @@
 'use strict';
-// GitHub for the open thread's project, on its own page: the branch, pull requests and issues.
+// GitHub for a project, the open thread's or one chosen in the Inbox, on its own page: the branch, pull requests and issues.
 // Browsing happens on the page. Anything that changes GitHub is written or confirmed in a sheet.
 let githubState: GitHubState | null=null; // {account} or {error}, for Settings.
 let githubFrom: PageMark | null=null,githubTimer: number | undefined,githubStack: GhScreen[]=[],githubTabs: GhTabs={};
 // Each call says what its own answer looks like.
 const githubCalls=new Map<string, {done(e: any): unknown; fail(error: string, e: BridgeEvent): unknown}>(); // Request -> what to do with its answer.
 const githubOpen=()=>!$('repo').hidden;
-function githubCall<T=GhData>(type: string,props: object,done: (e: T)=>unknown,fail: (error: string, e: BridgeEvent)=>unknown) {githubCalls.set(rpc(type,props),{done,fail});}
+function githubCall<T=GhData>(type: string,props: object,done: (e: T)=>unknown,fail: (error: string, e: BridgeEvent)=>unknown) {githubCalls.set(folderRpc(type,props),{done,fail});}
 function githubResult(e: BridgeEvent) {
   const call=githubCalls.get(e.id!);
   if(!e.stale) githubCalls.delete(e.id!); // Saved data comes first, and the refreshed answer follows.
@@ -20,7 +20,7 @@ const githubReads=new Set<()=>unknown>();
 // `done` gets every answer: saved data comes first, and the wait goes on for the fresh one.
 function githubRead<T=GhData>(type: string,props: object,done: (e: T)=>unknown,fail: (error: string)=>unknown) {
   const answer=Effect.callback<void>(resume=>{
-    const id=rpc(type,props);
+    const id=folderRpc(type,props);
     githubCalls.set(id,{
       done:(e: T & GhData)=>{if(!e.stale) resume(Effect.void);done(e);},
       fail:error=>{resume(Effect.void);fail(error);}
@@ -112,8 +112,8 @@ function githubBar(screen: GhScreen) {
   }
   return bar;
 }
-function showGithub() {
-  githubFrom=leavingPage();close();githubStack=[];githubTabs={};page('repo');githubTab('branch');
+function showGithub(folder='') {
+  githubFrom=leavingPage();close();gitFolder=folder;githubStack=[];githubTabs={};page('repo');githubTab('branch');
 }
 function closeGithub() {dropGithubReads();clearTimeout(githubTimer);dropGithubDiffs();githubStack=[];returnToPage(githubFrom!);}
 function githubBack() {

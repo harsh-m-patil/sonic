@@ -147,6 +147,16 @@ function sectioned(threads: Thread[],query: string,limit=Infinity,folds=new Map<
     return section==='active' && !groups.pinned.length?shown:[head,...shown];
   })];
 }
+// One state's threads, one row per family. Active ones with something to report come first.
+function sectionThreads(threads: Thread[],section: Section,folds=new Map<Thread, Thread[]>()) {
+  const byId=bySession(threads),found=families(threads.filter(t=>t.session && sectionOf(t,byId)===section)),tops=[...found.keys()];
+  for(const [t,below] of found) if(below.length) folds.set(t,below);
+  if(section==='pinned') return tops.sort((a,b)=>(a.pinnedAt || FOREVER)-(b.pinnedAt || FOREVER));
+  if(section==='snoozed') return tops.sort((a,b)=>a.snoozedUntil!-b.snoozedUntil!);
+  if(section==='settled') return tops;
+  const rank=(t: Thread)=>Math.min(...[t,...found.get(t)!].map(row=>runs.get(row.session)==='Review'?0:threadStatus(row)?1:2));
+  return tops.sort((a,b)=>rank(a)-rank(b));
+}
 // The line under a thread that sums up its subagents and unfolds to list them.
 const unfolded=new Set<string>();
 function foldSummary(below: Thread[]): [tone: string, text: string] {
@@ -360,20 +370,72 @@ function projectResult(e: BridgeEvent) {
   if(sheet!=='newProject') return toast('Project added: '+base(e.cwd!));
   if(request.quick) startQuick(e.cwd!);else openThread({cwd:e.cwd!,session:uuid()});
 }
+// Folders that share a name go by their path.
+const folderLabel=(cwd: string)=>workspacePaths().some(p=>p!==cwd && base(p)===base(cwd))?pathLabel(cwd):base(cwd);
 function folderRow(cwd: string,choose: (cwd: string)=>unknown=showWorkspace) {
-  const name=base(cwd),count=activeThreads().filter(t=>t.cwd===cwd).length;
-  const label=workspacePaths().some(p=>p!==cwd && base(p)===name)?pathLabel(cwd):name;
-  const item=row(pinned.has(cwd)?'projectIcon':'folder',label,'',()=>choose(cwd));
+  const count=activeThreads().filter(t=>t.cwd===cwd).length;
+  const item=row(pinned.has(cwd)?'projectIcon':'folder',folderLabel(cwd),'',()=>choose(cwd));
   item.classList.add('folder-row');
   if(count>1) item.append(el('b','folder-total',String(count)));
   item.append(icon('right'));return item;
 }
+// A project's sheet: what to do in the folder, without opening a thread, and its threads by state.
+let projectShown='',projectAsked='';
+const projectSeen=new Map<string, {branch: string; count: number}>(); // Folder -> its last Git answer, shown until the next one.
 function showWorkspace(cwd: string) {
-  modal('workspace',base(cwd));
-  const threads=()=>activeThreads().filter(t=>t.cwd===cwd),rows=el('div');
-  panel.append(el('p','path',pathLabel(cwd)),button('New thread',()=>openThread({cwd,session:uuid()}),'primary'),
-    row('projectIcon',pinned.has(cwd)?'Unpin project':'Pin as project','',()=>pinProject(cwd,!pinned.has(cwd))),rows);
-  if(threads().length) historyRows(rows,threads);
+  modal('workspace',folderLabel(cwd));projectShown=cwd;
+  const pin=$('projectPin'),actions=el('div','project-actions'),tabs=el('div'),rows=el('div');
+  const paintPin=()=>{pin.setAttribute('aria-pressed',String(pinned.has(cwd)));};
+  pin.onclick=()=>{setPinned(cwd,!pinned.has(cwd));paintPin();refreshFolders();};paintPin();
+  const action=(symbol: string,name: string,run: ()=>unknown)=>{
+    const item=button('',run,''),mark=el('span','project-mark');
+    mark.append(icon(symbol));item.append(mark,el('span','',name));actions.append(item);return item;
+  };
+  action('plus','New thread',()=>openThread({cwd,session:uuid()})).classList.add('main');
+  action('diffIcon','Changes',()=>showChanges(cwd)).id='projectChanges';
+  action('provider-github','GitHub',()=>showGithub(cwd));
+  if(!inboxStandalone()) action('terminal','Terminal',()=>openTerminal(cwd));
+  panel.append(actions,tabs,rows);
+  const threads=()=>activeThreads().filter(t=>t.cwd===cwd);
+  let chosen: Section | undefined;
+  const count=(section: Section)=>sectionThreads(threads(),section).length;
+  const paintTabs=()=>{
+    const shown=(['active','pinned','snoozed','settled'] as Section[]).filter(section=>section!=='snoozed' || count(section));
+    if(!chosen || !shown.includes(chosen)) chosen=shown.find(count) || 'active';
+    tabs.replaceChildren(githubTabBar('Threads',shown.map(section=>[section,SECTIONS[section],count(section)]),chosen,pick));
+  };
+  const pick=(section: Section | undefined)=>{
+    chosen=section;paintTabs();
+    const refresh=historyRows(rows,threads,{section:chosen,empty:threads().length?`No ${chosen} threads.`:'No threads yet.'})!;
+    // A thread may have moved to another tab, or emptied this one.
+    rows.refreshThreads=()=>{
+      const was=chosen;paintTabs();
+      if(chosen===was) refresh();else pick(chosen);
+    };
+  };
+  pick(chosen);paintProjectGit();
+  projectAsked=rpc('changes',{project:cwd});
+}
+function paintProjectGit() {
+  const seen=projectSeen.get(projectShown),note=$('projectNote'),changes=$('projectChanges');
+  note.replaceChildren(...seen?[icon('branch')]:[],el('span','',seen?seen.branch+(seen.count?` · ${seen.count} changed`:''):pathLabel(projectShown)));
+  changes.querySelector('b')?.remove();
+  if(seen?.count) changes.firstElementChild!.append(el('b','',seen.count>99?'99+':String(seen.count)));
+}
+// The answer to what the sheet asked. A folder without Git keeps its path.
+function projectGit(e: BridgeEvent) {
+  if(e.id!==projectAsked) return false;
+  if(e.error) projectSeen.delete(projectShown);
+  else projectSeen.set(projectShown,{branch:branchName(e.branch!),count:e.files!.length});
+  if(sheet==='workspace') paintProjectGit();
+  return true;
+}
+// From the first line of `git status`, such as "main...origin/main [ahead 1]".
+const branchName=(line: string)=>line.startsWith('HEAD (')?'Detached HEAD':line.replace(/^No commits yet on /,'').replace(/\.{3}.*$/,'');
+function ageLabel(time: number) {
+  const minutes=Math.max(1,Math.floor((Date.now()-time)/60000));
+  return minutes<60?minutes+'m':minutes<1440?Math.floor(minutes/60)+'h':minutes<10080?Math.floor(minutes/1440)+'d':
+    new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'}).format(time);
 }
 function projects() {
   // A new thread with an unsent draft, or a first message still waiting, doesn't have a history row yet.

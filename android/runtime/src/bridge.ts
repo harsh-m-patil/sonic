@@ -272,6 +272,8 @@ const serve = Effect.gen(function*() {
   };
   quietAfter(300);
 
+  // Git, GitHub and files work in any folder: the open thread's, or the one in `project`.
+  const folderTypes=['changes','github','file','save_file','artifact'];
   const handle=(req: BridgeRequest)=>{
     const {type,epoch,id,session}=req, child=threads.selected();
     const failed=(err: unknown)=>send({kind:'error',command:type,id,epoch,session,error:(err as Error).message});
@@ -280,6 +282,13 @@ const serve = Effect.gen(function*() {
     // A sign-in names the action it failed at.
     const signIn=(work: Promise<object>)=>background(attempt(()=>work),data=>respond({action:req.action,...data}),
       err=>send({kind:'error',command:type,action:req.action,error:err.message}));
+    const inFolder=(at: Pick<BridgeThread,'cwd' | 'isBusy'>)=>Effect.gen(function*() {
+      if(type==='changes') yield* answer(changesEffect(at.cwd));
+      else if(type==='github') yield* background(githubAnswer(at,req,respond),()=>{},failed);
+      else if(type==='file') yield* answer(openFileEffect(at.cwd,req));
+      else if(type==='save_file') respond((yield* saveFile(at.cwd,req)));
+      else respond((yield* artifact(at.cwd,req.path!)));
+    });
     return Effect.gen(function*() {
       if(type==='browse') send({kind:'folders',id,...(yield* browse(req.path!))});
       else if(type==='store_image') {if(validImage(req.image)) yield* storeImage(req.image!);}
@@ -349,6 +358,10 @@ const serve = Effect.gen(function*() {
         yield* attempt(()=>thread.opening);
         yield* command(thread,req);
       }
+      else if(typeof req.project==='string' && folderTypes.includes(type)) {
+        const cwd=yield* folder(req.project);
+        yield* inFolder({cwd,isBusy:()=>threads.all().some(thread=>thread.cwd===cwd && thread.isBusy())});
+      }
       else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) return yield* fail('Open a project first.');
       else if(type==='set_approvals') {
         yield* changeMode(child.dir,child,req.mode);
@@ -357,12 +370,8 @@ const serve = Effect.gen(function*() {
       else if(type==='context') yield* answer(attempt(()=>child.context(!!req.passive)));
       else if(type==='commands') yield* answer(listOffers(child));
       else if(type==='files') yield* answer(findFiles(child,req.query));
-      else if(type==='changes') yield* answer(changesEffect(child.cwd));
-      else if(type==='github') yield* background(githubAnswer(child,req,respond),()=>{},failed);
-      else if(type==='file') yield* answer(openFileEffect(child.cwd,req));
-      else if(type==='save_file') respond((yield* saveFile(child.cwd,req)));
+      else if(folderTypes.includes(type)) yield* inFolder(child);
       else if(type==='artifacts') yield* answer(artifactsEffect(child.cwd));
-      else if(type==='artifact') respond((yield* artifact(child.cwd,req.path!)));
       else if(commands.has(type)) {
         if((type==='prompt' || type==='steer') && req.images!=null &&
            (!Array.isArray(req.images) || req.images.length>3 || !req.images.every(validImage)))

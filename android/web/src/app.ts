@@ -271,7 +271,11 @@ function rpc(type: string, props: object={}) {
   const id=String(++seq);
   Device.send(JSON.stringify({type,epoch,id,session:current?.session,...props}));return id;
 }
+// Git, GitHub and the editor work in the open thread's folder, or in this one when a project's sheet opened them.
+let gitFolder='';
+const folderRpc=(type: string,props: object={})=>rpc(type,gitFolder?{project:gitFolder,...props}:props);
 function page(id: string) {
+  if(id!=='editor' && id!=='repo') gitFolder='';
   if(rolling) id='onboard'; // The app loads behind the first run.
   closeFamily();leaveDictation();
   for(const item of ['setup','projects','chat','shell','editor','preferences','repo','onboard']) $(item).hidden=item!==id;
@@ -291,6 +295,7 @@ function modal(id: string, title: string) {
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
   $('workspaceSettings').hidden=id!=='threads';
+  $('projectPin').hidden=$('projectNote').hidden=id!=='workspace';
   grip.hidden=id==='quick' || id==='options';$('threadActions').hidden=id!=='options';
   panel.replaceChildren();panel.scrollTop=0;
   veil.inert=false;veil.setAttribute('aria-hidden','false');veil.classList.add('open');
@@ -300,6 +305,7 @@ function modal(id: string, title: string) {
 }
 function close() {
   if(!sheet) return;
+  if(!editorOpen() && !githubOpen()) gitFolder='';
   if(sheet==='provider') endLogin();
   const quick=sheet==='quick';sheet='';effort=null;resetDrag();veil.classList.remove('open');veil.inert=true;
   for(const page of document.querySelectorAll<HTMLElement>('body > section')) page.inert=false;
@@ -715,12 +721,12 @@ function threadRow(t: Thread, details: Node | string, marked: boolean) {
   item.oncontextmenu=e=>{e.preventDefault();showThreadMenu(t);};
   return item;
 }
-interface HistoryOptions {search?: boolean; tree?: boolean; flat?: boolean; inbox?: boolean; limit?: number}
+interface HistoryOptions {search?: boolean; tree?: boolean; flat?: boolean; inbox?: boolean; limit?: number; section?: Section; empty?: string}
 /** A thread, or one of the list's own rows between them. */
 type HistoryRow=Thread & {section?: string; more?: number};
 function historyRows(container: HTMLElement, threads: ()=>Thread[]=activeThreads, options: HistoryOptions={}) {
   container.replaceChildren();container.classList.add('threads');
-  if(!threads().length && !options.search) {
+  if(!threads().length && !options.search && !options.section) {
     const empty=el('div','empty');
     empty.append(icon('bubble'),el('b','','No threads yet'),el('p','','Open a folder and send a message to start your first thread.'));
     container.append(empty);return;
@@ -730,10 +736,10 @@ function historyRows(container: HTMLElement, threads: ()=>Thread[]=activeThreads
   let query='',folds: Map<Thread, any>;
   const items=()=>{
     folds=new Map();
-    return ((options.tree || options.flat?threads():sectioned(threads(),query,options.limit,folds)) as HistoryRow[]).map(t=>
+    return ((options.tree || options.flat?threads():options.section?sectionThreads(threads(),options.section,folds):sectioned(threads(),query,options.limit,folds)) as HistoryRow[]).map(t=>
       ({value:t,text:t.section || t.more?'':`${t.title || ''} ${pathLabel(t.cwd)}`.toLowerCase()}));
   };
-  return container.refreshThreads=filterList<HistoryRow>(container,items,'Search threads or folders',t=>{
+  return container.refreshThreads=filterList<HistoryRow>(container,items,options.section?'Search threads':'Search threads or folders',t=>{
     if(t.section) return sectionRow(t as unknown as Parameters<typeof sectionRow>[0]);
     if(t.more) return button(`Show all ${t.more} active`,()=>showAgents(inboxFilters.allAgents),'show-all');
     if(!t.session) return folderRow(t.cwd);
@@ -743,13 +749,19 @@ function historyRows(container: HTMLElement, threads: ()=>Thread[]=activeThreads
     const status=el('b',t.result==='Failed'?'thread-state minus':'thread-state',threadStatus(t));
     status.dataset.session=t.session;
     details.append(el('span','',note),status);
+    if(options.section) {
+      // The sheet already names the folder, so a thread takes one line.
+      const item=threadRow(t,'',marked),below=folds.get(t);
+      item.children[1]!.after(status,el('time','',t.time?ageLabel(t.time):''));item.setAttribute('aria-description',agentLabel(t));
+      return below?foldFamily(item,t,below,true):item;
+    }
     const date=new Date(t.time!);
     if(!marked && !Number.isNaN(date.getTime())) details.append(el('time','',date.toDateString()===today?'Today':dates.format(date)));
     const item=threadRow(t,details,marked);
     if(options.tree) item.style.setProperty('--depth',String(t.depth || 0));
     const shown=options.inbox?swipeToArchive(item,t):item,below=folds.get(t);
     return below?foldFamily(shown,t,below,!options.inbox):shown;
-  },{...options,search:options.inbox?null:options.search,onQuery:value=>query=value});
+  },{...options,search:options.inbox || options.section && options.section!=='settled'?null:options.search,onQuery:value=>query=value});
 }
 function uuid(){
   const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
@@ -1186,8 +1198,8 @@ function renderPicker() {
   if(tab==='pi' && standalone()) panel.prepend(button('Provider: '+provider,manageProvider,'picker-provider'));
   list.scrollTop=top;
 }
-$('changes').onclick=()=>reviewRequest('changes','Git changes');
-$('github').onclick=showGithub;
+$('changes').onclick=()=>showChanges();
+$('github').onclick=()=>showGithub();
 function setTokens(count: number) {
   threadTokens=count;
   if(count) keepThread({tokens:count});

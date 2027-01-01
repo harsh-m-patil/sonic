@@ -96,6 +96,8 @@ function cacheResult(e: BridgeEvent) {
 function paintCache() {
   const cold=!!cached && phase==='ready' && !busy && cached.used>=5e4 && Date.now()>=cached.expires;
   $('cold').hidden=!cold;
-  if(cold) $('cold').textContent=`${cached!.expires?'Cache expired':'Model changed'}. Your next message will read about ${contextTokens(Math.round(cached!.used/1000)*1000)} tokens again. A new thread uses less.`;
+  if(!cold) return;
+  $('coldTitle').textContent=cached!.expires?'Cache expired':'Model changed';
+  $('coldTokens').textContent=contextTokens(Math.round(cached!.used/1000)*1000);
 }
 $('usage').onclick=$('ring').onclick=showContext;
