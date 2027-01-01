@@ -75,6 +75,27 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     mark.append(icon({running:'runningIcon',fail:'alert',ok:done}[state]));
     return mark;
   }
+  // What is worth saying about a check without opening it.
+  function problem({event,result}: Operation) {
+    if(event.name!=='html_preview' || !result || result.failed) return '';
+    const body=result.body || '';
+    return body.includes('It is too wide') ? 'Too wide' : /\nConsole:\n/.test(body) ? 'Console output' : '';
+  }
+  const draws=(name?: string)=>name==='html_preview' || name==='widget_publish';
+  // The pictures of a group, under its row. Null when there is nothing to show.
+  function looks(g: OperationGroup) {
+    const strip=el('div','looks');
+    for(const entry of g.entries) {
+      const {event,result}=entry;
+      if(!result && draws(event.name)) {strip.append(el('div','picture drawing'));continue;}
+      for(const name of result?.pictures || []) {
+        const look=pictureButton(name,subject(event) || 'Picture',scroller),wrong=problem(entry);
+        if(wrong) {look.classList.add('flagged');look.append(el('small','',wrong));}
+        strip.append(look);
+      }
+    }
+    return strip.childElementCount ? strip : null;
+  }
   function details(entry: Operation) {
     const {event,result}=entry,{name,label,title,tasks}=event;
     const state=!result?'running':result.failed?'fail':'ok';
@@ -95,8 +116,13 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     const card=el('div','call');
     if(name==='bash' && label) card.append(codeBox(label,'command','bash',shortCommand(label)));
     else if(label && !tasks) card.append(el('div','call-path',label));
-    if(result) card.append(codeBox(result.body || 'No output','output',name==='bash'?'':codeLanguage(name,label,result.body || '')));
-    else if(!tasks) card.append(el('div','call-wait','Waiting for output…'));
+    if(result?.pictures) {
+      const strip=el('div','looks');
+      strip.append(...result.pictures.map(picture=>pictureButton(picture,subject(event) || 'Picture',panel)));
+      item.append(strip);
+    }
+    if(result && (result.body || !result.pictures)) card.append(codeBox(result.body || 'No output','output',name==='bash'?'':codeLanguage(name,label,result.body || '')));
+    else if(!result && !tasks) card.append(el('div','call-wait','Waiting for output…'));
     if(card.childElementCount) item.append(card);
     if(result && !result.failed && ['write','edit','read'].includes(name!) && label) {
       item.append(button(isPreview(label)?'Preview file':'Open file',()=>previewFile(label,()=>show(entry.group)),'preview-link'));
@@ -104,6 +130,9 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     return item;
   }
   function summary(g: OperationGroup) {
+    const [{event:first}]=g.entries as [Operation];
+    if(g.entries.length>1 && draws(first.name) && g.entries.every(e=>e.result && e.event.name===first.name && e.event.label===first.label))
+      return `${sentence(first,true)} ${g.entries.length} times`;
     const kinds: Record<string, string>={read:'file',ls:'folder',find:'search',grep:'search',bash:'command',edit:'edit',write:'write'};
     const plural=(n: number,noun: string)=>`${n} ${noun}${n===1?'':noun==='search'?'es':'s'}`;
     const running=g.entries.filter(e=>!e.result);
@@ -138,6 +167,9 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     g.root.prepend(agents.length ? agentStack(agents.map(t=>({harness:t.harness || ownHarness()}))) : outcomeIcon(state,'check'));
     g.title.textContent=single ? sentence(entry.event,!!entry.result) : summary(g);
     g.errors.textContent=g.failed?`${g.failed} failed`:'';
+    const strip=looks(g);
+    g.looks?.remove();g.looks=strip;
+    if(strip) g.root.after(strip);
     // A result should not reset the sheet scroll position or rows the user opened or closed.
     if(sheet==='operations' && panel.dataset.group===g.id) {
       $('sheetTitle').textContent=heading(g);
@@ -154,7 +186,7 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
   }
   function start(event: ChatRow) {
     if(active.has(event.id!)) return;
-    if(!group || log.lastElementChild!==group.root) {
+    if(!group || log.lastElementChild!==(group.looks || group.root)) {
       const g={id:String(++serial),entries:[],title:el('span'),errors:el('small','minus'),done:0,failed:0} as unknown as OperationGroup;
       g.root=button('',()=>show(g),'tool');g.root.setAttribute('aria-haspopup','dialog');
       g.root.append(g.title,g.errors,icon('right'));add(g.root);group=g;

@@ -15,8 +15,21 @@ export function tool(id: string | undefined, name: string, args: BridgeToolArgs 
   const title=args?.command && typeof args.description==='string' ? args.description.trim().slice(0,200) : '';
   return {kind:'tool',id,name,label:String(label || '').slice(0,2000),tasks,...(title && {title})};
 }
+// The pictures a tool saw. Sonic and MCP, Claude, Cursor and data: links each say it their own way.
+function seen(content: unknown): ImageBlock[] {
+  if(!Array.isArray(content)) return [];
+  return content.flatMap((b: any) => {
+    const link=/^data:([^;,]+);base64,(.*)$/.exec(b?.uri || b?.url || '');
+    const data=b?.data ?? b?.source?.data ?? b?.image?.data ?? link?.[2];
+    const mimeType=b?.mimeType ?? b?.source?.media_type ?? b?.image?.mimeType ?? link?.[1] ?? b?.mime;
+    return typeof data==='string' && data && data.length<=maxPictureChars && /^image\/(jpeg|png|webp|gif)$/.test(mimeType)
+      ? [{type:'image',mimeType,data}] : [];
+  }).slice(0,4);
+}
+export const maxPictureChars=4*Math.ceil(5*1024*1024/3);
 export function result(id: string | undefined, r: {content?: string | BridgeBlock[]} | undefined, failed: boolean | undefined): SonicEvent {
-  return {kind:'result',id,failed,body:text(r?.content).slice(0,32000)};
+  const images=seen(r?.content);
+  return {kind:'result',id,failed,body:text(r?.content).slice(0,32000),...(images.length && {images})};
 }
 export const maxImageChars=4*Math.ceil(1024*1024/3);
 export function validImage(image: BridgeBlock | undefined): boolean {

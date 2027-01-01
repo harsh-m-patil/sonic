@@ -29,6 +29,17 @@ export const storeImage = (image: StoredImage) => attemptSync(() => {
   catch(err) {if((err as BridgeProcessError).code!=='EEXIST') throw err;}
   return name;
 });
+export const loadPicture = (name: unknown) => attemptSync(() => {
+  if(typeof name!=='string' || !/^[0-9a-f]{64}\.(jpeg|png|webp|gif)$/.test(name)) throw new Error('Unknown picture.');
+  return {mimeType:'image/'+path.extname(name).slice(1),data:fs.readFileSync(path.join(imageDir,name),'base64')};
+});
+// What a tool saw can be large and a thread holds many, so the app asks for each as it is needed.
+function keepPictures(event: SonicEvent): SonicEvent {
+  if(event.kind!=='result' || !event.images) return event;
+  const {images,...rest}=event;
+  try {return {...rest,pictures:Effect.runSync(Effect.forEach(images as StoredImage[],storeImage))};}
+  catch(err) {console.error((err as Error).message);return rest as SonicEvent;}
+}
 function imageLog(file: string, harness: () => string | undefined) {
   type Entry={body: string; files: string[]};
   let replay: Entry[] | undefined;
@@ -124,7 +135,7 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
       }
       const hidden=thread!==selected;
       if(event.kind==='user' && event.body) event={...event,body:visibleText(event.body as string)};
-      event=keepImages(event);
+      event=keepPictures(keepImages(event));
       if(event.kind==='state') event={...event,approvals:thread.mode};
       if(!hidden || ['approval','idle','closed'].includes(event.kind))
         forward({...event,session,epoch:thread.epoch});

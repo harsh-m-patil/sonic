@@ -46,7 +46,8 @@ function agyResult(format: FmtHelpers, call: AgyCall): FmtRow {
     c.type === 'diff' ? c.path+'\n'+String(c.newText ?? '') : c.content?.text || '').join('\n');
   if (!body && typeof call.rawOutput === 'string') body = call.rawOutput;
   if (Array.isArray(call.rawInput?.steps)) body = call.rawInput!.steps!.map(s => (s.status === 'done' ? '✓ ' : '• ')+s.title).join('\n');
-  return format.result(call.toolCallId, {content: String(body || '').slice(0, 8000)}, call.status === 'failed' || code! > 0);
+  const pictures = (call.content || []).map(c => c.content).filter(c => (c as {type?: string} | undefined)?.type === 'image');
+  return format.result(call.toolCallId, {content: [{type: 'text', text: String(body || '').slice(0, 8000)}, ...pictures]}, call.status === 'failed' || code! > 0);
 }
 
 // What Sonic lets through without asking: reading, and edits inside the project unless every edit is reviewed.

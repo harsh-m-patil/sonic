@@ -34,8 +34,18 @@ function codexTool(format: FmtHelpers, item: CodexItem): FmtRow | undefined {
   }
 }
 
+// Codex names the picture it looked at, not what was in it.
+function codexViewed(file: string): object[] {
+  const type = /\.(png|jpe?g|webp|gif)$/i.exec(file || '')?.[1]?.toLowerCase();
+  if (!type) return [];
+  try {
+    if (fs.statSync(file).size > 5*1024*1024) return [];
+    return [{type: 'image', mimeType: 'image/'+(type === 'jpg' ? 'jpeg' : type), data: fs.readFileSync(file).toString('base64')}];
+  } catch { return []; } // Gone since.
+}
+
 function codexResult(format: FmtHelpers, item: CodexItem): FmtRow {
-  let body = '', failed = ['failed', 'declined'].includes(item.status!);
+  let body = '', failed = ['failed', 'declined'].includes(item.status!), pictures: object[] = [];
   if (item.type === 'commandExecution') {
     body = item.aggregatedOutput || (item.status === 'declined' ? 'Not approved.' : '');
     failed ||= item.exitCode! > 0;
@@ -44,8 +54,11 @@ function codexResult(format: FmtHelpers, item: CodexItem): FmtRow {
   } else if (item.type === 'mcpToolCall') {
     body = item.error?.message || (item.result?.content || []).map(c => c.text || '').join('\n');
     failed ||= !!item.error;
+    pictures = (item.result?.content || []).filter(c => (c as {type?: string}).type === 'image');
+  } else if (item.type === 'imageView') {
+    pictures = codexViewed(item.path!);
   }
-  return format.result(item.id, {content: body.slice(0, 8000)}, failed);
+  return format.result(item.id, {content: [{type: 'text', text: body.slice(0, 8000)}, ...pictures]}, failed);
 }
 
 // Codex has no predictor of its own here (`thread/prediction/request` is a stub), so ask the

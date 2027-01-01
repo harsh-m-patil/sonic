@@ -78,6 +78,18 @@ test('every harness spelling of html_render becomes the same row', t => {
   assert.equal(tool('1', 'mcp', {toolName: 'html_render', args: {title: 'Chart'}}).label, 'Chart');
 });
 
+test('each harness’s pictures reach the app in one shape', t => {
+  const {result} = runtime(t), image = {type: 'image', mimeType: 'image/png', data: PNG};
+  for (const block of [image,
+    {type: 'image', source: {type: 'base64', media_type: 'image/png', data: PNG}},
+    {image: {mimeType: 'image/png', data: PNG}},
+    {type: 'file', mime: 'image/png', uri: 'data:image/png;base64,'+PNG}]) {
+    const row = result('1', {content: [{type: 'text', text: 'Read'}, block]});
+    assert.equal(JSON.stringify(row.images), JSON.stringify([image]));assert.equal(row.body, 'Read');
+  }
+  assert.equal('images' in result('1', {content: [{type: 'image', mimeType: 'image/svg+xml', data: PNG}]}), false);
+});
+
 test('only the first claim of the Android interface gets its key', () => {
   let claims = 0;
   const calls = [], Native = {claim: () => claims++ ? '' : 'key', names: key => key === 'key' ? '["send","embedded"]' : '[]',

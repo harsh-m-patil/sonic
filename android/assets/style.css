@@ -450,6 +450,15 @@ pre.painted,pre.painted>code {display:block;background:transparent;color:inherit
 /* A rail joins the calls, running through their icons. */
 #content .tool {position:relative;padding-left:30px;color:var(--dim)}
 #content .tool:not(:last-child)::before {content:'';position:absolute;left:8px;top:38px;bottom:-8px;width:2px;border-radius:1px;background:var(--line)}
+/* What tools saw, under their row. */
+#content .tool:has(+.looks)::before {display:none}
+.looks {display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px 30px;scrollbar-width:none;flex:none}
+.looks .picture {position:relative;flex:none;height:72px;min-width:60px;max-width:150px;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.looks img {display:block;height:100%;max-width:100%;object-fit:cover;object-position:top}
+.looks .flagged {border-color:var(--attention)}
+.looks small {position:absolute;inset:auto 0 0;padding:1px 2px;text-align:center;font-size:.6875rem;line-height:1.4;white-space:nowrap;overflow:hidden;background:var(--bg);color:var(--attention)}
+.looks .drawing {animation:drawing 1s ease-in-out infinite alternate}
+@keyframes drawing {from {opacity:.4}}
 .tool summary {list-style:none;cursor:pointer;min-height:48px;padding:6px 0;gap:10px;touch-action:manipulation}
 .tool summary::-webkit-details-marker {display:none}
 .tool summary>svg {width:16px;height:16px;color:var(--soft);transition:transform 160ms var(--ease)}
@@ -872,7 +881,7 @@ button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
   footer {padding-bottom:min(3vh,20px)}
 }
 @media (prefers-reduced-motion:reduce) {
-  #activity i,#messages .outcome svg,.tool .outcome svg {animation:none!important}
+  #activity i,#messages .outcome svg,.tool .outcome svg,.looks .drawing {animation:none!important}
   #sheet,.open #sheet {transform:none;transition:opacity 120ms var(--ease);opacity:0}
   .open #sheet {opacity:1}
   #veil[data-view=options] #sheet {transform:none}

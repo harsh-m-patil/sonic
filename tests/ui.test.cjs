@@ -2819,6 +2819,28 @@ test('a published visual shows in the conversation, live and from history',()=>{
   assert.match(cards()[1].textContent,/no longer available/);
 });
 
+test('what a tool saw shows under its row and opens full screen',()=>{
+  const {document,emit,start,sent,$}=app([],false,undefined,{},{render:(...args)=>sent.push({type:'nativeRender',args})});start();
+  const looks=()=>[...$('messages').querySelectorAll('.looks .picture')],name='c'.repeat(64)+'.jpeg';
+  emit('tool',{id:'p1',name:'html_preview',label:'a.html'});
+  assert(looks()[0].classList.contains('drawing'));
+  emit('result',{id:'p1',body:'It is too wide: the content needs 468 px.',pictures:[name]});
+  assert.equal(looks().length,1);assert.equal(looks()[0].textContent,'Too wide');
+  const request=sent.findLast(e=>e.type==='picture');assert.equal(request.picture,name);
+  emit('picture',{id:request.id,data:'aGk=',mimeType:'image/jpeg'});
+  assert.equal(looks()[0].querySelector('img').src,'data:image/jpeg;base64,aGk=');
+  looks()[0].click();
+  assert.equal(sent.at(-1).args[0],'a.html');assert.match(sent.at(-1).args[1],/<img src="data:image\/jpeg;base64,aGk="/);
+  // Repeated checks of one page share a row and a strip.
+  emit('tool',{id:'p2',name:'html_preview',label:'a.html'});emit('result',{id:'p2',body:'Rendered',pictures:[name]});
+  assert.match($('messages').textContent,/Checked a visual a\.html 2 times/);
+  assert.equal($('messages').querySelectorAll('.looks').length,1);assert.equal(looks().length,2);
+  // A picture that is no longer stored leaves no empty box.
+  emit('tool',{id:'p3',name:'read',label:'gone.png'});emit('result',{id:'p3',body:'',pictures:['d'.repeat(64)+'.png']});
+  emit('picture',{id:sent.findLast(e=>e.type==='picture').id});
+  assert.equal(looks().length,2);
+});
+
 // Dictation.java, as the page sees it.
 function speaker({ready=['en-ru-uk'],language='en'}={}) {
   const calls=[],models=[['en-ru-uk',33400935,['en','ru','uk']],['hi-mr-ur',31845582,['hi','mr','ur']],['bn',35834382,['bn']]];

@@ -19,7 +19,7 @@ import {bin, createHash, embedded, fs, home, net, path, projects, randomUUID, ru
 import {Accounts, AppLink, Threads} from './services.ts';
 import {anyObject, attempt, attemptSync, decodeJson, enableCodeCache, fail, saveCodeCache, setupProgress, type SonicError, streamOf, trapped} from './sonic-path.ts';
 import {openTerminals} from './terminal.ts';
-import {storeImage, threadsLayer} from './threads.ts';
+import {loadPicture, storeImage, threadsLayer} from './threads.ts';
 import {usageReport} from './usage.ts';
 
 // JSONL splits on LF only. Avoid splitting Unicode line separators in prompts/output.
@@ -282,6 +282,7 @@ const serve = Effect.gen(function*() {
     return Effect.gen(function*() {
       if(type==='browse') send({kind:'folders',id,...(yield* browse(req.path!))});
       else if(type==='store_image') {if(validImage(req.image)) yield* storeImage(req.image!);}
+      else if(type==='picture') send({kind:type,id,...(yield* loadPicture(req.picture).pipe(Effect.orElseSucceed(()=>({}))))});
       else if(type==='render') send({kind:type,id,html:(yield* loadRender(req.render))});
       else if(type==='html_previewed') previewDone(req as unknown as PreviewResult);
       else if(type==='createProject') yield* background(createProjectEffect(req),data=>send({kind:type,id,...data}),failed);
