@@ -12,7 +12,7 @@ function returnToPage(from: PageMark) {
   if(from.repo) {page('repo');$('repo').scrollTop=from.top!;}
   else if(from.chat && current) {
     page('chat');
-    if(!busy && phase==='ready') setRun(current.session); // Seen now, so not news.
+    if(!isBusy() && isReady()) setRun(current.session); // Seen now, so not news.
     if(following) scroll();else scroller.scrollTop=from.top!;
   } else {
     projects();pageScroller({}).scrollTop=from.top!;

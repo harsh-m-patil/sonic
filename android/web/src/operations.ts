@@ -192,7 +192,7 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
       g.root.append(g.title,g.errors,icon('right'));add(g.root);group=g;
     }
     // Replayed calls carry no times, so only clock the ones that start live.
-    const entry: Operation={event,group,index:group.entries.length,started:phase==='ready' ? Date.now() : 0};
+    const entry: Operation={event,group,index:group.entries.length,started:isReady() ? Date.now() : 0};
     group.entries.push(entry);active.set(event.id!,entry);update(group,entry);
   }
   function finish(result: Partial<ChatRow>) {

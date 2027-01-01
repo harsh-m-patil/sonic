@@ -55,9 +55,10 @@ interface ClaudeStatus {installed?: boolean; signedIn?: boolean; managed?: boole
 /** How far an install is. Without a percentage it only goes on. */
 interface Progress {label?: string; percent?: number; fill?: number | null; detail?: string}
 /** The first-run screens. */
+/** What the run screen is doing. Without one it asks for the line to be pasted. */
+type RollRun={step: 'probing' | 'waiting' | 'stuck'} | {step: 'working'; stage: string; line?: string} | {step: 'snag'; message: string};
 interface Rolling {
-  at: string; pick?: string; pasted?: boolean; waiting?: boolean; work?: {stage: string; line?: string} | null; snag?: string;
-  stuck?: boolean; probe?: boolean; denied?: boolean; cheer?: boolean; tries?: number; timer?: number; cheerTimer?: number;
+  at: string; run?: RollRun; pick?: string; pasted?: boolean; denied?: boolean; cheer?: boolean; tries?: number; timer?: number; cheerTimer?: number;
   trying?: boolean; signingIn?: boolean; party?: boolean;
 }
 

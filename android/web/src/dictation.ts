@@ -6,7 +6,7 @@ interface SpeechModel {id: string; bytes: number; ready: boolean; languages: str
 interface SpeechModels {extra: number; models: SpeechModel[]} // `extra` comes with the first download.
 interface Take {
   id: number; host: HTMLElement; field: HTMLTextAreaElement; language: string; refocus: boolean;
-  text: string; tail: string; loud: number[]; began: number; held: boolean; ending: boolean; trouble: boolean;
+  text: string; tail: string; loud: number[]; began: number; mode: 'held' | 'free' | 'ending' | 'trouble';
   view: {box: HTMLElement; words: HTMLElement; wave: HTMLElement; time: HTMLElement; stop: HTMLButtonElement} | null;
 }
 const HOLD=400,SLIDE=90; // Milliseconds before a press is a hold; pixels to the left that discard it.
@@ -52,7 +52,7 @@ const speechCost=(language: string)=>megabytes(speechModel(language)!.bytes+spee
 function startDictation(host: HTMLElement,field: HTMLTextAreaElement,held=false) {
   const language=dictatesHere();
   if(take || !language) return;
-  take={id:++takes,host,field,language,refocus:document.activeElement===field,text:'',tail:'',loud:[],began:0,held,ending:false,trouble:false,view:null};
+  take={id:++takes,host,field,language,refocus:document.activeElement===field,text:'',tail:'',loud:[],began:0,mode:held?'held':'free',view:null};
   showDictation(take);
   Device.startDictation!(take.id,speechModel(language)!.id,language);
 }
@@ -74,8 +74,8 @@ function insertSpeech({field,refocus}: Take,words: string) {
 }
 /** Ends the recording. Its last words arrive with `done`. */
 function finishDictation() {
-  if(!take || take.ending) return;
-  take.ending=true;take.held=false;
+  if(!take || take.mode==='ending') return;
+  take.mode='ending';
   Device.stopDictation!();paintDictation();
 }
 function discardDictation() {
@@ -100,8 +100,8 @@ function dictationEvent(e: BridgeEvent) {
   if(e.state==='words') {
     take.text=e.text!;take.tail=e.tail!;
     const words=!!takeWords(take);
-    take.view?.stop.style.setProperty('--quiet',String(take.held || !words?0:Math.max(0,Math.min(1,(e.quiet!-1)/(QUIET-1)))));
-    if(!take.held && e.quiet!>=(words?QUIET:NOTHING)) return finishDictation();
+    take.view?.stop.style.setProperty('--quiet',String(take.mode==='held' || !words?0:Math.max(0,Math.min(1,(e.quiet!-1)/(QUIET-1)))));
+    if(take.mode!=='held' && e.quiet!>=(words?QUIET:NOTHING)) return finishDictation();
   }
   if(e.state==='done') {
     const was=endTake();
@@ -130,15 +130,15 @@ function showDictation(shown: Take) {
 function paintDictation() {
   if(!take?.view) return;
   const {box,words,wave,time,stop}=take.view,said=take.field.value.trimEnd();
-  const lasted=take.began?Date.now()-take.began:0,holding=take.held && lasted>=HOLD;
+  const lasted=take.began?Date.now()-take.began:0,holding=take.mode==='held' && lasted>=HOLD;
   words.replaceChildren(...(said?[el('span','dictation-before',said+' ')]:[]),take.text,el('span','dictation-tail',take.tail));
-  if(!takeWords(take)) words.append(el('span','dictation-tail',take.ending?'Finishing…':take.began?'Listening…':'Starting…'));
+  if(!takeWords(take)) words.append(el('span','dictation-tail',take.mode==='ending'?'Finishing…':take.began?'Listening…':'Starting…'));
   words.scrollTop=words.scrollHeight;
   for(let i=0;i<WAVE_BARS;i++)
     (wave.children[i] as HTMLElement).style.transform=`scaleY(${Math.max(.08,take.loud[take.loud.length-WAVE_BARS+i] || 0)})`;
   time.textContent=`${Math.floor(lasted/60000)}:${String(Math.floor(lasted/1000)%60).padStart(2,'0')}`;
   box.classList.toggle('held',holding);box.style.setProperty('--loud',String(take.loud.at(-1) || 0));
-  stop.disabled=take.ending;stop.querySelector('use')!.setAttribute('href',holding?'#mic':'#stop');
+  stop.disabled=take.mode==='ending';stop.querySelector('use')!.setAttribute('href',holding?'#mic':'#stop');
 }
 
 // Why it can't listen, and the ways out.
@@ -162,7 +162,7 @@ function dictationTrouble(reason: string) {
   actions.append(button('Use Android’s',()=>{endTake();useSpeech('');toast('Switched to Android speech.');}));
   if(fix) actions.append(button(label,fix,'primary'));
   box.setAttribute('role','alert');box.append(head,el('p','',text),actions);
-  take!.trouble=true;take!.held=false;take!.view=null;
+  take!.mode='trouble';take!.view=null;
   host.querySelector('.dictation')!.replaceChildren(box);
 }
 
@@ -180,7 +180,7 @@ function setupDictation() {
       mic.setPointerCapture(e.pointerId);
     });
     mic.addEventListener('pointermove',e=>{
-      if(press?.id!==e.pointerId || !take?.held) return;
+      if(press?.id!==e.pointerId || take?.mode!=='held') return;
       const moved=Math.max(0,press.x-e.clientX);
       if(moved>SLIDE) {press=null;discardDictation();return;}
       host.style.setProperty('--slide',String(moved));
@@ -190,8 +190,8 @@ function setupDictation() {
       if(e.type==='pointercancel') pressed=false; // No click follows.
       const long=e.type==='pointerup' && e.timeStamp-press.time>HOLD;
       press=null;host.style.removeProperty('--slide');
-      if(!take?.held) return;
-      take.held=false;
+      if(take?.mode!=='held') return;
+      take.mode='free';
       // Before it listens, Android may still be asking for the microphone.
       if(long && take.began) finishDictation();else paintDictation();
     };

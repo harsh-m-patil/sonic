@@ -8,7 +8,7 @@ const editorOpen=()=>!$('editor').hidden;
 // target: {path, old, line, side, diff, back} or, from Git changes, {files, index, diff, back}.
 function openEditor(target: EditorTarget) {
   const folder=gitFolder;
-  if(!folder && phase!=='ready') return toast('Wait for the thread to open, then try again.','blocked');
+  if(!folder && !isReady()) return toast('Wait for the thread to open, then try again.','blocked');
   if(!editorOpen()) editorFrom=leavingPage();
   close();dropEditor();gitFolder=folder;
   const file=target.files?.[target.index!] || target;

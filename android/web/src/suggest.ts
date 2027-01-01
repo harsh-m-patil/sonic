@@ -29,7 +29,7 @@ function loadPicks() {
   try {picks=new Map(JSON.parse(localStorage.getItem('picks:'+current!.session) || '[]'));} catch {picks=new Map();}
 }
 function loadOffers() {
-  if(phase!=='ready' || offers.epoch===epoch) return;
+  if(!isReady() || offers.epoch===epoch) return;
   offers={...keptOffers(),epoch,state:'loading',id:rpc('commands')};
 }
 function tokenKind(raw: string) {
@@ -80,7 +80,7 @@ function runCommand() {
   const {name,button:id}=APP_COMMANDS.find(c=>'/'+c.name===first.raw)!,rest=message.slice(first.end).trim();
   const refuse=(text: string)=>{toast(text,'blocked');return true;};
   if(name==='compact') {
-    if(busy) return refuse('Wait for the task to finish, then compact.');
+    if(isBusy()) return refuse('Wait for the task to finish, then compact.');
     if(!threadStarted()) return refuse('Nothing to compact yet.');
     return images.length || notes.length?refuse(`Remove the ${images.length?'images':'comments'} to compact.`):false;
   }
@@ -110,7 +110,7 @@ function offered(sigil: string,query: string): Suggestion[] {
 }
 function suggestNote(sigil: string,query: string) {
   const files=sigil==='@';
-  if(phase==='choose') return files?'Choose a harness first to search files.':sigil==='$'?'Choose a harness first to see its skills.':'';
+  if(stage==='choose') return files?'Choose a harness first to search files.':sigil==='$'?'Choose a harness first to see its skills.':'';
   const {state,error}=files?fileSearch:offers;
   if(state==='error') return error;
   if(state==='loading' && !files && offers.kept) return '';
@@ -123,7 +123,7 @@ function updateSuggest() {
   if(!token) dismissed=-1;
   if(!token || token.start===dismissed || sheet) return hideSuggest();
   if(token.sigil!=='@') loadOffers();
-  else if(phase==='ready' && fileSearch.query!==token.query && token.query.length<=200) {
+  else if(isReady() && fileSearch.query!==token.query && token.query.length<=200) {
     // Keep showing the last matches until the new ones arrive.
     fileSearch={files:fileSearch.files,query:token.query,state:'loading',id:rpc('files',{query:token.query})};
   }

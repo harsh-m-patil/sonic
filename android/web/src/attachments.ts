@@ -64,7 +64,7 @@ function setImages(next: PromptImage[]) {
   resize();scroll();
 }
 function beginImport() {
-  if(importing || phase!=='ready') return false;
+  if(importing || !isReady()) return false;
   importing=true;setImages(images);return true;
 }
 function pasteClipboard() {if(beginImport()) Device.paste(epoch);}
