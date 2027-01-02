@@ -3,7 +3,6 @@
   --bg:#141414; --bg-elevated:#202020; --panel:#242424; --raised:#303030; --code:#1c1c1c; --sheet:#202020;
   --ink:#f4f4f4; --dim:#bcbcbc; --soft:#999; --line:#343434; --pressed:#ffffff10;
   --accent:#80b4fa; --tint:#1e2d48; --primary:#89b4ff; --on-primary:#0c1424;
-  --compact:#414141; --compact-button:#505050; --compact-ink:#ddd;
   --attention:#f0ad3d; --failed:#f58a83; --working:#6fb0ff; --review:#c79bff; --done:#6fcf97;
   --red:#f0a39e; --error:#3a2426; --shade:#040508c0;
   --cursor-logo:#edecec; --codex-logo:#edecec; --opencode-bg:#131010; --opencode-fill:#5a5858; --opencode-logo:#fff;
@@ -139,8 +138,8 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 .folder-row::after {content:'';position:absolute;inset:auto 4px 0 34px;height:1px;background:var(--line);opacity:.5}
 #newProject {color:var(--dim)}
 #projects footer {max-width:576px}
-#quickComposer {background:var(--compact);border-radius:28px;padding:6px;gap:4px;box-shadow:inset 0 0 0 1px var(--line);align-items:flex-end}
-#quickComposer button {color:var(--compact-ink);background:radial-gradient(circle,var(--compact-button) 17.5px,transparent 18.5px)}
+#quickComposer {background:var(--bg-elevated);border-radius:28px;padding:6px;gap:4px;box-shadow:inset 0 0 0 1px var(--line);align-items:flex-end}
+#quickComposer button {color:var(--dim);background:radial-gradient(circle,var(--raised) 17.5px,transparent 18.5px)}
 #quickComposer #quickNext {background:radial-gradient(circle,var(--ink) 17.5px,transparent 18.5px);color:var(--bg)}
 #quickDraft {flex:1;height:44px;padding:10px 0;font-size:1rem;line-height:24px}
 #quickDraft:focus,#quickDraft:not(:placeholder-shown) {height:clamp(44px,18vh,100px)}
@@ -488,7 +487,7 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
   grid-template-rows:var(--grip) auto var(--editor) minmax(44px,auto);
   border-radius:28px;padding:6px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)
 }
-#composer[data-mode=compact] {--editor:0px;--surface:var(--compact);--action:var(--compact-button);--action-ink:var(--compact-ink)}
+#composer[data-mode=compact] {--editor:0px}
 #composer[data-mode=editing] {--grip:22px;--editor:clamp(48px,26vh,120px)}
 #collapse,#attachments,#draft,#mirror {grid-column:1/-1}
 #collapse {grid-row:1;min-height:0;height:100%;padding:0;overflow:hidden}
@@ -511,7 +510,7 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #suggest [aria-selected=true] {background:var(--pressed)}
 #suggest .notice {margin:0;padding:10px 12px}
 @media (prefers-reduced-motion:no-preference) {
-  #composer {transition:grid-template-rows 240ms var(--ease),background-color 180ms ease-out}
+  #composer {transition:grid-template-rows 240ms var(--ease)}
   #draft,#mirror {transition:margin-inline 220ms var(--ease),padding 220ms var(--ease)}
   #composer[data-mode=editing] #model {animation:composer-in 160ms 55ms var(--ease) backwards}
 }
