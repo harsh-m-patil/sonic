@@ -26,7 +26,7 @@ function backChanges() {
   closeChanges();
 }
 function changesListed(e: BridgeEvent) {
-  if(projectGit(e) || e.id!==gitId) return;
+  if(projectGit(e) || workChanges(e) || e.id!==gitId) return;
   gitId='';
   if(e.error) {
     if(gitSeen) return toast(e.error,'failed');

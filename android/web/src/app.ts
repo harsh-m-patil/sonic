@@ -37,7 +37,6 @@ function row(image: string | Node, title: string, note: string | Node, action: (
 }
 const panel=$('content'), log=$('messages'), draft=$('draft'), scroller=$('transcript');
 const veil=$('veil'), drawer=$('sheet'), grip=$('grip'), shade=$('shade');
-const ideas=[['plus','Implement a feature','Implement the following feature: '],['edit','Fix a bug','Find and fix the cause of this issue: '],['check','Run project checks','Find the project’s test commands and run the checks. Report any failures.']];
 let recent: Thread[]=JSON.parse(localStorage.getItem('threads') || '[]');
 const runs=new Map<string, string>(); // Session -> status, independent of the displayed transcript.
 const requests=new Map<string, BridgeEvent>(); // Session -> the approval it waits for, oldest first.
@@ -480,7 +479,7 @@ function applyRuntimeUI() {
   $('providerIntro').hidden=termuxRuntime() || !!provider;
   $('chatProvider').hidden=termuxRuntime() || !!provider;
   $('openTerminal').hidden=$('threadTerminal').hidden=stand; // The bundled tools have no terminal.
-  $('welcomeNote').textContent=stand?accessNote:'You choose what agents can do without asking.';
+  $('welcomeNote').textContent=accessNote;$('welcomeNote').hidden=!stand;
   if($('exportZip')) $('exportZip').hidden=termuxRuntime();
   if(!stand) {
     $('setupTitle').textContent='Code from your phone';
@@ -846,6 +845,7 @@ function openThread(thread: Thread, resume=false, model: Model | null=null) {
   opening=model?{model,level:model.level}:keptThread();
   importing=false;pendingImages=[];setImages(kept);showSavedChat();sync();scroll();
   clearTimeout(startupTimer);
+  if(!resume && !thread.title) askWork(thread.cwd);
   if(choosing) return showPicker();
   // One still running can be watched until it finishes.
   if(agentOff(ownHarness()) && !runs.has(current.session)) return turnedOff();
@@ -899,10 +899,7 @@ $('menu').onclick=()=>{
   if(search) search.onfocus=()=>rows.scrollIntoView({block:'start'});
 };
 $('artifacts').onclick=openFiles;
-$('ideas').replaceChildren(...ideas.map(([symbol,title,text])=>{
-  const item=row(symbol,title,'',()=>{draft.value=text;persistDraft();resize();draft.focus()});
-  item.append(icon('insert'));return item;
-}));
+paintWork();
 const FAVORITES_KEY='favoriteModels';
 // Models per harness: {loading}, {models} or {error}. `live` marks a request
 // answered by the open thread rather than by the picker's own listing.
