@@ -122,7 +122,7 @@ let preview: AnswerNode | null | undefined, following=true, startupTimer: number
 let thoughtStart: number | null=null, thoughtTimer: number | undefined;
 const tools=operationLog(log,add,previewFile), steering=new Map<string, Payload>();
 let pendingImages: PromptImage[]=[], reconnectImages: {session: string; images: PromptImage[]} | null | undefined, threadTokens=0, outcome='Ready';
-setupAttachments();setupSuggest();setupTerminal();setupEditor();setupToast();setupDictation();
+setupAttachments();setupSuggest();setupTerminal();setupEditor();setupChanges();setupFiles();setupToast();setupDictation();
 function store(key: string, value: string) {
   try {localStorage.setItem(key,value);return;} catch {}
   forgetKept(); // Drafts and threads matter more than saved answers.

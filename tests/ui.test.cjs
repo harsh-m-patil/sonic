@@ -6,7 +6,10 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const {asset} = require('../android/web/source.cjs');
 const html = asset('index.html');
-const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','files.js','onboarding.js','toast.js','dictation.js','widget.js','app.js','context.js'].map(asset).join('\n');
+// As the page loads them: in its order, and each on its own. Joined into one script, a function
+// would also be there for the scripts before it, which hides what breaks on the phone.
+const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map(([, name]) => name).filter(name => name !== 'device.js')
+  .map(name => new vm.Script(asset(name), {filename: name}));
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -32,12 +35,13 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     keepAwake:()=>true,setKeepAwake:on=>sent.push({type:'keepAwake',on}),diagnostics:()=>sent.push({type:'diagnostics'}),
     ...device
   };
-  vm.runInNewContext(source, {
+  const page = vm.createContext({
     window, document, Device, crypto, WebAssembly, TextEncoder, TextDecoder, atob,
     localStorage: {getItem: key => local.get(key), setItem: (key,value) => local.set(key,value), removeItem: key => local.delete(key)},
     setTimeout: () => 1, clearTimeout() {}, matchMedia: () => ({matches:false}),
     requestAnimationFrame: cb => frames.push(cb), ...browser
-  }, {filename:'app.js'});
+  });
+  for(const script of scripts) script.runInContext(page);
   while(frames.length) frames.shift()(); // The app connects after its first frame.
   function emit(kind, props={}) { window.receive({kind,...props}); }
   // New threads have no harness until the user picks a model from one.

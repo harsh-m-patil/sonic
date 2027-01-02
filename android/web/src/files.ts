@@ -205,7 +205,9 @@ function paintFiles(keep=false) {
   const more=(to: number)=>{for(;at<Math.min(to,items.length);at++) into.append(items[at]!());filesMore=at<items.length?()=>more(at+FILES_STEP):null;};
   more(Math.max(FILES_STEP,shown));list.scrollTop=keep?top:0;
 }
-$('filesBack').onclick=backFiles;
-$('filesQuery').oninput=()=>{if(projectFiles) paintFiles();};
-$('filesClear').onclick=()=>{$('filesQuery').value='';paintFiles();$('filesQuery').focus();};
-$('filesList').onscroll=()=>{const list=$('filesList');if(list.scrollTop+list.clientHeight>list.scrollHeight-600) filesMore?.();};
+function setupFiles() {
+  $('filesBack').onclick=backFiles;
+  $('filesQuery').oninput=()=>{if(projectFiles) paintFiles();};
+  $('filesClear').onclick=()=>{$('filesQuery').value='';paintFiles();$('filesQuery').focus();};
+  $('filesList').onscroll=()=>{const list=$('filesList');if(list.scrollTop+list.clientHeight>list.scrollHeight-600) filesMore?.();};
+}

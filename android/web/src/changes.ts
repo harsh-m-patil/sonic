@@ -84,9 +84,11 @@ function lineCounts({added,deleted}: ChangedFile) {
   if(deleted) lines.append(el('span','minus','−'+deleted));
   return lines;
 }
-$('gitBack').onclick=backChanges;
-$('gitReview').onclick=()=>reviewChanges(gitSeen!.files);
-$('gitQuery').oninput=()=>{if(gitSeen) paintChanges();};
+function setupChanges() {
+  $('gitBack').onclick=backChanges;
+  $('gitReview').onclick=()=>reviewChanges(gitSeen!.files);
+  $('gitQuery').oninput=()=>{if(gitSeen) paintChanges();};
+}
 const GIT_STATUS: Record<string, string>={A:'added',M:'modified',D:'deleted',R:'renamed',C:'added',T:'modified',U:'modified','?':'untracked'};
 const gitStatus=(file: ChangedFile)=>GIT_STATUS[[file.index,file.work].find(mark=>mark!==' ')!] || 'modified';
 const picture=(path: string)=>isImage(path) && !/\.svg$/i.test(path);
