@@ -7,7 +7,7 @@ let onceReady: {session: string; run: ()=>unknown} | null=null; // For the threa
 // Where a new prompt goes: the folder and agent you last used yourself.
 function widgetTarget() {
   const last=activeThreads().find(t=>!t.parent && !t.routine);
-  return last && {cwd:last.cwd,harness:agentHarness(last)};
+  return last && {cwd:projectOf(last.cwd),harness:agentHarness(last)};
 }
 // Every agent with plan limits, and the one to show first: the one you last used, if it has any.
 function widgetLimits(harness?: string) {
@@ -33,7 +33,7 @@ function tellWidgets() {
   const tell=globalThis.Device?.widgets;
   if(!tell) return;
   const target=widgetTarget(),threads=Object.fromEntries(activeThreads().map(t=>
-    [t.session,{title:t.title,harness:agentHarness(t),parent:t.parent,project:base(t.cwd),time:t.time}]));
+    [t.session,{title:t.title,harness:agentHarness(t),parent:t.parent,project:placeName(t.cwd),time:t.time}]));
   const told=JSON.stringify({hint:target?`Ask ${HARNESSES[target.harness]} in ${base(target.cwd)}`:'',
     open:$('chat').hidden?'':current?.session || '',threads,limits:widgetLimits(target?.harness),usage:widgetUsage()});
   if(told!==widgetsTold) tell(widgetsTold=told);
@@ -45,13 +45,14 @@ function refreshWidgets() {
 }
 /** Goes where a tap on the widget asked. False if there was none. */
 function followWidget() {
-  const tap: {action: string; session: string} | null=JSON.parse(globalThis.Device?.widgetTap?.() || 'null');
+  const tap: {action: string; session: string; text?: string; images?: number} | null=JSON.parse(globalThis.Device?.widgetTap?.() || 'null');
   if(!tap || rolling) return false;
   const go=()=>{
     if(terminalOpen()) {detachTerminal();dropTerminal();}
     const {action,session}=tap;
     if(action==='new' || action==='dictate') return widgetPrompt(action==='dictate');
     if(action==='draft') return widgetDraft(session);
+    if(action==='share') return shareHere(tap.text || '',tap.images || 0);
     if(action==='limits' || action==='usage') {
       usageMetric=action==='limits'?'limits':'tokens';
       if(!settingsOpen()) openSettings();
@@ -89,6 +90,22 @@ function widgetDraft(text: string) {
   if(field.value.trim() && field.value!==text) return toast('You have an unsent draft, so the widget’s prompt was left out.','blocked');
   field.value=text;
   if(field===draft) {persistDraft();resize();} else updateQuickDraft();
+}
+// Text and pictures from another app's share menu. You choose the project, and nothing is sent.
+let sharedLeft=0;
+function shareHere(text: string,images: number) {
+  projects();sharedLeft=images;
+  const field=$('quickDraft');
+  field.value=[field.value.trim(),text].filter(Boolean).join('\n\n').slice(0,64000);updateQuickDraft();
+  chooseWorkspace();
+}
+// Android hands over one picture at a time, once the new thread can take it.
+function takeShared() {
+  if(!sharedLeft) return;
+  whenReady(()=>{
+    if(!sharedLeft || !beginImport()) return;
+    sharedLeft--;Device.sharedImage!(epoch);
+  });
 }
 function whenReady(run: ()=>unknown) {
   if(isReady()) run();else onceReady={session:current!.session,run};

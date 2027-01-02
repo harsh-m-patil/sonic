@@ -26,8 +26,8 @@ function projectIconResult(e: BridgeEvent) {
   for(const face of document.querySelectorAll<HTMLElement>('.project-face')) if(face.dataset.cwd===cwd) paintFace(face);
 }
 
-const indexProjects=()=>[...new Set([...workspacePaths(),current!.cwd])];
-const inFolder=(cwd: string)=>activeThreads().filter(t=>t.cwd===cwd);
+const indexProjects=()=>[...new Set([...workspacePaths(),projectOf(current!.cwd)])];
+const inFolder=(cwd: string)=>activeThreads().filter(t=>projectOf(t.cwd)===cwd);
 // What most needs the user in a project, as one tone.
 function projectTone(cwd: string) {
   const threads=inFolder(cwd).filter(t=>!snoozed(t) && !settled(t)),some=(test: (t: Thread)=>unknown)=>threads.some(test);
@@ -156,6 +156,6 @@ function showIndex() {
   // A finger on the list takes over from a jump.
   list.onpointerdown=()=>{indexJump=false;};
   list.addEventListener('scrollend',()=>{indexJump=false;});
-  panel.append(rail,list);paintIndex();jumpTo(current!.cwd,false);
+  panel.append(rail,list);paintIndex();jumpTo(projectOf(current!.cwd),false);
   $('content').querySelector('.rail [aria-current]')?.scrollIntoView?.({block:'nearest'});
 }

@@ -12,7 +12,9 @@ const SKILL_FOLDERS: Record<string, {user: string[]; project: string[]}> = {
   antigravity: {user: ['.gemini/config/skills', '.agents/skills'], project: ['.agents/skills']},
 };
 const SKILL_LIMIT = 256*1024;
-const SKILL_NOTE = /\n*<sonic-skills>[\s\S]*?<\/sonic-skills>/g;
+const SKILL_NOTE = /\n*<sonic-(skills|note)>[\s\S]*?<\/sonic-\1>/g;
+/** Something for the model that the user's message doesn't show. */
+export const hiddenNote = (text: string) => `\n\n<sonic-note>\n${text}\n</sonic-note>`;
 
 const skillBody = (text: string) => text.replace(/^\uFEFF?---\r?\n[\s\S]*?\n---[^\n]*(\n|$)/, '').trim();
 function readSkill(file: string): ComposerSkill | '' | undefined {

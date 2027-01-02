@@ -5,7 +5,7 @@ import {folder} from './bridge.ts';
 import {listClaudeModels, openClaude} from './claude.ts';
 import {listCodexModels} from './codex-runtime.ts';
 import {openCodex} from './codex.ts';
-import {visibleText} from './composer.ts';
+import {hiddenNote, visibleText} from './composer.ts';
 import {loadCursorSdkEffect} from './cursor-sdk.ts';
 import {listCursorModels, openCursor} from './cursor.ts';
 import {listPiModels, openDurable} from './durable.ts';
@@ -17,6 +17,7 @@ import {listOpencodeModelsEffect, openOpencode} from './opencode.ts';
 import {createHash, fs, home, path} from './runtime-prelude.ts';
 import {Accounts, AppLink, Threads, type ThreadsApi} from './services.ts';
 import {replayLog, rowBatches} from './replay.ts';
+import {turnLog} from './snapshots.ts';
 import {attempt, attemptSync, fail, saveCodeCache} from './sonic-path.ts';
 import {untilAborted} from './subagent.ts';
 
@@ -107,6 +108,13 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
     const keepImages=imageLog(path.join(dir,session+'.images.jsonl'),()=>thread.harness);
     const live=liveOutputs(event=>{if(thread===selected && !thread.closing) forward({...event,session,epoch:thread.epoch});});
     const past=thread.past=replayLog();
+    thread.turns=turnLog(dir,cwd,session);
+    // Says which turn can be undone. Only ever about the thread on screen, and not while it works.
+    const tellTurn=()=>{
+      Effect.runFork(thread.turns.end.pipe(Effect.map(turn=>{
+        if(turn && thread===selected && !thread.isBusy?.()) forward({kind:'turn',...turn,session,epoch:thread.epoch});
+      })));
+    };
     const sendRows=(rows: SonicEvent[])=>{for(const events of rowBatches(rows)) forward({kind:'rows',events,session,epoch:thread.epoch});};
     const emit=(event: SonicEvent) => {
       if(threads.get(session)!==thread || thread.closing) return;
@@ -134,6 +142,7 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
       if(!hidden || ['approval','idle','closed'].includes(event.kind))
         forward({...event,session,epoch:thread.epoch});
       if(event.kind==='ready') live.again(); // After the rows it belongs to.
+      if(event.kind==='idle' || event.kind==='closed' || event.kind==='ready' && !event.busy) tellTurn();
       // A routine run stays open until its first turn ends.
       if(thread.routine && (event.kind==='idle' || event.kind==='closed')) {thread.routine=false;thread.holds--;}
       if(event.kind==='closed') release(thread);
@@ -168,7 +177,13 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
     if(acquired.closing) return yield* fail('Thread closed');
     return acquired;
   });
-  const command=(thread: BridgeThread, req: BridgeRequest)=>attempt(()=>thread.command(req));
+  const command=(thread: BridgeThread, req: BridgeRequest)=>Effect.gen(function*() {
+    if(req.type==='prompt' && !req.compact && !thread.isBusy()) {
+      const news=yield* thread.turns.begin(visibleText(req.message || ''));
+      if(news) req={...req,message:(req.message || '')+hiddenNote(news)};
+    }
+    return yield* attempt(()=>thread.command(req));
+  });
   const open=({cwd,session,epoch,harness,model,approvals}: BridgeRequest)=>Effect.gen(function*() {
     const thread=yield* acquire(yield* folder(cwd!),session!,undefined,harness,approvals);
     const previous=selected;

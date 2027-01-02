@@ -3414,3 +3414,131 @@ test('long output of a reopened thread is fetched when its call is opened',()=>{
   $('content').querySelector('.call-open').click();assert.match($('content').textContent,/middle/);
   assert.equal(sent.filter(r=>r.type==='outputs').length,1);
 });
+
+const turnOf=(props={})=>({turn:'t1',title:'Fix login',latest:true,committed:false,count:2,
+  files:[{path:'src/a.js',status:'M',added:3,deleted:1},{path:'new.js',status:'A',added:5,deleted:0}],...props});
+test('a finished turn offers to undo its files, and to redo them',()=>{
+  const {$,emit,start,sent,document}=app();start();
+  const card=()=>document.querySelector('.turn-card');
+  emit('turn',turnOf());
+  assert.match(card().textContent,/^2 files changed\+8−1Undo$/);
+  card().querySelector('button').click();
+  assert.match($('content').textContent,/before “Fix login”.*src\/a\.jsWill be changed back.*new\.jsWill be deleted/);
+  assert(!sent.some(r=>r.type==='undo_turn'),'asks first');
+  [...$('content').querySelectorAll('button')].find(b=>b.textContent==='Undo').click();
+  const ask=sent.at(-1);assert.deepEqual([ask.type,ask.turn,ask.redo],['undo_turn','t1',false]);
+  emit('undo_turn',{id:ask.id,restored:1,kept:['new.js'],next:turnOf({turn:'t0',title:'Earlier',latest:false,count:1})});
+  assert.match($('toast').textContent,/1 file put back, 1 kept as changed since/);
+  assert.equal(document.querySelectorAll('.turn-card').length,1);assert.match(card().textContent,/^“Earlier” · 1 file changed/);
+  $('toast').querySelector('button').click();
+  assert.deepEqual([sent.at(-1).turn,sent.at(-1).redo],['t1',true]);
+  emit('error',{command:'undo_turn',id:sent.at(-1).id,error:'These files have changed since.'});
+  assert.match($('toast').textContent,/changed since/);assert(card());
+  // A new message starts a new turn.
+  $('draft').value='Next';$('draft').oninput?.();$('send').click();assert.equal(sent.at(-1).type,'prompt');assert(!card());
+});
+
+test('commits chosen files with a message and branch, asking who you are only when Git needs it',()=>{
+  const {$,emit,start,sent}=app();start();
+  $('draft').value='Fix the login page';$('send').click();emit('idle');
+  $('changes').click();
+  const files=[{index:' ',work:'M',path:'src/a.js',added:3},{index:'?',work:'?',path:'notes.txt'}];
+  emit('changes',{id:sent.at(-1).id,branch:'main...origin/main',files:[files[0]]});
+  assert(!$('gitFoot').hidden && $('gitReview').hidden,'one file can be committed too');
+  emit('idle');emit('changes',{id:sent.findLast(r=>r.type==='changes').id,branch:'main...origin/main',files});
+  $('gitCommit').click();
+  const field=id=>$('content').querySelector('#commit-'+id),submit=()=>$('content').querySelector('button.primary');
+  const type=(id,value)=>{field(id).value=value;field(id).oninput();};
+  assert.equal(field('message').value,'Fix the login page');assert.equal(field('branch').value,'main');
+  assert.match($('content').textContent,/can’t push this branch/);assert.equal(submit().textContent,'Commit 2 files');
+  $('content').querySelectorAll('[role=checkbox]')[1].click();assert.equal(submit().textContent,'Commit 1 file');
+  type('message','');assert(submit().disabled);type('message','Fix login');type('branch','login');
+  assert.match($('content').textContent,/Creates this branch/);
+  submit().click();
+  let ask=sent.at(-1);assert.deepEqual([ask.type,ask.message,ask.branch,ask.paths,ask.project],['commit','Fix login','login',['src/a.js'],undefined]);
+  assert(submit().disabled);
+  emit('commit',{id:ask.id,identity:true});
+  assert(submit().disabled);assert.equal(field('message').value,'Fix login');
+  type('name','Ada');type('email','ada@example.com');submit().click();
+  ask=sent.at(-1);assert.deepEqual([ask.name,ask.email,ask.paths],['Ada','ada@example.com',['src/a.js']]);
+  emit('error',{command:'commit',id:ask.id,error:'The hook failed.'});
+  assert.match($('content').querySelector('[role=alert]').textContent,/hook failed/);
+  submit().click();emit('commit',{id:sent.at(-1).id,commit:'abc1234',branch:'login'});
+  assert.match($('toast').textContent,/Committed abc1234 on login/);assert($('sheet').parentElement.inert);assert(!$('git').hidden);
+});
+
+test('a new thread can move to a separate copy, which stays listed under its project',()=>{
+  const {$,emit,start,sent,document,local,run}=app();start();
+  const work=sent.find(r=>r.type==='changes' && r.passive) || {id:run('workAsked')};
+  assert($('separate').hidden,'not before Git has answered');
+  emit('changes',{id:work.id,branch:'main',files:[]});assert(!$('separate').hidden);
+  $('draft').value='Try an idea';
+  $('separate').click();const ask=sent.at(-1);assert.deepEqual([ask.type,ask.action,ask.project],['copy','create',home]);
+  assert($('separate').disabled);
+  const copy=home+'/.sonic/worktrees/home-1a2b3c4d';
+  emit('copy',{id:ask.id,action:'create',cwd:copy,project:home,branch:'sonic/1a2b3c4d',left:2});
+  const open=sent.findLast(r=>r.type==='open');assert.equal(open.cwd,copy);assert.equal(open.harness,'pi');
+  assert.equal($('draft').value,'Try an idea');assert.match($('toast').textContent,/2 uncommitted changes stayed in Home/);
+  emit('state',{model:{id:'local',name:'Example'},level:'low'});emit('ready');
+  $('send').click();emit('idle');
+  assert.equal(run(`projectOf(${JSON.stringify(copy)})`),home);assert.deepEqual([...run('workspacePaths()')],[home]);
+  $('more').click();assert(!$('separateCopy').hidden);$('separateCopy').click();
+  emit('copy',{id:sent.at(-1).id,action:'state',project:home,branch:'sonic/1a2b3c4d',into:'main',changed:0,ahead:1});
+  const press=text=>[...$('content').querySelectorAll('button')].find(b=>b.textContent===text).click();
+  press('Merge into main');press('Merge');assert.deepEqual([sent.at(-1).action,sent.at(-1).project],['merge',copy]);
+  emit('error',{command:'copy',id:sent.at(-1).id,error:'Both changed the same lines.'});assert.match($('toast').textContent,/same lines/);
+  $('more').click();$('separateCopy').click();
+  emit('copy',{id:sent.at(-1).id,action:'state',project:home,branch:'sonic/1a2b3c4d',into:'main',changed:0,ahead:0});
+  press('Remove copy');press('Remove');
+  emit('copy',{id:sent.at(-1).id,action:'remove',project:home,branch:''});
+  assert(!$('projects').hidden);assert(JSON.parse(local.get('threads')).find(t=>t.cwd===copy).archivedAt);
+});
+
+test('an approval answered from its notification leaves the page too',()=>{
+  const {$,emit,start,run}=app();start();
+  $('draft').value='Go';$('send').click();
+  const session=run('current.session');
+  emit('approval',{id:'r1',session,body:'npm test'});assert(!$('approval').hidden);
+  emit('answered',{session,id:'old',value:'Allow once'});assert(!$('approval').hidden,'another request');
+  emit('answered',{session,id:'r1',value:'Allow once'});assert($('approval').hidden);
+  assert.equal(run(`runs.get(${JSON.stringify(session)})`),'Running');
+});
+
+test('shared text and pictures wait in a draft for a project, and nothing is sent',()=>{
+  let tap=null;const asked=[];
+  const {$,emit,start,sent,window}=app([],false,null,{}, {widgetTap:()=>{const value=tap;tap=null;return value;},sharedImage:epoch=>asked.push(epoch)});
+  start();$('draft').value='Go';$('send').click();emit('idle');
+  tap=JSON.stringify({action:'share',text:'Look at https://example.com',images:2});
+  const before=sent.filter(r=>r.type==='prompt').length;
+  window.resumed();
+  assert(!$('projects').hidden);assert.equal($('quickDraft').value,'Look at https://example.com');
+  assert.match($('sheetTitle').textContent,/New thread in/);
+  $('content').querySelector('.folder-row').click();
+  assert.equal($('draft').value,'Look at https://example.com');assert.equal(asked.length,0,'not before the thread is ready');
+  $('content').querySelector('[data-tab=pi]').click();$('content').querySelector('.model-row').click();
+  emit('state',{model:{id:'local',name:'Example'},level:'low'});emit('ready');
+  assert.equal(asked.length,1);
+  emit('attachment',{epoch:asked[0],data:'AAAA'});assert.equal(asked.length,2);
+  emit('attachment',{epoch:asked[1],error:'Could not read this image.'});assert.equal(asked.length,2);
+  assert.equal($('attachments').querySelectorAll('.photo').length,1);
+  assert.equal(sent.filter(r=>r.type==='prompt').length,before);
+});
+
+test('a newer release is offered in the Inbox and Settings, and can be skipped or turned off',()=>{
+  const opened=[];
+  const {$,emit,sent,run,local}=app([],true,null,{}, {openUrl:url=>opened.push(url)});
+  emit('connected',{home});
+  const own=run('appVersion()'),url='https://github.com/harsh-m-patil/sonic/releases/tag/v99.0.0';
+  assert($('update').hidden);
+  assert(run(`newerVersion('0.10.0','0.9.9')`) && !run(`newerVersion('0.9.0','0.9.0')`) && !run(`newerVersion('0.9.9','1.0.0')`));
+  run('checkUpdate()');const asks=()=>sent.filter(r=>r.type==='update');assert.equal(asks().length,1);
+  emit('update',{id:asks()[0].id,version:own,url});assert($('update').hidden);
+  run('checkUpdate()');assert.equal(asks().length,1,'once a day');
+  run('checkUpdate(true)');emit('update',{id:asks()[1].id,version:'99.0.0',url,body:'**New** things'});
+  assert.match($('content').textContent,/You have .*New things/);
+  assert.match($('update').textContent,/Sonic 99\.0\.0 is available/);assert(!$('update').hidden);
+  $('content').querySelector('button.primary').click();assert.deepEqual(opened,[url]);
+  $('update').click();[...$('content').querySelectorAll('button')].find(b=>/Skip/.test(b.textContent)).click();assert($('update').hidden);
+  local.delete('updateSkipped');local.set('updateChecked','0');local.set('updates','0');
+  run('paintUpdate();checkUpdate()');assert($('update').hidden);assert.equal(asks().length,2);
+});

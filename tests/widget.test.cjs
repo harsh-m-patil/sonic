@@ -140,3 +140,19 @@ test('the data an agent is told about is what its widget gets',()=>{
     'device','model','android','cores','uptime','memory','total','free','storage','battery','level','charging','celsius','heat']) assert(said.includes(key) && keys.has(key),key);
   for(const [,state] of java.match(/STATES=\{([^}]*)\}/)[1].matchAll(/"([^"]+)"/g)) assert(said.includes(state),state);
 });
+
+test('only a short request with nothing hidden in it can be allowed from its notification',
+  {skip:spawnSync('javac',['-version']).status!==0 && 'needs a JDK'},()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ask-'));
+  try {
+    fs.writeFileSync(path.join(dir,'Ask.java'),`package dev.pipocket.app;
+public class Ask {
+  public static void main(String[] args) {
+    for(String text:new String[]{"npm test","Edit a.js\\n- é\\n+ 日本 🎉","","a\\nb\\nc\\nd\\ne\\nf\\ng","x".repeat(301),"ls \\u202Egnp.exe","ls\\u200B","ls\\rrm","ls\\u2028rm","a\\tb"})
+      System.out.print(WidgetState.readable(text)?"y":"n");
+  }
+}`);
+    execFileSync('javac',['-d',dir,path.join(__dirname,'../android/src/WidgetState.java'),path.join(dir,'Ask.java')]);
+    assert.equal(execFileSync('java',['-cp',dir,'dev.pipocket.app.Ask']).toString(),'yynnnnnnnn');
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});

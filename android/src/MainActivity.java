@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private boolean imeVisible;
     boolean visible;
     private String widgetTap; // Waits here until the page is ready for it.
+    private final java.util.ArrayDeque<Uri> shared=new java.util.ArrayDeque<>(); // Pictures from another app, until the page asks.
     private boolean keyboardWanted;
     volatile boolean terminalInput; // Read on the WebView's input thread.
 
@@ -97,7 +98,7 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r) {
                 String url=r.getUrl().toString();
                 if(url.equals(Render.FRAME)) return Render.frame(MainActivity.this);
-                for(String asset:new String[]{"index.html","device.js","effect.js","visuals.js","vendor/words.js","vendor/ghostty.js","syntax.js","markdown.js","tool-output.js","operations.js","review.js","github.js","pull-files.js","attachments.js","inbox.js","projects.js","login.js","routines.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","changes.js","pickup.js","files.js","vendor/diffs.js","onboarding.js","toast.js","dictation.js","widget.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","files.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
+                for(String asset:new String[]{"index.html","device.js","effect.js","visuals.js","vendor/words.js","vendor/ghostty.js","syntax.js","markdown.js","tool-output.js","operations.js","review.js","github.js","pull-files.js","attachments.js","inbox.js","projects.js","login.js","routines.js","harness.js","effort.js","fuzzy.js","suggest.js","settings.js","usage.js","terminal.js","editor.js","changes.js","pickup.js","files.js","vendor/diffs.js","onboarding.js","toast.js","dictation.js","turns.js","commit.js","copies.js","updates.js","widget.js","app.js","context.js","style.css","onboarding.css","terminal.css","editor.css","files.css","code-themes.css","fonts/Geist.ttf","fonts/GeistMono.ttf"}) {
                     if(!url.equals(ROOT+asset)) continue;
                     String mime=asset.endsWith(".js")?"application/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".ttf")?"font/ttf":"text/html";
                     String encoding=asset.endsWith(".ttf")?null:"UTF-8";
@@ -119,8 +120,32 @@ public final class MainActivity extends Activity {
     // Reopening Sonic from Recents repeats the intent that first started it. That isn't a tap.
     private void heed(Intent intent) {
         if((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)!=0) return;
-        String tap=pocket.widgets.tapped(intent);
+        String tap=Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())?
+            shared(intent):pocket.widgets.tapped(intent);
         if(tap!=null) synchronized(this) {widgetTap=tap;}
+    }
+    // What another app shared. Any app can send this, so it only ever becomes a draft, and only
+    // content that was granted with it is read: a file path could point into Sonic's own storage.
+    private String shared(Intent intent) {
+        try {
+            CharSequence text=intent.getCharSequenceExtra(Intent.EXTRA_TEXT),subject=intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+            String words=text==null?"":text.toString().trim();
+            if(subject!=null && !words.contains(subject)) words=(subject+"\n"+words).trim();
+            if(words.length()>60000) words=words.substring(0,60000);
+            java.util.List<Uri> files=new java.util.ArrayList<>();
+            if(Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+                java.util.List<Uri> many=intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if(many!=null) files.addAll(many);
+            } else files.add(intent.getParcelableExtra(Intent.EXTRA_STREAM));
+            synchronized(shared) {
+                shared.clear();
+                String type=intent.getType();
+                if(type!=null && type.startsWith("image/"))
+                    for(Uri file:files) if(file!=null && "content".equals(file.getScheme()) && shared.size()<3) shared.add(file);
+                if(words.isEmpty() && shared.isEmpty()) return null;
+                return new JSONObject().put("action","share").put("text",words).put("images",shared.size()).toString();
+            }
+        } catch(org.json.JSONException | RuntimeException e) {return null;} // Another app's extras can be anything.
     }
     // Comes before onResume, where the page looks for the tap.
     @Override protected void onNewIntent(Intent intent) {super.onNewIntent(intent);heed(intent);}
@@ -305,6 +330,14 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void terminalInput(boolean on) {terminalInput=on;}
         @JavascriptInterface public void pickImage(int epoch) {runOnUiThread(()->images.pick(epoch));}
         @JavascriptInterface public void paste(int epoch) {runOnUiThread(()->images.paste(epoch));}
+        // The next picture shared from another app. The page asks once per picture it was told of.
+        @JavascriptInterface public void sharedImage(int epoch) {
+            runOnUiThread(()->{
+                Uri file;
+                synchronized(shared) {file=shared.poll();}
+                images.load(epoch,file,()->{});
+            });
+        }
         @JavascriptInterface public boolean embedded() {return pocket.embedded();}
         @JavascriptInterface public String runtime() {return bundledRuntime()?"bundled":"termux";}
         @JavascriptInterface public void setRuntime(String mode) {

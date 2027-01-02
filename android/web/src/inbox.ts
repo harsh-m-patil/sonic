@@ -244,7 +244,7 @@ function requestCard(t: Thread,deck: HTMLElement): RequestCard {
   const request=requests.get(t.session),card=el('div','request'),title=t.title || 'New thread';
   // After a restart only the waiting status is known, not what was asked.
   const note=request?request.title || (request.action?'Allow this action?':'Run this command?'):'Open the thread to answer';
-  card.append(row(agentMark(t),title,`${base(t.cwd)} · ${note}`,()=>openThread(t)));
+  card.append(row(agentMark(t),title,`${placeName(t.cwd)} · ${note}`,()=>openThread(t)));
   if(!request) return card;
   const hint=el('div','swipe-hint');hint.append(el('span','','← Deny'),el('span','','Allow once →'));
   card.append(...requestBody(request),hint);
@@ -252,6 +252,14 @@ function requestCard(t: Thread,deck: HTMLElement): RequestCard {
     const stamp=el('b','stamp',label);stamp.setAttribute('aria-hidden','true');card.append(stamp);
   }
   swipeToAnswer(card,deck,t.session,request);return card;
+}
+// From its notification, while this page was out of sight.
+function answeredElsewhere({session,id,value}: BridgeEvent) {
+  if(requests.get(session!)?.id!==id) return;
+  const mine=session===current?.session;
+  if(mine) approval=null;
+  setRun(session!,'Running');
+  if(mine) updateActivity(value==='Deny'?'Denied':'Working…');
 }
 function answerRequest(session: string,request: Approval,value: string) {
   if(requests.get(session)!==request) return; // Answered or stopped meanwhile.
@@ -296,7 +304,7 @@ function showAgents(filter: InboxFilter,search=false) {
   if(search) rows.querySelector('input')!.focus();
 }
 function workspacePaths() {
-  return [...new Set([...pinned,...activeThreads().map(t=>t.cwd)])];
+  return [...new Set([...pinned,...activeThreads().map(t=>projectOf(t.cwd))])];
 }
 function setPinned(cwd: string,add: boolean) {
   if(add) pinned.add(cwd);else pinned.delete(cwd);
@@ -373,7 +381,7 @@ function projectResult(e: BridgeEvent) {
 // Folders that share a name go by their path.
 const folderLabel=(cwd: string)=>workspacePaths().some(p=>p!==cwd && base(p)===base(cwd))?pathLabel(cwd):base(cwd);
 function folderRow(cwd: string,choose: (cwd: string)=>unknown=showWorkspace) {
-  const count=activeThreads().filter(t=>t.cwd===cwd).length;
+  const count=activeThreads().filter(t=>projectOf(t.cwd)===cwd).length;
   const item=row(pinned.has(cwd)?'projectIcon':'folder',folderLabel(cwd),'',()=>choose(cwd));
   item.classList.add('folder-row');
   if(count>1) item.append(el('b','folder-total',String(count)));
@@ -397,7 +405,7 @@ function showWorkspace(cwd: string) {
   action('provider-github','GitHub',()=>showGithub(cwd));
   if(!inboxStandalone()) action('terminal','Terminal',()=>openTerminal(cwd));
   panel.append(actions,tabs,rows);
-  const threads=()=>activeThreads().filter(t=>t.cwd===cwd);
+  const threads=()=>activeThreads().filter(t=>projectOf(t.cwd)===cwd);
   let chosen: Section | undefined;
   const count=(section: Section)=>sectionThreads(threads(),section).length;
   const paintTabs=()=>{
@@ -446,7 +454,7 @@ function projects() {
   // A new thread with an unsent draft, or a first message still waiting, doesn't have a history row yet.
   if(current && (draft.value.trim() || queued()) && !recent.some(t=>t.session===current!.session)) saveThread();
   close();page('projects');updateInbox();
-  refreshFolders();historyRows($('recent'),inboxThreads,INBOX_THREADS);refreshRoutineSection();scheduleWake();
+  paintUpdate();refreshFolders();historyRows($('recent'),inboxThreads,INBOX_THREADS);refreshRoutineSection();scheduleWake();
 }
 function refreshFolders() {
   $('projectList').replaceChildren(...[...pinned].map(cwd=>folderRow(cwd)));
@@ -474,7 +482,7 @@ function rememberAgents(threads: Thread[]) {
     else recent.push(t);
     if(current?.session===t.session) {
       current=known || t;
-      $('projectTitle').textContent=current.title || base(current.cwd);
+      $('projectTitle').textContent=current.title || placeName(current.cwd);
     }
   }
   recent.sort((a,b)=>(b.time || 0)-(a.time || 0));saveRecent();
@@ -744,7 +752,7 @@ function startQuick(cwd: string) {
   const quick=$('quickDraft');
   openThread({cwd,session:uuid()});
   draft.value=quick.value;persistDraft();resize();
-  quick.value='';updateQuickDraft();
+  quick.value='';updateQuickDraft();takeShared();
 }
 function chooseWorkspace() {
   $('quickDraft').blur();
@@ -778,6 +786,7 @@ function setupInbox() {
     if(t) showThreadMenu(t,true);
   };
   for(const [id,filter] of Object.entries(inboxFilters)) $(id).onclick=()=>showAgents(filter);
+  $('update').onclick=showUpdate;
   $('inboxSearch').onclick=()=>showAgents(inboxFilters.allAgents,true);
   $('addProject').onclick=()=>browse('~','project');
   $('newProject').onclick=(inboxStandalone() || inboxTermuxRuntime())?()=>newProject():$('addProject').onclick;

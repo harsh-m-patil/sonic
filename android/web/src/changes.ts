@@ -48,7 +48,7 @@ function paintChanges(keep=false) {
   if(sum('deleted')) note.append(el('span','minus','−'+sum('deleted')));
   const long=files.length>SEARCH_CHANGES;
   if(!long) $('gitQuery').value='';
-  $('gitFind').hidden=!long;$('gitReview').hidden=files.length<2;$('gitFoot').hidden=files.length<2;
+  $('gitFind').hidden=!long;$('gitReview').hidden=files.length<2;$('gitFoot').hidden=!files.length;
   $('gitReview').textContent=`Review all ${plural(files.length,'change')}`;
   const query=$('gitQuery').value.trim(),shown=query?fuzzyFilter(query,files,file=>file.path,files.length):
     [...files.filter(unmerged),...files.filter(file=>!unmerged(file))]; // Conflicts hold up everything else.
@@ -86,6 +86,7 @@ function lineCounts({added,deleted}: ChangedFile) {
 }
 function setupChanges() {
   $('gitBack').onclick=backChanges;
+  $('gitCommit').onclick=showCommit;
   $('gitReview').onclick=()=>reviewChanges(gitSeen!.files);
   $('gitQuery').oninput=()=>{if(gitSeen) paintChanges();};
 }

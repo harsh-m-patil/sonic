@@ -64,6 +64,7 @@ function workRows(cwd: string): WorkRow[] {
   return rows;
 }
 function paintWork() {
+  paintSeparate();
   const found=workFolder?workRows(workFolder):[];
   const rows=found.length?found:STARTERS.map(([symbol,title,run]): WorkRow=>({symbol,title,note:'',run}));
   // The same rows again must not be replaced under a finger.

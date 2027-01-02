@@ -6,6 +6,7 @@ import {createAgyAuth} from './antigravity-runtime.ts';
 import {claudeSetup, moveSonicHome} from './claude-sdk.ts';
 import {createCodexAuth} from './codex-runtime.ts';
 import {findFiles, listOffers, withSkills} from './composer.ts';
+import {commitFiles, copyState, createCopy, mergeCopy, removeCopy} from './commits.ts';
 import {createCursorAuth} from './cursor-auth.ts';
 import {faviconEffect} from './favicon.ts';
 import {validImage} from './format.ts';
@@ -23,6 +24,7 @@ import {anyObject, attempt, attemptSync, decodeJson, enableCodeCache, fail, save
 import {openTerminals} from './terminal.ts';
 import {loadPicture, storeImage} from './pictures.ts';
 import {threadsLayer} from './threads.ts';
+import {latestRelease} from './updates.ts';
 import {usageReport} from './usage.ts';
 
 // JSONL splits on LF only. Avoid splitting Unicode line separators in prompts/output.
@@ -146,6 +148,16 @@ const artifact = (cwd: string, file: string) => Effect.gen(function*() {
   return {path:file,name:path.basename(file),format,body:data.toString(image?'base64':'utf8')};
 }).pipe(trapped);
 
+// Git with more than arguments: its own environment, or a list on standard input.
+export const gitWith = (cwd: string, args: string[], {env, input, timeout=12000}: {env?: NodeJS.ProcessEnv; input?: string; timeout?: number}={}): Effect.Effect<string, Error> =>
+  attempt(signal=>{
+    const opts={cwd,signal,timeout,maxBuffer:16*1024*1024,env:{...process.env,...env}};
+    const running=run(path.join(bin,'git'),['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false',...args],opts);
+    running.child.stdin!.on('error',()=>{}); // It may finish without reading.
+    running.child.stdin!.end(input);
+    return running;
+  }).pipe(Effect.map(({stdout})=>stdout as string),
+    Effect.catch((err: BridgeProcessError)=>fail(err.stderr?.trim().slice(-600) || err.message,err)));
 export function git(cwd: string, ...args: string[]): Promise<string> {
   const opts={cwd,maxBuffer:2*1024*1024,timeout:12000,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}};
   return Effect.runPromise(attempt(()=>run(path.join(bin,'git'),['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false',...args],opts)).pipe(
@@ -295,7 +307,23 @@ const serve = Effect.gen(function*() {
   quietAfter(300);
 
   // Git, GitHub and files work in any folder: the open thread's, or the one in `project`.
-  const folderTypes=['changes','github','file','save_file','artifact','project_icon'];
+  const folderTypes=['changes','commit','copy','github','file','save_file','artifact','project_icon'];
+  const busyIn=(cwd: string)=>threads.all().some(thread=>thread.cwd===cwd && thread.isBusy());
+  const copyRequest=(cwd: string,{action}: BridgeRequest)=>Effect.gen(function*() {
+    if(action==='create') return yield* createCopy(cwd);
+    const state=yield* copyState(cwd);
+    if(action==='state') return state;
+    if(busyIn(cwd)) return yield* fail('Wait for the agents in this copy to finish.');
+    if(action==='merge') {
+      if(busyIn(state.project)) return yield* fail('Wait for the agents in the project to finish.');
+      return yield* mergeCopy(cwd);
+    }
+    if(action!=='remove') return yield* fail('Unknown request');
+    const removed=yield* removeCopy(cwd);
+    // Their folder is gone.
+    for(const thread of threads.all()) if(thread.cwd===cwd) yield* attempt(()=>threads.release(thread));
+    return removed;
+  });
   const handle=(req: BridgeRequest)=>{
     const {type,epoch,id,session}=req, child=threads.selected();
     const failed=(err: unknown)=>send({kind:'error',command:type,id,epoch,session,error:(err as Error).message});
@@ -307,6 +335,11 @@ const serve = Effect.gen(function*() {
     const inFolder=(at: Pick<BridgeThread,'cwd' | 'isBusy'>)=>Effect.gen(function*() {
       if(type==='changes') yield* answer(countedChanges(at.cwd));
       else if(type==='project_icon') yield* answer(faviconEffect(at.cwd));
+      else if(type==='commit') {
+        if(at.isBusy()) return yield* fail('Wait for the agents in this project to finish.');
+        yield* answer(commitFiles(at.cwd,req));
+      }
+      else if(type==='copy') yield* answer(copyRequest(at.cwd,req).pipe(Effect.map(data=>({action:req.action,...data}))));
       else if(type==='github') yield* background(githubAnswer(at,req,respond),()=>{},failed);
       else if(type==='file') yield* answer(openFileEffect(at.cwd,req));
       else if(type==='save_file') respond((yield* saveFile(at.cwd,req)));
@@ -354,6 +387,7 @@ const serve = Effect.gen(function*() {
       }
       else if(!embedded && terminals.handles(type)) terminals.request(req);
       else if(type==='usage') yield* answer(usageReport(req));
+      else if(type==='update') yield* answer(latestRelease);
       else if(type==='limits') {
         const off=[...agentsOff,...req.off || []];
         const cursor=off.includes('cursor') ? Effect.succeed({}) : cursorAuth.view.pipe(Effect.orElseSucceed(()=>({})));
@@ -375,15 +409,16 @@ const serve = Effect.gen(function*() {
       else if(type==='cursor_auth_status') respond({cursor:yield* cursorAuth.view});
       else if(type==='cursor_auth_logout') respond({cursor:yield* cursorAuth.logout});
       // The Inbox answers approvals without opening their thread. The harness
-      // rejects an answer whose request isn't the one it is waiting on.
-      else if(type==='decision' && session!==child?.session && threads.get(session)) {
+      // rejects an answer whose request isn't the one it is waiting on. One from a
+      // notification has no epoch.
+      else if(type==='decision' && (session!==child?.session || epoch==null) && threads.get(session)) {
         const thread=threads.get(session)!;
         yield* attempt(()=>thread.opening);
         yield* command(thread,req);
       }
       else if(typeof req.project==='string' && folderTypes.includes(type)) {
         const cwd=yield* folder(req.project);
-        yield* inFolder({cwd,isBusy:()=>threads.all().some(thread=>thread.cwd===cwd && thread.isBusy())});
+        yield* inFolder({cwd,isBusy:()=>busyIn(cwd)});
       }
       else if(!child || child.epoch!==epoch || (session!=null && session!==child.session)) return yield* fail('Open a project first.');
       else if(type==='set_approvals') {
@@ -399,7 +434,11 @@ const serve = Effect.gen(function*() {
       else if(type==='outputs') respond({bodies:child.past.outputs(req.numbers)});
       else if(type==='commands') yield* answer(listOffers(child));
       else if(type==='files') yield* answer(findFiles(child,req.query));
-      else if(folderTypes.includes(type)) yield* inFolder(child);
+      else if(folderTypes.includes(type)) yield* inFolder({cwd:child.cwd,isBusy:()=>busyIn(child.cwd)});
+      else if(type==='undo_turn') {
+        if(busyIn(child.cwd)) return yield* fail('Wait for the agents in this project to finish.');
+        yield* answer(req.redo ? child.turns.redo(req.turn) : child.turns.undo(req.turn));
+      }
       else if(type==='artifacts') yield* answer(artifactsEffect(child.cwd));
       else if(commands.has(type)) {
         if((type==='prompt' || type==='steer') && req.images!=null &&

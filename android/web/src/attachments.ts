@@ -84,7 +84,7 @@ function attachmentResult(e: Partial<BridgeEvent>) {
       images.push(image);rpc('store_image',{image});
     }
   }
-  setImages(images);
+  setImages(images);takeShared();
 }
 // Called by Android when the keyboard inserts an image. A nonnegative epoch
 // accepts it; the image then arrives through attachmentResult.

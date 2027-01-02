@@ -54,6 +54,7 @@ final class Widgets {
         return listed;
     }
     void name(String session,JSONObject thread) {state.name(session,task(thread));}
+    String title(String session) {return state.title(session);}
     void begin(String session) {state.begin(session,SystemClock.elapsedRealtime());changed();}
     void ask(String session,JSONObject approval) {
         String title=approval.optString("title"),what=(title.isEmpty()?approval.optString("body"):title).trim().replaceAll("\\s+"," ");

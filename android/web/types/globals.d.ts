@@ -58,6 +58,7 @@ declare global {
     addWidget?(name: string): void;
     deleteWidget?(name: string): void;
     keyboard?(): void;
+    sharedImage?(epoch: number): void;
     termuxState(): string;
     allowTermux(): void;
     setupTermux(): void;

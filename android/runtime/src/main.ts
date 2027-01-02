@@ -31,6 +31,9 @@ import './durable.ts';
 import './providers.ts';
 import './format.ts';
 import './services.ts';
+import './snapshots.ts';
+import './commits.ts';
+import './updates.ts';
 import './threads.ts';
 import './bridge.ts';
 

@@ -12,6 +12,7 @@ interface PageElements {
   openTerminal: HTMLButtonElement;
   browse: HTMLButtonElement;
   addProvider: HTMLButtonElement;
+  update: HTMLButtonElement;
   attention: HTMLButtonElement;
   working: HTMLButtonElement;
   inReview: HTMLButtonElement;
@@ -30,6 +31,7 @@ interface PageElements {
   lineage: HTMLButtonElement;
   more: HTMLButtonElement;
   familyShade: HTMLButtonElement;
+  separate: HTMLButtonElement;
   latest: HTMLButtonElement;
   chatProvider: HTMLButtonElement;
   collapse: HTMLButtonElement;
@@ -72,6 +74,7 @@ interface PageElements {
   gitBack: HTMLButtonElement;
   gitQuery: HTMLInputElement;
   gitReview: HTMLButtonElement;
+  gitCommit: HTMLButtonElement;
   rollBall: HTMLButtonElement;
   rollBack: HTMLButtonElement;
   close: HTMLButtonElement;
@@ -80,6 +83,7 @@ interface PageElements {
   artifacts: HTMLButtonElement;
   changes: HTMLButtonElement;
   github: HTMLButtonElement;
+  separateCopy: HTMLButtonElement;
   makeRoutine: HTMLButtonElement;
   threadTerminal: HTMLButtonElement;
   threadState: HTMLButtonElement;
