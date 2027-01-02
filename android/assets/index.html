@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="onboarding.css">
 <link rel="stylesheet" href="terminal.css">
 <link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="files.css">
 <script src="device.js" defer></script>
 <script src="effect.js" defer></script>
 <script src="vendor/words.js" defer></script>
@@ -34,6 +35,7 @@
 <script src="terminal.js" defer></script>
 <script src="editor.js" defer></script>
 <script src="changes.js" defer></script>
+<script src="files.js" defer></script>
 <script src="onboarding.js" defer></script>
 <script src="toast.js" defer></script>
 <script src="dictation.js" defer></script>
@@ -104,6 +106,19 @@
 <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
 <symbol id="stop" viewBox="0 0 24 24"><rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2"/></symbol>
 <symbol id="edit" viewBox="0 0 24 24"><path d="M19 13v7H4V5h8m-3 9 1-4 8-8 4 4-8 8-5 1z"/></symbol>
+<!-- File types, from @pierre/trees (Apache 2.0, see type-icons-LICENSE.txt). -->
+<symbol id="type-typescript" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M8 1C2.24 1 1 2.24 1 8s1.24 7 7 7 7-1.24 7-7-1.24-7-7-7" opacity=".2"/><path stroke="none" fill="currentColor" d="M8.1 9.64h.95c.04.62.28.76 1.28.76s1.2-.14 1.2-.85c0-.66-.2-.85-1.2-1.07-1.79-.38-2.18-.7-2.18-1.86C8.15 5.3 8.54 5 10.31 5c1.67 0 2.04.26 2.07 1.42h-.95c-.02-.43-.23-.53-1.1-.53-1 0-1.22.14-1.22.74 0 .52.22.7 1.24.92 1.76.38 2.15.73 2.15 2 0 1.44-.4 1.75-2.24 1.75-1.8 0-2.18-.3-2.15-1.66m-3 1.57V5.99H3.5v-.9h4.21v.9H6.1v5.22z"/></symbol>
+<symbol id="type-javascript" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M8 1C2.24 1 1 2.24 1 8s1.24 7 7 7 7-1.24 7-7-1.24-7-7-7" opacity=".2"/><path stroke="none" fill="currentColor" d="M8.1 9.64h.95c.04.62.28.76 1.28.76s1.2-.14 1.2-.85c0-.66-.2-.85-1.2-1.07-1.79-.38-2.18-.7-2.18-1.86C8.15 5.3 8.54 5 10.31 5c1.67 0 2.04.26 2.07 1.42h-.95c-.02-.43-.23-.53-1.1-.53-1 0-1.22.14-1.22.74 0 .52.22.7 1.24.92 1.76.38 2.15.73 2.15 2 0 1.44-.4 1.75-2.24 1.75-1.8 0-2.18-.3-2.15-1.66M3.5 9.5h.98c0 .76.15.92.85.92.77 0 .94-.18.94-1.02V5.1h1v4.34c0 1.54-.35 1.87-1.92 1.87-1.55 0-1.89-.32-1.86-1.8"/></symbol>
+<symbol id="type-json" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M13.25 11.5V9.75a.5.5 0 0 1 .36-.48l.55-.15a1.16 1.16 0 0 0 0-2.24l-.55-.15a.5.5 0 0 1-.36-.48V4.5a2.5 2.5 0 0 0-2.5-2.5h-.25a.5.5 0 0 0 0 1h.25a1.5 1.5 0 0 1 1.5 1.5v1.75a1.5 1.5 0 0 0 1.09 1.44l.54.15a.16.16 0 0 1 0 .32l-.54.15a1.5 1.5 0 0 0-1.09 1.44v1.75a1.5 1.5 0 0 1-1.5 1.5h-.25a.5.5 0 0 0 0 1h.25a2.5 2.5 0 0 0 2.5-2.5m-10.5 0V9.75a.5.5 0 0 0-.36-.48l-.55-.15a1.16 1.16 0 0 1 0-2.24l.55-.15a.5.5 0 0 0 .36-.48V4.5A2.5 2.5 0 0 1 5.25 2h.25a.5.5 0 0 1 0 1h-.25a1.5 1.5 0 0 0-1.5 1.5v1.75a1.5 1.5 0 0 1-1.09 1.44l-.54.15a.16.16 0 0 0 0 .32l.54.15a1.5 1.5 0 0 1 1.09 1.45v1.74a1.5 1.5 0 0 0 1.5 1.5h.25a.5.5 0 0 1 0 1h-.25a2.5 2.5 0 0 1-2.5-2.5"/></symbol>
+<symbol id="type-markdown" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M1 12V4h2l2 2.5L7 4h2v8H7V7.5l-2 2-2-2V12zm9-3 3 3.5L16 9h-2V4h-2v5z"/></symbol>
+<symbol id="type-css" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M8 15c-5.76 0-7-1.24-7-7V2a1 1 0 0 1 1-1h6c5.77 0 7 1.24 7 7s-1.24 7-7 7" opacity=".2"/><path stroke="none" fill="currentColor" d="M10.1 9.19h.73c.03.49.22.6 1 .6.76 0 .93-.12.93-.68 0-.52-.17-.67-.94-.85-1.38-.3-1.68-.56-1.68-1.47 0-1.05.3-1.29 1.67-1.29 1.29 0 1.57.2 1.6 1.13h-.74c-.01-.34-.17-.42-.85-.42-.77 0-.94.1-.94.58 0 .42.17.55.96.73 1.36.3 1.66.58 1.66 1.59 0 1.14-.31 1.39-1.73 1.39-1.39 0-1.69-.24-1.67-1.31m-3.9 0h.74c.03.49.21.6.99.6.76 0 .93-.12.93-.68 0-.52-.17-.67-.93-.85-1.39-.3-1.69-.56-1.69-1.47 0-1.05.3-1.29 1.67-1.29 1.3 0 1.58.2 1.6 1.13h-.73c-.02-.34-.18-.42-.85-.42-.78 0-.95.1-.95.58 0 .42.17.55.96.73 1.37.3 1.67.58 1.67 1.59 0 1.14-.32 1.39-1.74 1.39-1.38 0-1.68-.24-1.66-1.31m-1.22 0h.75c-.09 1.07-.37 1.31-1.56 1.31-1.37 0-1.68-.45-1.68-2.5 0-1.96.36-2.5 1.68-2.5 1.16 0 1.44.25 1.52 1.35h-.76c-.08-.52-.22-.64-.76-.64-.74 0-.9.33-.9 1.78 0 1.47.16 1.8.9 1.8.58 0 .74-.11.8-.6"/></symbol>
+<symbol id="type-html" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M8 1C2.24 1 1 2.24 1 8s1.24 7 7 7 7-1.24 7-7-1.24-7-7-7" opacity=".2"/><path stroke="none" fill="currentColor" d="M10.48 3.76a.5.5 0 0 1 .4.58L10.6 5.8h1.14a.5.5 0 0 1 0 1h-1.32L10 9.2h1.08a.5.5 0 0 1 0 1H9.8l-.3 1.64a.5.5 0 1 1-.98-.18l.27-1.46H6.4l-.3 1.64a.5.5 0 1 1-.98-.18l.27-1.46H4.25a.5.5 0 0 1 0-1h1.32L6 6.8H4.93a.5.5 0 0 1 0-1H6.2l.3-1.64a.5.5 0 1 1 .98.18L7.2 5.8h2.4l.3-1.64a.5.5 0 0 1 .58-.4M6.58 9.2h2.4l.44-2.4h-2.4z"/></symbol>
+<symbol id="type-bash" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M8 1C2.24 1 1 2.24 1 8s1.24 7 7 7 7-1.24 7-7-1.24-7-7-7" opacity=".2"/><path stroke="none" fill="currentColor" d="M11.5 11a.5.5 0 0 1 0 1h-3a.5.5 0 0 1 0-1zM7 6.75C7 6.42 6.64 6 6 6s-1 .42-1 .75q-.01.25.22.41.26.21.89.35.74.14 1.28.53c.37.29.61.7.61 1.21 0 .87-.68 1.5-1.5 1.7v.55a.5.5 0 0 1-1 0v-.56c-.82-.18-1.5-.82-1.5-1.69a.5.5 0 0 1 1 0c0 .33.36.75 1 .75s1-.42 1-.75q.01-.25-.22-.41a2 2 0 0 0-.89-.35q-.74-.14-1.28-.53A1.5 1.5 0 0 1 4 6.75c0-.87.68-1.5 1.5-1.7V4.5a.5.5 0 0 1 1 0v.56c.82.18 1.5.82 1.5 1.69a.5.5 0 0 1-1 0"/></symbol>
+<symbol id="type-image" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M12.5 2A2.5 2.5 0 0 1 15 4.5v4.67l-4.05-3.54-4.08 4.08-3-2L1 10.6V4.5A2.5 2.5 0 0 1 3.5 2z" opacity=".3"/><path stroke="none" fill="currentColor" d="M15 10.5v1a2.5 2.5 0 0 1-2.5 2.5h-9a2.5 2.5 0 0 1-2.46-2.04L4 9l3 2 4-4zm-7-5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"/></symbol>
+<symbol id="type-font" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M12.3 13c-1.59 0-2.68-.99-2.68-2.5 0-1.43 1-2.34 2.88-2.35h2.16v-.83c0-1.08-.62-1.68-1.73-1.68-1.05 0-1.66.54-1.73 1.36H9.93c.09-1.43 1.06-2.48 3.05-2.48 1.75 0 3.02.95 3.02 2.68v5.66h-1.29v-1.02h-.04c-.41.66-1.16 1.16-2.37 1.16m.36-1.12c1.14 0 2-.72 2-1.74v-.96H12.6c-1.12 0-1.6.54-1.6 1.28 0 .97.8 1.42 1.66 1.42m-11.24.98H0L3.8 2h1.39l3.8 10.86H7.54l-1.08-3.2H2.5zm3.09-9.25h-.04l-1.6 4.95H6.1z"/></symbol>
+<symbol id="type-text" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M8 4a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1H8z" clip-rule="evenodd" opacity=".4"/><path stroke="none" fill="currentColor" d="M8.5 11a.5.5 0 0 1 0 1h-3a.5.5 0 0 1 0-1zm2-2a.5.5 0 0 1 0 1h-5a.5.5 0 0 1 0-1zm-1-8a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z"/></symbol>
+<symbol id="type-default" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M8 1v3a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1z" opacity=".4"/><path stroke="none" fill="currentColor" d="M9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z"/></symbol>
+<symbol id="type-folder" viewBox="0 0 16 16"><path stroke="none" fill="currentColor" d="M14 12a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V6h14z"/><path stroke="none" fill="currentColor" d="M4.59 2a2 2 0 0 1 1.02.28l1.8 1.08a1 1 0 0 0 .5.14H12A2 2 0 0 1 13.94 5H0V4a2 2 0 0 1 2-2z" opacity=".5"/></symbol>
 <!-- Harness logos from svgl.app (pi.svg, cursor_light/dark.svg, opencode/opencode-dark.svg, claude-ai-icon.svg, codex_light.svg, antigravity.svg), embedded so they work offline. Theme colors are in style.css. -->
 <symbol id="harness-pi" viewBox="165.29 165.29 469.43 469.43"><g stroke="none"><path fill="#f09082" d="M165.29 165.29h352.07V400H400V282.65H165.29Z"/><path fill="#4d9abf" d="M165.29 282.65h117.36V400H400v117.36H282.65v117.36H165.29Z"/><path fill="#f1be58" d="M517.36 400h117.36v234.72H517.36Z"/></g></symbol>
 <symbol id="harness-cursor" viewBox="0 0 466.73 532.09"><path stroke="none" style="fill:var(--cursor-logo)" d="M457.43,125.94L244.42,2.96c-6.84-3.95-15.28-3.95-22.12,0L9.3,125.94c-5.75,3.32-9.3,9.46-9.3,16.11v247.99c0,6.65,3.55,12.79,9.3,16.11l213.01,122.98c6.84,3.95,15.28,3.95,22.12,0l213.01-122.98c5.75-3.32,9.3-9.46,9.3-16.11v-247.99c0-6.65-3.55-12.79-9.3-16.11h-.01ZM444.05,151.99l-205.63,356.16c-1.39,2.4-5.06,1.42-5.06-1.36v-233.21c0-4.66-2.49-8.97-6.53-11.31L24.87,145.67c-2.4-1.39-1.42-5.06,1.36-5.06h411.26c5.84,0,9.49,6.33,6.57,11.39h-.01Z"/></symbol>
@@ -296,6 +311,29 @@
   <button id="editorFind" class="icon-btn" aria-label="Find"><svg><use href="#search"/></svg></button>
   <button id="editorComments"><svg><use href="#bubble"/></svg><span></span></button>
  </div>
+</section>
+<section id="files" class="files-page" aria-label="Files" hidden>
+ <header>
+  <button id="filesBack" class="settings-back" aria-label="Back"><svg><use href="#right"/></svg></button>
+  <div class="editor-name"><b id="filesTitle">Files</b><small id="filesNote"></small></div>
+ </header>
+ <div id="filesViews" role="group" aria-label="Show"></div>
+ <nav id="filesPath" aria-label="Folder path" hidden></nav>
+ <div id="filesList" class="file-list scroll"></div>
+ <div id="filesFind" class="file-find"><svg aria-hidden="true"><use href="#search"/></svg>
+  <input id="filesQuery" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+  <button id="filesClear" class="icon-btn" aria-label="Clear search" hidden><svg><use href="#cross"/></svg></button></div>
+</section>
+<section id="git" class="files-page" aria-label="Git changes" hidden>
+ <header>
+  <button id="gitBack" class="settings-back" aria-label="Back"><svg><use href="#right"/></svg></button>
+  <div class="editor-name"><b>Git changes</b><small id="gitNote"></small></div>
+ </header>
+ <div id="gitList" class="file-list scroll"></div>
+ <div id="gitFoot" hidden>
+  <div id="gitFind" class="file-find"><svg aria-hidden="true"><use href="#search"/></svg>
+   <input id="gitQuery" aria-label="Find a changed file" placeholder="Find a changed file" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div>
+  <button id="gitReview" class="primary"></button></div>
 </section>
 <section id="preferences" class="scroll" aria-label="Settings" hidden><div class="page"></div></section>
 <section id="repo" class="scroll" aria-label="GitHub" hidden><div class="page"></div></section>

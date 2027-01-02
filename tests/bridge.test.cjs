@@ -350,6 +350,12 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   const loose=path.join(home,'loose');fs.mkdirSync(loose);execFileSync('git',['init','-q'],{cwd:loose});fs.writeFileSync(path.join(loose,'a.txt'),'hi\n');
   send({type:'changes',id:'loose',project:loose});assert.deepEqual((await next('changes')).files.map(file=>file.path),['a.txt']);
   send({type:'file',path:'a.txt',project:loose});assert.equal((await next('file')).body,'hi\n');
+  // Lines are counted from the last commit, also through a rename.
+  const inLoose=(...args)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@t',...args],{cwd:loose});
+  fs.writeFileSync(path.join(loose,'a.txt'),'1\n2\n3\n4\n5\n');fs.writeFileSync(path.join(loose,'b.txt'),'b\n');inLoose('add','.');inLoose('commit','-qm','x');
+  inLoose('mv','a.txt','c.txt');fs.appendFileSync(path.join(loose,'c.txt'),'6\n');fs.unlinkSync(path.join(loose,'b.txt'));
+  send({type:'changes',id:'loose',project:loose});
+  assert.deepEqual((await next('changes')).files.map(({path,old,added,deleted})=>[path,old,added,deleted]).sort(),[['b.txt',undefined,0,1],['c.txt','a.txt',1,0]]);
   send({type:'file',path:'../secret',project:loose});await next('error');
   send({type:'changes'});assert.match((await next('error')).error,/Open a project first/);
   const open = {type:'open',cwd,session:randomUUID()};
@@ -391,7 +397,11 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   fs.mkdirSync(path.join(cwd,'src'));fs.writeFileSync(path.join(cwd,'src','new.js'),'');
   send({type:'artifacts'});
   // Ignored files are listed; hidden ones are not.
-  assert.deepEqual((await next('artifacts')).paths,[name,'skipped.txt','src/new.js','test.txt'].sort());
+  const listed=await next('artifacts');
+  assert.deepEqual(listed.paths,[name,'skipped.txt','src/new.js','test.txt'].sort());
+  assert.equal(listed.bytes[listed.paths.indexOf('test.txt')],5);assert(listed.times.every(time=>Math.abs(Date.now()-time)<6e5));
+  const edited=listed.files.find(file=>file.path==='test.txt');assert.equal(edited.added,1);assert.equal(edited.deleted,1);
+  assert.equal(listed.files.find(file=>file.path==='src/new.js').work,'?');assert.deepEqual(listed.ignored,[]);
   fs.rmSync(path.join(cwd,'src'),{recursive:true});fs.unlinkSync(path.join(cwd,'.gitignore'));fs.unlinkSync(path.join(cwd,'skipped.txt'));
   send({type:'artifact',path:name});assert.equal((await next('artifact')).body,'# Hi\n');
   fs.writeFileSync(path.join(cwd,'app.js'),'const ok = true;\n');

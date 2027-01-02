@@ -80,7 +80,6 @@ declare global {
   // Only what typed scripts use of each library is described.
   interface Vendors {
     SonicDiffs: {tokens?(text: string, language: string): CodeToken[][] | undefined; prepare?(): Promise<void>; [name: string]: any};
-    SonicTrees: {show(options: object): {destroy(): void}};
     GhosttyWeb: {init(): Promise<void>; [name: string]: any};
   }
   interface Window extends Partial<Vendors> {}

@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {parseHTML} = require('../build/test-deps/node_modules/linkedom');
 const {asset} = require('../android/web/source.cjs');
 const html = asset('index.html');
-const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','onboarding.js','toast.js','dictation.js','widget.js','app.js','context.js'].map(asset).join('\n');
+const source = ['effect.js','vendor/words.js','syntax.js','markdown.js','operations.js','visuals.js','review.js','github.js','pull-files.js','attachments.js','inbox.js','routines.js','login.js','harness.js','effort.js','fuzzy.js','suggest.js','settings.js','usage.js','terminal.js','editor.js','changes.js','files.js','onboarding.js','toast.js','dictation.js','widget.js','app.js','context.js'].map(asset).join('\n');
 const home = '/data/data/com.termux/files/home';
 
 // Exercise the offline WebView's message boundary without Android or a running model.
@@ -20,14 +20,6 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     ['pi','cursor','opencode','claude','codex','antigravity'].map(id=>[id,'ready']))));
   const $ = id => document.getElementById(id);
   $('problem').scrollIntoView = () => {};
-  // Stands in for vendor/trees.js, which needs a real browser.
-  window.SonicTrees={show(options) {
-    for(const path of options.paths) {
-      const row=document.createElement('button');row.className='row';row.textContent=path;row.onclick=()=>options.onOpen(path);
-      options.parent.append(row);
-    }
-    window.tree=options;return {destroy() {}};
-  }};
   const Device = {
     // The ring's background requests are kept apart from what the user asked for.
     send: line => {const request=JSON.parse(line);(['harness_status','preload','agents_off'].includes(request.type)?checks:request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
@@ -464,8 +456,8 @@ test('a project sheet shows Git and threads by state, and opens its tools withou
 
   // Changes, a file and back again, all in the project's folder.
   $('projectChanges').click();assert.equal(sent.at(-1).project,cwd);
-  emit('changes',{id:sent.at(-1).id,branch:'main',files:[]});assert.match($('content').textContent,/Working tree clean/);
-  $('content').querySelector('.preview-link').click();assert.equal($('veil').dataset.view,'workspace');
+  emit('changes',{id:sent.at(-1).id,branch:'main',files:[]});assert.match($('gitList').textContent,/Working tree clean/);assert($('gitFoot').hidden);
+  $('gitBack').click();assert(!$('projects').hidden);assert.equal($('veil').dataset.view,'workspace');
   emit('error',{command:'changes',id:sent.at(-1).id,error:'not a git repository'});assert.equal($('projectNote').textContent,'~/repo');
 
   [...$('content').querySelectorAll('.project-actions button')].find(item=>item.textContent==='GitHub').click();
@@ -627,7 +619,7 @@ test('Mermaid fences open isolated native previews with exact source and theme, 
   assert($('messages').querySelectorAll('.block .preview-link')[1].disabled);
   $('artifacts').click();
   emit('artifacts',{id:sent.at(-1).id,path:'',paths:['readme.md']});
-  $('content').querySelector('.row').click();
+  $('filesList').querySelector('.row').click();
   emit('artifact',{id:sent.at(-1).id,format:'markdown',name:'readme.md',body});
   $('content').querySelector('.block .preview-link').click();
   assert.deepEqual(sent.at(-1),{type:'nativeDiagram',args:[source,true]});
@@ -915,7 +907,7 @@ async function review(browser) {
   const editor=fakeEditor(window);
   $('changes').click();
   emit('changes',{id:sent.at(-1).id,branch:'main',files:[{index:' ',work:'M',path:'src/a.js'},{index:' ',work:'M',path:'logo.png'},{index:'R',work:' ',path:'b.js',old:'old.js'}]});
-  $('content').querySelector('.row').click();
+  $('gitList').querySelector('.row').click();
   const reply=async(props={})=>{emit('file',{id:sent.findLast(r=>r.type==='file').id,path:'src/a.js',base:'one\ntwo\n',body:'one\n2\n',version:'v1',locked:'',...props});await settle();};
   return {...page,...editor,reply};
 }
@@ -931,7 +923,26 @@ test('Git changes open in the editor as a diff, step through files and return to
   assert.equal(sent.at(-1).path,'b.js');assert.equal(sent.at(-1).old,'old.js');assert(made.destroyed);
   emit('error',{command:'file',id:sent.at(-1).id,error:'Binary files can’t be shown here.'});
   assert.match($('editorBody').textContent,/Binary/);
-  assert(window.goBack());assert(!$('chat').hidden);assert.equal(sent.at(-1).type,'changes');
+  assert(window.goBack());assert(!$('git').hidden);assert.equal(sent.at(-1).type,'changes');
+  assert($('gitList').querySelector('.row').classList.contains('last'));
+  assert(window.goBack());assert(!$('chat').hidden && $('git').hidden);
+});
+
+test('Git changes names what happened to each file, conflicts first, and keeps up with the agent',()=>{
+  const {$,emit,start,sent,window}=app();start();
+  const rows=()=>[...$('gitList').querySelectorAll('.row')].map(row=>[row.querySelector('span').firstChild.textContent,...[...row.querySelectorAll('.change-note span,.file-lines')].map(part=>part.textContent)].join(' '));
+  const files=[{index:' ',work:'M',path:'src/a.js',added:3,deleted:1},{index:'D',work:' ',path:'src/gone.js',deleted:9},
+    {index:'R',work:' ',path:'lib/b.js',old:'lib/old.js'},{index:'?',work:'?',path:'lib/new.js'},{index:'U',work:'U',path:'lib/both.js'}];
+  $('changes').click();assert(!$('git').hidden);assert.match($('gitList').textContent,/Loading/);
+  emit('changes',{id:'stale',branch:'x',files:[]});assert.match($('gitList').textContent,/Loading/);
+  emit('changes',{id:sent.at(-1).id,branch:'main...origin/main [ahead 2]',files});
+  assert.deepEqual(rows(),['both.js Conflict lib','a.js src +3−1','gone.js Deleted Staged src −9','b.js From old.js Staged lib','new.js New lib']);
+  assert.equal($('gitNote').textContent,'main · ahead 2+3−10');assert.equal($('gitReview').textContent,'Review all 5 changes');assert($('gitFind').hidden);
+  emit('idle');const again=sent.findLast(r=>r.type==='changes');
+  emit('changes',{id:again.id,branch:'main',files:Array.from({length:31},(_,i)=>({index:' ',work:'M',path:`f${i}.js`}))});
+  assert(!$('gitFind').hidden);$('gitQuery').value='f30';$('gitQuery').oninput();assert.equal(rows().length,1);
+  assert(window.goBack());assert.equal(rows().length,31);assert(window.goBack());assert(!$('chat').hidden);
+  $('changes').click();emit('changes',{id:sent.at(-1).id,branch:'main',files:[]});assert.match($('gitList').textContent,/Working tree clean/);
 });
 
 test('a comment on code joins the composer, can be changed, and is sent with the message',async()=>{
@@ -1029,8 +1040,8 @@ test('every change is read into one list, where comments, stepping and Find work
   fakeEditor(window);const made=fakeReview(window);
   $('changes').click();
   emit('changes',{id:sent.at(-1).id,branch:'main',files:[{index:' ',work:'M',path:'a.js'},{index:'?',work:'?',path:'logo.png'},{index:'M',work:' ',path:'b.js'}]});
-  assert.deepEqual(window.tree.status.map(file=>file.status),['modified','untracked','modified']);assert.equal(window.tree.notes['b.js'],'Staged');
-  $('content').querySelector('.review-all').click();
+  assert.deepEqual([...$('gitList').querySelectorAll('.change-note span:first-child')].map(note=>note.textContent),['repo','New','Staged'].map((text,i)=>i?text:$('gitList').querySelector('bdi').textContent));
+  $('gitReview').click();
   const asked=sent.filter(r=>r.type==='file');assert.deepEqual(asked.map(r=>r.path),['a.js','b.js'],'images are not read');
   for(const request of asked) emit('file',{id:request.id,path:request.path,base:'one\n',body:'two\n',version:'v',locked:''});
   await settle();await settle();
@@ -1048,10 +1059,10 @@ test('a conflicted file offers its conflicts and saves what was chosen',async()=
   const page=app([],false,null,{getSelection:()=>null}),{$,emit,start,sent,window}=page;start();
   const {made}=fakeEditor(window),body='<<<<<<< HEAD\na\n=======\nb\n>>>>>>> x\n';
   const open=async(index,work)=>{
-    $('changes').click();emit('changes',{id:sent.at(-1).id,branch:'main',files:[{index,work,path:'a.js'}]});$('content').querySelector('.row').click();
+    $('changes').click();emit('changes',{id:sent.at(-1).id,branch:'main',files:[{index,work,path:'a.js'}]});$('gitList').querySelector('.row').click();
     emit('file',{id:sent.at(-1).id,path:'a.js',base:'a\n',body,version:'v1',locked:''});await settle();
   };
-  await open(' ','M');assert.equal(made.kind,'code','markers alone, as in a test file, are not a conflict');window.goBack();$('close').click();
+  await open(' ','M');assert.equal(made.kind,'code','markers alone, as in a test file, are not a conflict');window.goBack();
   await open('U','U');assert.equal(made.kind,'conflicts');assert.match($('editorNote').textContent,/1 conflict/);assert($('editorDiff').hidden);
   made.text='b\n';made.options.onResolve(0,body);await settle();
   assert.equal(made.kind,'code');assert.equal(made.options.body,'b\n');assert.doesNotMatch($('editorNote').textContent,/conflict/);
@@ -1627,13 +1638,50 @@ test('artifact browser renders Markdown as text, delegates HTML and supports ima
   const {$,sent,emit,start}=app();start();
   for(const [format,body] of [['markdown','# Title\n<script>bad</script>'],['image/png','iVBORw=='],['html','<script>bad</script>']]) {
     $('artifacts').click();emit('artifacts',{id:sent.at(-1).id,path:'',paths:['file.md']});
-    $('content').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,path:'file.md',name:'file',format,body});
+    $('filesList').querySelector('.row').click();emit('artifact',{id:sent.at(-1).id,path:'file.md',name:'file',format,body});
     assert.equal($('content').querySelector('script'),null);
     if(format==='markdown') assert.equal($('content').querySelector('h1').textContent,'Title');
     if(format==='image/png') assert.match($('content').querySelector('img').src,/^data:image\/png/);
     if(format==='html') assert(sent.some(e=>e.type==='nativeHTML'));
     $('close').click();
   }
+});
+
+test('Files lists changes first, then the newest, and searches, filters and browses folders',()=>{
+  const {$,sent,emit,start,window}=app();start();
+  const rows=()=>[...$('filesList').querySelectorAll('.row')],names=()=>rows().map(row=>row.querySelector('span').firstChild.textContent);
+  const view=name=>[...$('filesViews').querySelectorAll('button')].find(chip=>chip.textContent.startsWith(name));
+  const find=text=>{$('filesQuery').value=text;$('filesQuery').oninput();};
+  const now=Date.now(),day=864e5,build=Array.from({length:101},(_,i)=>`build/${i}.js`);
+  const paths=['README.md','logo.png','src/app.ts','src/ui/new.ts','src/ui/old.ts',...build];
+  const listed={paths,times:[now-2*day,now-60000,now-9*day,now-9*day,now-30*day,...build.map(()=>now)],bytes:paths.map(()=>2048),ignored:['build/'],
+    files:[{index:' ',work:'M',path:'src/app.ts',added:3,deleted:1},{index:'?',work:'?',path:'src/ui/new.ts'}]};
+  $('artifacts').click();const first=sent.at(-1);
+  assert.equal(first.type,'artifacts');assert(!$('files').hidden && $('chat').hidden);assert.match($('filesList').textContent,/Loading/);
+  emit('artifacts',{id:'stale',paths:['wrong']});assert.match($('filesList').textContent,/Loading/);
+  emit('artifacts',{id:first.id,...listed});
+  // A build's output stays out of the way.
+  assert.deepEqual(names(),['app.ts','new.ts','logo.png','README.md','old.ts']);
+  assert.deepEqual([...$('filesList').querySelectorAll('h3')].map(h=>h.textContent),['Changed since last commit','Last 24 hours','This week','Earlier']);
+  assert.deepEqual(rows().slice(0,3).map(row=>row.querySelector('.file-lines')?.textContent),['+3−1','New',undefined]);
+  view('Changed').click();assert.deepEqual(names(),['app.ts','new.ts']);
+  view('Images').click();const thumb=sent.at(-1);assert.equal(thumb.type,'artifact');assert.equal(thumb.path,'logo.png');
+  emit('artifact',{id:thumb.id,format:'image/png',body:'Zg=='});assert.equal($('veil').classList.contains('open'),false);
+  view('Recent').click();find('build/7.js');assert.equal(names()[0],'7.js');find('zzz');assert.match($('filesList').textContent,/No files found/);
+  assert(window.goBack());assert.equal($('filesQuery').value,'');
+  // Folders open one at a time, and Back goes up.
+  view('Folders').click();assert.deepEqual(names(),['build','src','logo.png','README.md']);
+  rows()[1].click();assert.deepEqual(names(),['ui','app.ts']);assert.match(rows()[0].textContent,/2 files · 1 changed/);
+  rows()[0].click();assert.deepEqual(names(),['new.ts','old.ts']);assert.match(rows()[1].textContent,/2.0 KB/);
+  find('app');assert.match($('filesList').textContent,/Nothing in ui matches/);find('');
+  // Back from a file, the same folder is there and is read again.
+  rows()[1].click();assert(!$('editor').hidden);assert.equal(sent.at(-1).path,'src/ui/old.ts');
+  assert(window.goBack());assert(!$('files').hidden);assert(rows()[1].classList.contains('last'));
+  emit('artifacts',{id:sent.at(-1).id,...listed,paths:paths.filter(path=>!path.startsWith('src/ui/')),files:[]});
+  assert.deepEqual(names(),['app.ts']); // The folder is gone, so the one above it shows.
+  assert(window.goBack());assert.equal(names()[0],'build');
+  emit('approval',{body:'ls',title:'Run'});assert.match($('toast').textContent,/Needs your approval/);
+  assert(window.goBack());assert(!$('chat').hidden && $('files').hidden);
 });
 
 test('fresh WebView restores active session, drafts and interrupted prompts without resending',()=>{

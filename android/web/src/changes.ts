@@ -1,38 +1,108 @@
 'use strict';
-// What changed, seen as a whole: folder trees for Files and Git changes, and every
-// change in one list. That list is a mode of the editor's page, so comments, wrap
-// and Find work as they do for one file. vendor/trees.js draws the trees.
-const loadTrees=()=>loadVendor('trees','SonicTrees');
-
-// A tree in the open sheet. The sheet may change or close while the library loads.
-let fileTree: {destroy(): void} | null=null;
-function showTree(options: object) {
-  const area=el('div','file-tree');panel.append(area);
-  const draw=(vendor: Vendors['SonicTrees'])=>{
-    if(!area.isConnected) return;
-    fileTree?.destroy();fileTree=vendor.show({parent:area,...options});
-  };
-  // Drawn at once after the first time, so the sheet doesn't jump.
-  if(window.SonicTrees) return draw(window.SonicTrees);
-  loadTrees().then(draw).catch(error=>area.replaceChildren(el('p','error',error.message)));
+// What changed since the last commit: a page that lists the files, and every change in
+// one list. That list is a mode of the editor's page, so comments, wrap and Find work
+// as they do for one file.
+let gitFrom: PageMark | null=null,gitId='',gitAt='',gitKey='',gitLast='',gitSeen: {branch: string; files: ChangedFile[]} | null=null;
+const SEARCH_CHANGES=30;
+const changesOpen=()=>!$('git').hidden;
+// The open thread's changes, or those of the project whose sheet passes its folder.
+function showChanges(folder='') {
+  if(!changesOpen()) gitFrom=leavingPage();
+  close();
+  const at=folder || current!.cwd;
+  if(at!==gitAt) {gitAt=at;gitSeen=null;gitKey=gitLast='';}
+  gitFolder=folder;$('gitQuery').value='';page('git');
+  if(gitSeen) paintChanges(); // At once, while they are read again.
+  else {
+    $('gitNote').textContent=folderLabel(at);$('gitFoot').hidden=true;
+    $('gitList').replaceChildren(el('p','loading','Loading…'));
+  }
+  gitId=folderRpc('changes');$('gitBack').focus({preventScroll:true});
 }
+const closeChanges=()=>returnToPage(gitFrom!);
+function refreshChanges() {if(changesOpen()) gitId=folderRpc('changes');}
+function backChanges() {
+  if($('gitQuery').value) {$('gitQuery').value='';return paintChanges();}
+  closeChanges();
+}
+function changesListed(e: BridgeEvent) {
+  if(projectGit(e) || e.id!==gitId) return;
+  gitId='';
+  if(e.error) {
+    if(gitSeen) return toast(e.error,'failed');
+    return $('gitList').replaceChildren(/not a git repository/i.test(e.error)?gitBlank('branch','Not a Git repository'):el('p','error',e.error));
+  }
+  const key=JSON.stringify([e.branch,e.files]);
+  if(gitSeen && key===gitKey) return;
+  const first=!gitSeen;
+  gitSeen={branch:e.branch!,files:e.files!};gitKey=key;
+  if(changesOpen()) paintChanges(!first);
+}
+function gitBlank(symbol: string,title: string) {const empty=el('div','empty');empty.append(icon(symbol),el('b','',title));return empty;}
+// `keep` stays at the same place, for a list that was read again.
+function paintChanges(keep=false) {
+  const {branch,files}=gitSeen!,list=$('gitList'),top=list.scrollTop,note=$('gitNote');
+  const ahead=/\[(.+)\]$/.exec(branch)?.[1],sum=(key: 'added' | 'deleted')=>files.reduce((total,file)=>total+(file[key] || 0),0);
+  note.replaceChildren(el('span','editor-folder',branchName(branch)+(ahead?' · '+ahead:'')));
+  if(sum('added')) note.append(el('span','plus','+'+sum('added')));
+  if(sum('deleted')) note.append(el('span','minus','−'+sum('deleted')));
+  const long=files.length>SEARCH_CHANGES;
+  if(!long) $('gitQuery').value='';
+  $('gitFind').hidden=!long;$('gitReview').hidden=files.length<2;$('gitFoot').hidden=files.length<2;
+  $('gitReview').textContent=`Review all ${plural(files.length,'change')}`;
+  const query=$('gitQuery').value.trim(),shown=query?fuzzyFilter(query,files,file=>file.path,files.length):
+    [...files.filter(unmerged),...files.filter(file=>!unmerged(file))]; // Conflicts hold up everything else.
+  list.replaceChildren(...shown.map(file=>changeItem(file,query)));
+  if(!files.length) list.append(gitBlank('check','Working tree clean'));
+  else if(!shown.length) list.append(gitBlank('search','No files found'));
+  list.scrollTop=keep?top:0;
+}
+function changeItem(file: ChangedFile,query: string) {
+  const {path}=file,item=button('',()=>{
+    $('gitList').querySelector('.last')?.classList.remove('last');item.classList.add('last');gitLast=path;
+    const texts=gitSeen!.files.filter(other=>!picture(other.path));
+    if(picture(path)) previewFile(path);
+    else openEditor({files:texts,index:texts.findIndex(other=>other.path===path),diff:true});
+  },'row'+(path===gitLast?' last':'')),label=fileName(path,query),about=el('small','change-note'),status=gitStatus(file);
+  const say=(text: string,tone='')=>about.append(el('span',tone,text));
+  if(unmerged(file)) say('Conflict','minus');
+  else {
+    if(status==='deleted') say('Deleted','minus');
+    else if(status==='added' || status==='untracked') say('New','plus');
+    else if(file.old) say('From '+base(file.old));
+    if(file.index!==' ' && file.index!=='?') say('Staged');
+  }
+  const folder=el('span','file-folder');folder.append(el('bdi','',folderOf(path) || folderLabel(gitAt)));about.append(folder);
+  label.append(about);item.append(typeIcon(fileType(path)),label);
+  const lines=lineCounts(file);if(lines) item.append(lines);
+  return item;
+}
+function lineCounts({added,deleted}: ChangedFile) {
+  if(!added && !deleted) return null;
+  const lines=el('span','file-lines');
+  if(added) lines.append(el('span','plus','+'+added));
+  if(deleted) lines.append(el('span','minus','−'+deleted));
+  return lines;
+}
+$('gitBack').onclick=backChanges;
+$('gitReview').onclick=()=>reviewChanges(gitSeen!.files);
+$('gitQuery').oninput=()=>{if(gitSeen) paintChanges();};
 const GIT_STATUS: Record<string, string>={A:'added',M:'modified',D:'deleted',R:'renamed',C:'added',T:'modified',U:'modified','?':'untracked'};
 const gitStatus=(file: ChangedFile)=>GIT_STATUS[[file.index,file.work].find(mark=>mark!==' ')!] || 'modified';
-const gitNote=(file: ChangedFile)=>unmerged(file)?'Conflict':file.old?'from '+base(file.old):file.index!==' ' && file.index!=='?'?'Staged':'';
 const picture=(path: string)=>isImage(path) && !/\.svg$/i.test(path);
 
 // Loads each file, a few at a time, then lists them all.
 // `at` is the file to come back to.
 function reviewChanges(files: ChangedFile[],at=0) {
-  const folder=gitFolder,back=()=>showChanges(folder);
+  const folder=gitFolder;
   openReview({title:'All changes',files:files.map(file=>({key:file.path,name:file.path,old:file.old,
     message:picture(file.path)?'Images open on their own.':''})),
     onOpen:(path: string)=>{
-      if(picture(path)) return previewFile(path,back);
+      if(picture(path)) return previewFile(path);
       const texts=files.filter(file=>!picture(file.path));
       const from=files.findIndex(file=>file.path===path);
       openEditor({files:texts,index:texts.findIndex(file=>file.path===path),diff:true,back:()=>{gitFolder=folder;reviewChanges(files,from);}});
-    },drawn:(view: ReviewView)=>{if(at) opened!.at=view.jump(at);},back});
+    },drawn:(view: ReviewView)=>{if(at) opened!.at=view.jump(at);}});
 }
 const reviewCalls=new Map<string, {source: ReviewSource; file: ReviewFile}>(); // Request -> the file in the list that is waiting for it.
 function openReview(source: ReviewSource) {

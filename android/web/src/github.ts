@@ -249,7 +249,7 @@ function githubBranch(body: HTMLElement,e: GhBranch) {
   title.append(icon('branch'),name);
   if(e.own) title.append(el('small','',`into ${e.defaultBranch}${e.ahead?' · '+plural(e.ahead,'commit')+' ahead':''}`));
   const steps=el('div','gh-steps');
-  steps.append(e.uncommitted?githubStep('running','edit',plural(e.uncommitted,'uncommitted file'),'Only commits reach GitHub',()=>{closeGithub();reviewRequest('changes','Git changes');}):
+  steps.append(e.uncommitted?githubStep('running','edit',plural(e.uncommitted,'uncommitted file'),'Only commits reach GitHub',()=>{const folder=gitFolder;closeGithub();showChanges(folder);}):
     githubStep('passed','doneIcon','Everything is committed'));
   if(e.branch && !merged) steps.append(e.unpushed===0?githubStep('passed','doneIcon','Up to date on GitHub'):
     githubStep(e.unpushed?'running':'draft','up',e.unpushed?plural(e.unpushed,'commit')+' to push':'Not on GitHub yet'));

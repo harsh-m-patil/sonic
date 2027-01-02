@@ -46,7 +46,3 @@ diffs-container {--diffs-font-family:var(--mono);--diffs-header-font-family:Geis
 
 /* Headers in the list of all changes. */
 .diff-head-button {min-width:40px;min-height:36px;padding:0 8px;border-radius:10px;color:inherit;background:none;font:600 .8125rem Geist,system-ui,sans-serif}
-/* Trees in the Files and Git changes sheets. */
-.file-tree {height:60vh;min-height:240px}
-.file-tree file-tree-container {height:100%}
-.review-all {width:100%;margin-bottom:8px}

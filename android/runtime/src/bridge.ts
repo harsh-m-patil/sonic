@@ -109,7 +109,7 @@ export const readLocal = (cwd: string, file: string, limit: number, allowOutside
     return buffer.subarray(0,count);
   } finally {fs.closeSync(fd);}
 }).pipe(trapped);
-// Every file in the project, for the Files tree. Ignored files are listed too, as that is
+// Every file in the project, for the Files page, with its age, size and Git changes. Ignored files are listed too, as that is
 // where agents often leave what they make. Hidden files and installed dependencies are not.
 const listedFiles=20000;
 const artifactsEffect = (cwd: string) => Effect.gen(function*() {
@@ -125,7 +125,16 @@ const artifactsEffect = (cwd: string) => Effect.gen(function*() {
       if(entry.isDirectory()) folders.push(name);else if(entry.isFile()) names.push(name);
     }
   }
-  return {paths:names.slice(0,listedFiles).sort(),truncated:names.length>listedFiles};
+  const paths=names.slice(0,listedFiles).sort(),times: number[]=[],bytes: number[]=[];
+  const [,changed,ignored]=yield* Effect.all([attempt(async ()=>{
+    for(let i=0;i<paths.length;i+=64) await Promise.all(paths.slice(i,i+64).map(async (name,k)=>{
+      const stat=await fs.promises.stat(path.join(cwd,name)).catch(()=>null);
+      times[i+k]=Math.round(stat?.mtimeMs ?? 0);bytes[i+k]=stat?.size ?? 0;
+    }));
+  }),countedChanges(cwd).pipe(Effect.orElseSucceed(()=>null)), // Not every folder is a Git repository.
+    gitOr(cwd,'ls-files','-z','--others','--ignored','--exclude-standard','--directory')],{concurrency:'unbounded'});
+  return {paths,times,bytes,truncated:names.length>listedFiles,files:changed?.files ?? [],
+    ignored:ignored.split('\0').filter(name=>name.endsWith('/'))};
 });
 const artifact = (cwd: string, file: string) => Effect.gen(function*() {
   const format=formatOf(file);
@@ -155,6 +164,17 @@ const changesEffect = (cwd: string) => Effect.gen(function*() {
     files.push(file);
   }
   return {branch,files};
+});
+const gitOr = (cwd: string, ...args: string[]) => attempt(()=>git(cwd,...args)).pipe(Effect.orElseSucceed(()=>''));
+// The changes, with how many lines each adds and removes. Git counts none for new files, pictures or a first commit.
+const countedChanges = (cwd: string) => Effect.gen(function*() {
+  const [changed,counts]=yield* Effect.all([changesEffect(cwd),gitOr(cwd,'diff','--numstat','-z','-M','--relative','HEAD','--','.')],{concurrency:'unbounded'});
+  const lines=new Map<string, {added: number; deleted: number}>(),rows=counts.split('\0');
+  for(let i=0;rows[i];i++) {
+    const [added,deleted,name]=rows[i].split('\t');
+    lines.set(name || rows[i+=2],{added:Number(added) || 0,deleted:Number(deleted) || 0}); // A rename has its two names after it.
+  }
+  return {...changed,files:changed.files.map(file=>({...file,...lines.get(file.path)}))};
 });
 export function changes(cwd: string) {
   return Effect.runPromise(changesEffect(cwd));
@@ -283,7 +303,7 @@ const serve = Effect.gen(function*() {
     const signIn=(work: Promise<object>)=>background(attempt(()=>work),data=>respond({action:req.action,...data}),
       err=>send({kind:'error',command:type,action:req.action,error:err.message}));
     const inFolder=(at: Pick<BridgeThread,'cwd' | 'isBusy'>)=>Effect.gen(function*() {
-      if(type==='changes') yield* answer(changesEffect(at.cwd));
+      if(type==='changes') yield* answer(countedChanges(at.cwd));
       else if(type==='github') yield* background(githubAnswer(at,req,respond),()=>{},failed);
       else if(type==='file') yield* answer(openFileEffect(at.cwd,req));
       else if(type==='save_file') respond((yield* saveFile(at.cwd,req)));
