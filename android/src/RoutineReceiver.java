@@ -14,5 +14,6 @@ public final class RoutineReceiver extends BroadcastReceiver {
             pocket.routineDue(intent.getData().getSchemeSpecificPart(),false);
         else if(Intent.ACTION_TIMEZONE_CHANGED.equals(action) || Intent.ACTION_TIME_CHANGED.equals(action))
             pocket.routines.rearm(true);
+        else if(Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) pocket.updated();
     }
 }

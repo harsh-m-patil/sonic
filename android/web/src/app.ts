@@ -1653,6 +1653,7 @@ window.receive=e=>{
   if(e.kind==='copy' || e.kind==='error' && e.command==='copy') return copyResult(e);
   if(e.kind==='commit' || e.kind==='error' && e.command==='commit') return commitResult(e);
   if(e.kind==='update' || e.kind==='error' && e.command==='update') return updateResult(e);
+  if(e.kind==='app_update') return installStep(e);
   if(e.kind==='routines') return routinesChanged();
   if(e.kind==='custom_widgets') return refreshSettings('widgets');
   if(e.kind==='render' || e.kind==='error' && e.command==='render') return visualResult(e);

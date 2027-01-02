@@ -46,6 +46,18 @@ public final class Pocket extends Application {
     java.util.Map<String,Boolean> runs() {return runs;}
     Routines routines;
     Widgets widgets; // On the home screen.
+    Updates updates;
+    void tell(String line) {if(ui!=null) ui.emit(line);}
+    // One of Android's own screens, which may only be opened while Sonic is on screen.
+    void open(Intent intent) {
+        if(ui==null || !ui.visible) return;
+        try {ui.startActivity(intent);}
+        catch(ActivityNotFoundException | SecurityException e) {Toast.makeText(this,"Android could not open that screen.",Toast.LENGTH_LONG).show();}
+    }
+    void updated() {
+        if(updates.replaced() && notifications.areNotificationsEnabled())
+            notifications.notify(5,notification("Sonic updated","Tap to open it again.",false));
+    }
     private final HashMap<String,String> routineRuns=new HashMap<>(); // Session -> routine.
     private final ArrayList<String> due=new ArrayList<>(); // Waiting for the runtime.
     private boolean signingIn;
@@ -94,6 +106,7 @@ public final class Pocket extends Application {
         notifications.createNotificationChannel(new NotificationChannel("alerts","Results and approvals",NotificationManager.IMPORTANCE_DEFAULT));
         routines=new Routines(this);
         widgets=new Widgets(this);
+        updates=new Updates(this);
         routines.interrupted();
         routines.rearm(false);
         widgets.draw(); // They may still show a task from before Android ended Sonic.
@@ -115,7 +128,7 @@ public final class Pocket extends Application {
     }
     void visible(boolean yes) {
         if(yes) {
-            notifications.cancel(2);notifications.cancel(4);widgets.seen();
+            notifications.cancel(2);notifications.cancel(4);notifications.cancel(5);widgets.seen();
             for(String session:asks.keySet()) notifications.cancel(session,3);
             // Try again here if Android refused while Sonic was in the background.
             if(running() || signingIn) startTaskService();

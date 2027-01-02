@@ -429,6 +429,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void copy(String value) {
             runOnUiThread(()->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name),value)));
         }
+        @JavascriptInterface public void updateApp(String version) {
+            if(version!=null) runOnUiThread(()->pocket.updates.start(version));
+        }
         @JavascriptInterface public void openUrl(String address) {
             runOnUiThread(()->Browser.open(MainActivity.this,address));
         }

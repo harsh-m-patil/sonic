@@ -3592,3 +3592,20 @@ test('a newer release is offered in the Inbox and Settings, and can be skipped o
   local.delete('updateSkipped');local.set('updateChecked','0');local.set('updates','0');
   run('paintUpdate();checkUpdate()');assert($('update').hidden);assert.equal(asks().length,2);
 });
+
+test('the update is downloaded and installed from inside Sonic',()=>{
+  const asked=[],opened=[];
+  const {$,emit,sent,run}=app([],true,null,{}, {openUrl:url=>opened.push(url),updateApp:version=>asked.push(version)});
+  emit('connected',{home});
+  run('checkUpdate(true)');
+  emit('update',{id:sent.findLast(r=>r.type==='update').id,version:'99.0.0',url:'https://github.com/harsh-m-patil/sonic/releases/tag/v99.0.0'});
+  assert.equal($('updateGo').textContent,'Update');
+  $('updateGo').click();assert.deepEqual(asked,['99.0.0']);
+  emit('app_update',{state:'downloading',percent:42});
+  assert.equal($('updateGo').textContent,'Downloading… 42%');assert($('updateGo').disabled);
+  emit('app_update',{state:'ready',reason:'Agents are still working. Install when they finish.'});
+  assert.equal($('updateGo').textContent,'Install');assert(!$('updateGo').disabled);
+  assert.match($('updateStatus').textContent,/still working/);
+  emit('app_update',{state:'permission'});assert.match($('updateStatus').textContent,/Allow Sonic/);
+  assert.deepEqual(opened,[]);
+});

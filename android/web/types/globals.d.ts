@@ -14,6 +14,7 @@ declare global {
     send(line: string): void;
     copy(text: string): void;
     openUrl?(url: string): void;
+    updateApp?(version: string): void;
     html(name: string, body: string): void;
     diagram(source: string, dark: boolean): void;
     render(title: string, html: string, theme: string): void;

@@ -4,6 +4,8 @@ interface Release {version: string; url: string; body?: string}
 const UPDATE_CHECK=24*60*60*1000;
 const updatesOn=()=>localStorage.getItem('updates')!=='0';
 let updateAsk='',updateLoud=false;
+// Where Android is with installing it, from Updates.java.
+let installing: {state?: string; percent?: number; reason?: string}={};
 function newerVersion(a: string,b: string) {
   const [x,y]=[a,b].map(version=>version.split('.').map(Number)),at=[0,1,2].find(i=>x![i]!==y![i]);
   return at!=null && x![at]!>y![at]!;
@@ -33,10 +35,30 @@ function paintUpdate() {
 function showUpdate() {
   const found=knownUpdate()!,notes=el('article','answer');
   modal('update','Sonic '+found.version);
-  panel.append(el('p','',`You have ${appVersion()}. Download the APK from GitHub and open it to update. Your projects and threads stay.`),
-    button('Open on GitHub',()=>{close();Device.openUrl?.(found.url);},'primary'));
+  const here=!!Device.updateApp,github=button('Open on GitHub',()=>{close();Device.openUrl?.(found.url);},here?'secondary':'primary');
+  panel.append(el('p','',`You have ${appVersion()}. ${here?'Sonic closes while Android installs the update.':'Download the APK from GitHub and open it to update.'} Your projects and threads stay.`));
+  if(here) {
+    const status=el('p');status.id='updateStatus';
+    const go=button('',()=>Device.updateApp!(found.version),'primary');go.id='updateGo';
+    panel.append(go,status);
+  }
+  panel.append(github);
   if(!$('update').hidden) panel.append(button('Skip this version',()=>{close();store('updateSkipped',found.version);paintUpdate();}));
   if(found.body) {markdown(notes,found.body);panel.append(notes);}
+  paintInstall();
+}
+function paintInstall() {
+  const go=document.getElementById('updateGo') as HTMLButtonElement | null;
+  if(!go) return;
+  const {state,percent,reason}=installing;
+  go.disabled=state==='downloading';
+  go.textContent=state==='downloading'?`Downloading… ${percent || 0}%`:state==='installing'?'Installing…':state==='ready'?'Install':'Update';
+  const status=$('updateStatus');
+  status.textContent=state==='permission'?'Allow Sonic to install apps, then come back and tap Update.':reason || '';
+  status.hidden=!status.textContent;
+}
+function installStep(e: BridgeEvent) {
+  installing=e as typeof installing;paintInstall();
 }
 function versionRow() {
   const found=knownUpdate();
