@@ -4,7 +4,7 @@
 
 import {claudeCommand, claudeEnv, claudeLaunch, loadClaudeSdkEffect} from './claude-sdk.ts';
 import {deniedNote, editReview, mustAsk, readMeta, saveMode, writeMeta} from './harness.ts';
-import {path} from './runtime-prelude.ts';
+import {fs, path} from './runtime-prelude.ts';
 import {approvalQueue, attempt, attemptSync, fail, singleFlight, streamOf, trapped, inScope, threadLock, turnState} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentRpc} from './subagent.ts';
 
@@ -29,7 +29,36 @@ function claudeTool(format: FmtHelpers, block: {id?: string; name?: string; inpu
     tasks: input.tasks,
     harness: input.harness,
     title: input.title,
+    edits: input.edits, old_string: input.old_string, new_string: input.new_string, new_source: input.new_source, content: input.content,
+    offset: input.offset,
   });
+}
+
+// Claude Code has a running command print to a file, which its SDK doesn't mention. The command's
+// process knows both: its arguments quote the command, and its stdout is the file.
+export function claudeOutputFiles(sessionId: string, commands: Iterable<string>, proc = '/proc'): Map<string, string> {
+  const quoted = [...commands].map(command => [command, `eval '${command.replaceAll("'", `'"'"'`)}'`] as const);
+  const found = new Map<string, string>();
+  let pids: string[] = [];
+  try { pids = fs.readdirSync(proc).filter(name => /^\d+$/.test(name)); } catch { /* Nothing to see. */ }
+  for (const pid of pids) {
+    try {
+      const file = fs.readlinkSync(`${proc}/${pid}/fd/1`);
+      if (!file.endsWith('.output') || !file.includes(`/${sessionId}/tasks/`)) continue;
+      const args = fs.readFileSync(`${proc}/${pid}/cmdline`, 'utf8');
+      const match = quoted.find(([, text]) => args.includes(text));
+      if (match) found.set(match[0], file);
+    } catch { /* It ended, or belongs to someone else. */ }
+  }
+  return found;
+}
+function fileTail(file: string, length = 32000): {size: number; body: string} {
+  const handle = fs.openSync(file, 'r');
+  try {
+    const {size} = fs.fstatSync(handle), start = Math.max(0, size-length), bytes = Buffer.alloc(size-start);
+    const read = fs.readSync(handle, bytes, 0, bytes.length, start);
+    return {size, body: bytes.toString('utf8', 0, read).replace(/^\uFFFD+/, '')}; // May start inside a character.
+  } finally { fs.closeSync(handle); }
 }
 
 function claudeContent(message: string | undefined, images: ImageBlock[] | undefined): ClaudeInputBlock[] {
@@ -274,18 +303,51 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     return {skills: list.filter(c => !c.builtin), commands: list.filter(c => c.builtin)};
   });
   function stop() {
+    unwatchCommand();
     const own = query;
     query = null;
     own?.close();
   }
 
   function settle(error?: string) {
+    unwatchCommand();
     if (!turn.busy) return;
     const aborted = turn.end();
     problem = '';
     for (const item of approvals.drain()) item.resolve({behavior: 'deny', message: deniedNote(item.kind)});
     if (error && !aborted) emit({kind: 'answer', body: '', error});
     emit({kind: 'idle', aborted, failed: !!error && !aborted});
+  }
+
+  // Commands that are running, and the file each prints to once it is known.
+  const printing = new Map<string, {command: string; file?: string; size: number}>();
+  let follower: Fiber.Fiber<unknown> | undefined;
+  const follow = Effect.sync(() => {
+    if (!saved.sessionId || approvals.items.length || thread.watched?.() === false) return;
+    const waiting = [...printing.values()].filter(call => !call.file);
+    if (waiting.length) {
+      const files = claudeOutputFiles(saved.sessionId, waiting.map(call => call.command));
+      for (const call of waiting) call.file = files.get(call.command);
+    }
+    for (const [id, call] of printing) {
+      if (!call.file) continue;
+      try {
+        const {size, body} = fileTail(call.file);
+        if (size === call.size) continue;
+        call.size = size;
+        emit({kind: 'output', id, body});
+      } catch { /* Gone: its result is on the way. */ }
+    }
+  });
+  function watchCommand(id: string, command: string) {
+    printing.set(id, {command, size: 0});
+    follower ??= Effect.runFork(follow.pipe(Effect.delay('500 millis'), Effect.forever));
+  }
+  function unwatchCommand(id?: string) {
+    if (id) printing.delete(id); else printing.clear();
+    if (printing.size) return;
+    follower?.interruptUnsafe();
+    follower = undefined;
   }
 
   const receive = (message: ClaudeMessage) => Effect.gen(function*() {
@@ -344,13 +406,19 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
           break;
         }
         if (body) emit({kind: 'answer', body});
-        for (const block of message.message!.content as ClaudeBlock[]) if (block.type === 'tool_use') emit(claudeTool(format, block));
+        for (const block of message.message!.content as ClaudeBlock[]) if (block.type === 'tool_use') {
+          emit(claudeTool(format, block));
+          const command = (block.input as ClaudeToolInput | undefined)?.command;
+          if (block.name === 'Bash' && block.id && command) watchCommand(block.id, command);
+        }
         break;
       }
       case 'user':
         if (!Array.isArray(message.message!.content)) break;
         for (const block of message.message!.content as ClaudeBlock[]) {
-          if (block.type === 'tool_result') emit(format.result(block.tool_use_id, block, !!block.is_error));
+          if (block.type !== 'tool_result') continue;
+          unwatchCommand(block.tool_use_id);
+          emit(format.result(block.tool_use_id, block, !!block.is_error));
         }
         break;
       // Claude's guess at the next message. It follows the result, unless a new turn beat it.

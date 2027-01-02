@@ -145,6 +145,9 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
       case 'item/agentMessage/delta':
         emit({kind: 'delta', body: params.delta});
         break;
+      case 'item/commandExecution/outputDelta':
+        emit({kind: 'output', id: params.itemId, body: params.delta, append: true});
+        break;
       case 'item/reasoning/summaryTextDelta':
       case 'item/reasoning/textDelta':
         emit({kind: 'activity', body: 'Thinking…', thinking: true});

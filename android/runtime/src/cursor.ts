@@ -300,6 +300,9 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
         emit(format.tool(update.callId, update.toolCall.type, update.toolCall.args));
         emit({kind: 'activity', body: 'Running tool…', thinking: false});
         break;
+      case 'shell-tool-call-delta':
+        emit({kind: 'output', id: update.callId, body: update.content, append: true});
+        break;
       case 'tool-call-completed':
         emit(format.result(update.callId, {content: [{type: 'text', text: toolResultBody(update.toolCall)}, ...toolPictures(update.toolCall)]},
           !!update.toolCall?.result?.error));

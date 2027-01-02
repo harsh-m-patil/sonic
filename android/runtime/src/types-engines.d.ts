@@ -100,6 +100,7 @@ type CursorUpdate =
   | {type: 'text-delta'; text?: string}
   | {type: 'tool-call-started'; callId: string; toolCall: CursorToolCall}
   | {type: 'tool-call-completed'; callId: string; toolCall?: CursorToolCall}
+  | {type: 'shell-tool-call-delta'; callId: string; stream: 'stdout' | 'stderr'; content: string}
   | {type: 'thinking-delta'; text?: string}
   | {type: 'model-call-completed'; usage: {inputTokens: number; outputTokens: number}}
   | {type: 'turn-ended'; usage?: CursorUsage};
@@ -203,6 +204,7 @@ interface DurableGeneration {
 interface DurableLive {
   run?: unknown;
   generation?: DurableGeneration;
+  tools?: {callId: string; status: string; output?: string}[];
   compactions?: unknown[];
   runFailure?: DurableRunFailure;
 }
@@ -577,6 +579,7 @@ interface OpencodeEventData {
   action?: string;
   resources?: string[];
   source?: {id?: string};
+  metadata?: {shellID?: string};
 }
 /** A permission request, as OpenCode raises it. */
 interface OpencodePermissionAsked {
@@ -612,6 +615,7 @@ interface OpencodeClient {
       remove(options: {server: string; location: OpencodeLocation}): Promise<unknown>;
     };
   };
+  shell: {output(options: {id: string; location: OpencodeLocation; cursor: number}): Promise<{data: {output: string; cursor: number; size: number}}>};
   permission: {reply(options: {sessionID: string; requestID: string; decision: 'once' | 'reject'; message?: string}): Promise<unknown>};
   message: {list(options: {sessionID: string; limit?: number; order?: 'asc' | 'desc'; cursor?: string; type?: string}): Promise<OpencodePage<OpencodeMessage>>};
   skill: {list(options: {location: OpencodeLocation}): Promise<{data: unknown[]}>};
@@ -629,7 +633,7 @@ interface OpencodeRuntime {
 }
 interface OpencodeEndpoint { url: string; headers: Record<string, string>; close(): unknown }
 interface OpencodeMeta { modelId?: string; opencodeSessionId?: string; harness?: string }
-interface OpencodeToolState { name?: string; input?: Record<string, unknown> }
+interface OpencodeToolState { name?: string; input?: Record<string, unknown>; shell?: string }
 interface OpencodeApproval {
   sessionID: string;
   requestID: string;

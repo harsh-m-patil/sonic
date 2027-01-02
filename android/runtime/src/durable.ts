@@ -282,6 +282,7 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
         }
         emit(row);
       }
+      for(const {callId,status,output} of live.tools || []) if(status==='running' && output) emit({kind:'output',id:callId,body:output});
       const generation=live.generation;
       const body=text(generation?.message?.content);
       if(body.length>partial.length) emit({kind:'delta',body:body.slice(partial.length)});

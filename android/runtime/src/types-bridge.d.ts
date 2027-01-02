@@ -121,6 +121,7 @@ interface BridgeBlock {
 interface BridgeToolArgs {
   toolName?: string; args?: BridgeToolArgs; tasks?: unknown; command?: string; description?: unknown;
   pattern?: string; path?: string; harness?: string; title?: unknown; name?: unknown;
+  edits?: unknown; patchText?: unknown; offset?: unknown;
 }
 
 /** Token counts a harness reports for an assistant message. */

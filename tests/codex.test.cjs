@@ -35,6 +35,7 @@ process.stdin.on('data',chunk=>{
       reply({turn:{id:'turn-1'}});note('turn/started',{turn:{id:'turn-1'}});
       if(p.input[0].text==='wait') continue;
       note('item/started',{item:run});
+      for(const delta of ['no','pe']) note('item/commandExecution/outputDelta',{itemId:'c1',delta});
       send({id:0,method:'item/commandExecution/requestApproval',params:{threadId:'cx-1',turnId:'turn-1',itemId:'c1',command:run.command}});
     } else if(m.method==='account/login/start') {
       reply({loginId:'login-1',authUrl:'https://auth.example/'});
@@ -110,6 +111,7 @@ test('a turn asks before commands, lets project edits through and is restored fr
   await thread.command({type: 'decision', request: approval.id, value: 'Deny'});
   assert.deepEqual(await until(e => e.kind === 'idle'), {kind: 'idle', aborted: false, failed: false});
   assert.equal(events.filter(e => e.kind === 'approval').length, 1); // The edit did not ask.
+  assert.deepEqual(events.filter(e => e.kind === 'output').map(e => [e.id, e.body, e.append]), [['c1', 'no', true], ['c1', 'pe', true]]);
   assert.deepEqual(seen().find(m => m.id === 0 && !m.method).result, {decision: 'decline'});
   assert.deepEqual(seen().find(m => m.id === 1 && !m.method).result, {decision: 'accept'});
   assert.equal(events.find(e => e.kind === 'result').failed, true);

@@ -148,7 +148,12 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
         flush();
         record(agyTool(format, call));
       }
-      if (before?.done || !['completed', 'failed'].includes(call.status!)) return;
+      if (before?.done) return;
+      if (!['completed', 'failed'].includes(call.status!)) {
+        const body = call.kind === 'execute' && agyResult(format, call).body;
+        if (body) emit({kind: 'output', id: call.toolCallId, body});
+        return;
+      }
       call.done = true;
       record(agyResult(format, call));
     }

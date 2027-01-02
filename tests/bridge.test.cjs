@@ -180,6 +180,18 @@ test('Pi asks before edits in ask mode, and never in full access, which subagent
   send({type:'subagent',epoch:2,message:'Help'});assert.equal((await until('subagent')).thread.approvals,'full');
 });
 
+test('a running command shows its output before it ends, also after the thread is reopened', {timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  await mockProvider(t,home,(_,n)=>n===1?{command:'echo one; while [ ! -e go ]; do sleep 0.1; done; echo two'}:{content:'Done'});
+  const open={type:'open',session:randomUUID(),cwd:home,approvals:'full'};
+  send(open);await until('ready');send({type:'prompt',message:'Go'});
+  const shown=await until('output');
+  assert.equal(shown.id,'cmd1');assert.equal(shown.body.trim(),'one');
+  send({...open,epoch:2});await until('ready');assert.equal((await until('output')).body.trim(),'one');
+  fs.writeFileSync(path.join(home,'go'),'');
+  assert.match((await until('result')).body,/one\ntwo/);await until('idle');
+});
+
 test('reopening a long stored chat restores every message across history pages', {timeout:30000},async t=>{
   const {home,next,until,send}=await connect(t);await next('connected');
   const requests=await mockProvider(t,home,()=>({content:'Unexpected request'}));

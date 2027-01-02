@@ -9,7 +9,7 @@ import {visibleText} from './composer.ts';
 import {loadCursorSdkEffect} from './cursor-sdk.ts';
 import {listCursorModels, openCursor} from './cursor.ts';
 import {listPiModels, openDurable} from './durable.ts';
-import {message, model, result, text, tokens, tool} from './format.ts';
+import {liveOutputs, message, model, result, text, tokens, tool} from './format.ts';
 import {agentsOff, HARNESSES} from './harness.ts';
 import {imageDir, keepPictures, storeImage, type StoredImage} from './pictures.ts';
 import {acquireOpencodeRuntime, releaseOpencodeRuntime} from './opencode-runtime.ts';
@@ -104,8 +104,12 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
     threads.set(session,thread);
     const forward=joinDeltas(send);
     const keepImages=imageLog(path.join(dir,session+'.images.jsonl'),()=>thread.harness);
+    const live=liveOutputs(event=>{if(thread===selected && !thread.closing) forward({...event,session,epoch:thread.epoch});});
     const emit=(event: SonicEvent) => {
       if(threads.get(session)!==thread || thread.closing) return;
+      if(event.kind==='output') return live.add(event);
+      if(event.kind==='result') live.end(event.id as string);
+      else if(event.kind==='idle' || event.kind==='closed') live.clear();
       // An unattended run answers for the user, after the harness has finished asking.
       if(event.kind==='approval' && thread.autoDeny) {
         const request=event.id as string;
@@ -118,6 +122,7 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
       if(event.kind==='state') event={...event,approvals:thread.mode};
       if(!hidden || ['approval','idle','closed'].includes(event.kind))
         forward({...event,session,epoch:thread.epoch});
+      if(event.kind==='ready') live.again(); // After the rows it belongs to.
       // A routine run stays open until its first turn ends.
       if(thread.routine && (event.kind==='idle' || event.kind==='closed')) {thread.routine=false;thread.holds--;}
       if(event.kind==='closed') release(thread);

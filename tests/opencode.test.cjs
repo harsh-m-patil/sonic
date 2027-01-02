@@ -56,6 +56,22 @@ test('ask mode reviews edits as well as commands; full access answers by itself'
   assert.equal(events.length, 1);assert.deepEqual(replies, [{sessionID: 'x', requestID: '2', decision: 'once'}]);
 });
 
+test('a running command is followed through its shell until it ends', async () => {
+  const full = read('opencode.ts'), events = [], asked = [], tools = new Map([['c', {name: 'shell'}]]);
+  const pages = [{output: 'one', cursor: 3, size: 6}, {output: 'two', cursor: 6, size: 6}, {output: '', cursor: 6, size: 6}];
+  const code = full.slice(full.indexOf('  function follow('), full.indexOf('  function subscribe('));
+  const follow = new Function('tools', 'emit', 'client', read('effect.js')+read('sonic-path.ts')+`
+    const closing=false,turn={busy:true},thread={},location={},connected=Effect.succeed(client);
+    const quietly=effect=>Effect.runFork(effect);
+    ${code}
+    return follow;`)(tools, e => events.push(e), {shell: {output: async ({id, cursor}) => {asked.push([id, cursor]);return {data: pages.shift()};}}});
+  follow('c', 'sh');follow('c', 'sh');
+  for (let i = 0; i < 100 && pages.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  tools.delete('c');
+  assert.deepEqual(events.map(e => [e.id, e.body, e.append]), [['c', 'one', true], ['c', 'two', true]]);
+  assert.deepEqual(asked, [['sh', 0], ['sh', 3], ['sh', 6]]);
+});
+
 test('a folder that is still loading never settles for a partial model list', async () => {
   const model = id => ({id, providerID: 'p', name: id, enabled: true, capabilities: {input: ['text']}, limit: {context: 1}});
   const runtime = replies => {

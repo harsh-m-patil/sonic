@@ -5,7 +5,8 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
   const active=new Map<string, Operation>();
   const verbs: Record<string, string>={html_preview:'Checking a visual',html_render:'Showing',widget_publish:'Making the widget',subagent:'Delegating',subagent_models:'Checking subagent models',bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
   const past: Record<string, string>={html_preview:'Checked a visual',html_render:'Showed',widget_publish:'Made the widget',subagent:'Delegated',subagent_models:'Checked subagent models',bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
-  const icons: Record<string, string>={html_preview:'eye',html_render:'eye',widget_publish:'panel',subagent:'branch',subagent_models:'branch',bash:'terminal',read:'file',write:'file',edit:'edit',ls:'folder',grep:'search',find:'search'};
+  const icons: Record<string, string>={bash:'run',read:'read',write:'edit',edit:'edit',notebookedit:'edit',delete:'edit',move:'edit',ls:'folder',grep:'search',find:'search',
+    search:'web',websearch:'web',webfetch:'web',fetch:'web',html_preview:'look',html_render:'look',widget_publish:'widget',subagent:'agents',subagent_models:'agents'};
   let group: OperationGroup | null | undefined, serial=0, clock: number | undefined;
   // Harnesses often start with a cd into the project. Copying still gives the exact command.
   function shortCommand(command: string) {
@@ -28,36 +29,17 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     const s=Math.floor(ms/1000);
     return s<1 ? '' : s<60 ? `${s}s` : `${Math.floor(s/60)}m ${s%60}s`;
   }
+  const inSheet=()=>sheet==='operations' || sheet==='call';
   function tick() {
     clearTimeout(clock);
-    const times=sheet==='operations' ? panel.querySelectorAll<HTMLElement>('[data-since]') : [];
+    const times=[log,...(inSheet() ? [panel] : [])].flatMap(place=>[...place.querySelectorAll<HTMLElement>('[data-since]')]);
     for(const time of times) time.textContent=elapsed(Date.now()-(time.dataset.since as unknown as number));
     if(times.length) clock=setTimeout(tick,1000);
   }
-  function codeLanguage(name: string | undefined,label: string | undefined,value: string) {
-    if(name==='bash') return 'bash';
-    const pathLang=languageFromPath(label);
-    if(pathLang) return pathLang;
-    if(/^(<<<<<<<|diff --git |@@ )/m.test(value)) return 'diff';
-    if(/^\s*[{[]/.test(value) && /"\w+"\s*:/.test(value)) return 'json';
-    return '';
-  }
-  function codeBox(value: string,name: string,language='',shown=value) {
-    const box=el('div','output'),pre=el('pre','code'),bar=el('div','line');
-    paintCode(pre,shown,language);
-    pre.dataset.lines=Array.from({length:shown.split('\n').length},(_,i)=>i+1).join('\n');
-    const copy=copyButton('Copy '+name,()=>value);
-    if(name==='command') {
-      box.classList.add('command-line');pre.classList.add('wrapped');box.append(pre,copy);return box;
-    }
-    // Terminal text reads best wrapped. Files and diffs keep their line numbers.
-    const wrapped=language==='';
-    pre.classList.toggle('wrapped',wrapped);
-    const wrap=button('',()=>{
-      wrap.setAttribute('aria-pressed',String(pre.classList.toggle('wrapped')));
-    },'icon-btn');
-    wrap.append(icon('wrap'));wrap.setAttribute('aria-label','Wrap lines');wrap.setAttribute('aria-pressed',String(wrapped));
-    bar.append(el('small','','Output'),wrap,copy);box.append(bar,pre);return box;
+  function commandBox(value: string,shell?: boolean) {
+    const box=el('div','output command-line'),pre=el('pre','code wrapped');
+    paintCode(pre,shell ? shortCommand(value) : value,shell ? 'bash' : '');
+    box.append(pre,copyButton('Copy command',()=>value));return box;
   }
   // A task without a harness ran on the parent's. Its thread has the same title.
   function agentCard(task: AgentTask) {
@@ -68,11 +50,22 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     if(thread) card.append(icon('right'));
     return card;
   }
-  function outcomeIcon(state: 'running' | 'fail' | 'ok',done: string) {
-    const mark=el('span','outcome');
-    mark.setAttribute('role','img');
-    mark.setAttribute('aria-label',{running:'Running',fail:'Failed',ok:'Completed'}[state]);
-    mark.append(icon({running:'runningIcon',fail:'alert',ok:done}[state]));
+  type CallState='running' | 'fail' | 'ok';
+  const stateOf=({result}: Operation): CallState=>!result?'running':result.failed?'fail':'ok';
+  const worst=(states: CallState[])=>(['running','fail','ok'] as const).find(state=>states.includes(state))!;
+  const said={running:'Running',fail:'Failed',ok:'Completed'};
+  // The kinds of work in some calls, each once, in the color of how they went. Running ones hide the rest.
+  function outcome(entries: Operation[]) {
+    const mark=el('span','outcome'),kinds=new Map<string, CallState[]>();
+    const running=entries.filter(entry=>!entry.result);
+    for(const entry of running.length ? running : entries) {
+      const kind=icons[entry.event.name!] || 'other';
+      kinds.set(kind,[...(kinds.get(kind) || []),stateOf(entry)]);
+    }
+    for(const [kind,states] of [...kinds].slice(0,3)) {
+      const glyph=icon('call-'+kind);glyph.dataset.state=worst(states);mark.append(glyph);
+    }
+    mark.setAttribute('role','img');mark.setAttribute('aria-label',said[worst(entries.map(stateOf))]);
     return mark;
   }
   // What is worth saying about a check without opening it.
@@ -96,104 +89,205 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     }
     return strip.childElementCount ? strip : null;
   }
-  function details(entry: Operation) {
-    const {event,result}=entry,{name,label,title,tasks}=event;
-    const state=!result?'running':result.failed?'fail':'ok';
-    const item=el('details','tool'),line=el('summary','line'),text=el('span','tool-label'),time=el('span','tool-time');
-    item.dataset.state=state;
-    item.open=state!=='ok' || entry.group.entries.length===1 || !!tasks;
-    if(name==='bash') {
-      const command=el('span','tool-command',subject(event) || 'Command');
-      if(title) text.append(el('span','tool-title',title));
-      text.append(command);
-    } else text.textContent=sentence(event,!!result);
-    if(!result && entry.started) time.dataset.since=entry.started as unknown as string;
-    time.textContent=entry.started ? elapsed((entry.ended || Date.now())-entry.started) : '';
-    line.append(outcomeIcon(state,icons[name!] || 'layers'),text,time,icon('right'));
-    item.append(line);
-    if(tasks) item.append(...(tasks as AgentTask[]).map(agentCard));
-    if(name==='subagent') item.append(button('View thread lineage',showLineage,'preview-link'));
-    const card=el('div','call');
-    if(name==='bash' && label) card.append(codeBox(label,'command','bash',shortCommand(label)));
-    else if(label && !tasks) card.append(el('div','call-path',label));
-    if(result?.pictures) {
-      const strip=el('div','looks');
-      strip.append(...result.pictures.map(picture=>pictureButton(picture,subject(event) || 'Picture',panel)));
-      item.append(strip);
+  // A command's own words say what it is for. Otherwise the icon tells the kind of work.
+  function named({event}: Operation) {
+    return event.title || (['read','write','edit','ls','grep','find','bash'].includes(event.name!) && subject(event) || sentence(event,true));
+  }
+  const spent=({started,ended}: Operation)=>started ? elapsed((ended || Date.now())-started) : '';
+  function timeOf(entry: Operation) {
+    const time=el('span','',spent(entry));
+    if(!entry.result && entry.started) time.dataset.since=entry.started as unknown as string;
+    return time;
+  }
+  function counts({added,removed}: ToolOutput) {
+    const box=el('span');box.append(el('span','plus','+'+added),' ',el('span','less','−'+removed));return box;
+  }
+  function gist(entry: Operation,output: ToolOutput) {
+    const box=el('span','call-gist');
+    box.append(!entry.result ? timeOf(entry) : entry.result.failed ? 'Failed' : output.removed!==undefined ? counts(output) : output.gist || timeOf(entry));
+    return box;
+  }
+  const silent=({event,result}: Operation)=>result ? (result.pictures ? '' : 'No output') : event.name==='bash' ? 'Waiting for output…' : '';
+  function strip(entry: Operation) {
+    const box=el('div','looks');
+    box.append(...entry.result!.pictures!.map(picture=>pictureButton(picture,subject(entry.event) || 'Picture',panel)));return box;
+  }
+  const agentCards=({event}: Operation): Node[]=>[...((event.tasks || []) as AgentTask[]).map(agentCard),
+    ...(event.name==='subagent' ? [button('View thread lineage',showLineage,'preview-link')] : [])];
+  // A call in the list, with the lines of its output that say most.
+  function item(entry: Operation) {
+    const {event,result}=entry,state=stateOf(entry),output=toolOutput(entry);
+    const box=el('div','call'),open=button('',()=>showCall(entry),'call-open'),head=el('span','call-head'),label=el('span','call-label',named(entry));
+    box.dataset.state=state;
+    label.classList.toggle('mono',event.name==='bash' && !event.title);
+    head.append(outcome([entry]),label,gist(entry,output),icon('right'));open.append(head);
+    open.setAttribute('aria-label',`${sentence(event,!!result)}, ${said[state].toLowerCase()}`);
+    if(output.lines.length) {
+      const {lines,cut}=outputPeek(output,event.name==='bash' && output.removed===undefined),peek=el('span','peek '+cut);
+      peek.append(outputLines({...output,lines}));open.append(peek);
+    } else if(silent(entry) && !event.tasks) open.append(el('span','peek call-wait',silent(entry)));
+    box.append(open,...agentCards(entry));
+    if(result?.pictures) box.append(strip(entry));
+    return box;
+  }
+  let shown: Operation | undefined, wrapped=false; // The call that has the sheet to itself.
+  function callNote(entry: Operation,output: ToolOutput) {
+    const note=el('div','call-note'),{result,event}=entry;
+    if(output.removed!==undefined) note.append(counts(output));
+    else if(!result) note.append('Running ',timeOf(entry));
+    else if(event.name==='bash' || result.failed) note.append([output.note || (result.failed ? 'Failed' : 'Done'),spent(entry)].filter(Boolean).join(' · '));
+    else note.append(output.note);
+    return note;
+  }
+  function callBody(entry: Operation,output: ToolOutput) {
+    const body=el('div','call-body');
+    body.append(...agentCards(entry));
+    if(entry.result?.pictures) body.append(strip(entry));
+    if(output.lines.length) {
+      const lines=outputLines(output);lines.classList.toggle('wrapped',wrapped);body.append(lines);
+    } else if(silent(entry)) body.append(el('div','call-wait',silent(entry)));
+    return body;
+  }
+  function callTools(entry: Operation,output: ToolOutput) {
+    const bar=el('div','call-tools'),{event,result,group:{entries},index}=entry,text=result?.body || entry.live?.body || '';
+    const step=(by: number,label: string)=>{
+      const go=button('',()=>{showCall(entries[index+by]!);(panel.querySelector<HTMLElement>(`[aria-label="${label}"]:enabled`) || $('close')).focus({preventScroll:true});},'icon-btn');
+      go.append(icon('right'));go.setAttribute('aria-label',label);go.disabled=!entries[index+by];return go;
+    };
+    if(entries.length>1) bar.append(step(-1,'Previous call'),el('small','',`${index+1} of ${entries.length}`),step(1,'Next call'));
+    bar.append(el('span','spacer'));
+    if(result && !result.failed && ['write','edit','read'].includes(event.name!) && event.label)
+      bar.append(button(isPreview(event.label)?'Preview file':'Open file',()=>previewFile(event.label!,()=>showCall(entry)),'preview-link'));
+    if(output.lines.length && !output.terminal) {
+      const wrap=button('',()=>{
+        wrapped=!wrapped;wrap.setAttribute('aria-pressed',String(wrapped));
+        panel.querySelector('.call-body>.lines')!.classList.toggle('wrapped',wrapped);
+      },'icon-btn');
+      wrap.append(icon('wrap'));wrap.setAttribute('aria-label','Wrap lines');wrap.setAttribute('aria-pressed',String(wrapped));bar.append(wrap);
     }
-    if(result && (result.body || !result.pictures)) card.append(codeBox(result.body || 'No output','output',name==='bash'?'':codeLanguage(name,label,result.body || '')));
-    else if(!result && !tasks) card.append(el('div','call-wait','Waiting for output…'));
-    if(card.childElementCount) item.append(card);
-    if(result && !result.failed && ['write','edit','read'].includes(name!) && label) {
-      item.append(button(isPreview(label)?'Preview file':'Open file',()=>previewFile(label,()=>show(entry.group)),'preview-link'));
+    if(text || event.diff) {
+      const copy=copyButton('Copy output',()=>entry.result?.body || entry.live?.body || event.diff || '');
+      copy.className='icon-btn';bar.append(copy);
     }
-    return item;
+    return bar;
+  }
+  function showCall(entry: Operation) {
+    const {event}=entry,output=toolOutput(entry),from=sheet==='operations' ? drawer.offsetHeight : 0;
+    modal('call',named(entry));
+    shown=entry;
+    const where=el('div','call-where');
+    if(event.name==='bash' && event.label) where.append(commandBox(event.label,true));
+    else if(event.label && !event.tasks && event.label!==named(entry)) where.append(el('div','call-path',event.label));
+    const body=callBody(entry,output);
+    panel.append(where,callNote(entry,output),body,callTools(entry,output));
+    // Output still arriving would keep resizing the sheet.
+    panel.classList.toggle('tall',!entry.result && event.name==='bash');
+    if(!entry.result) body.scrollTop=body.scrollHeight;
+    const grown=drawer.offsetHeight-from;
+    if(from && grown>0 && !matchMedia('(min-width:740px), (prefers-reduced-motion:reduce)').matches)
+      drawer.animate?.([{transform:`translateY(${grown}px)`},{transform:'none'}],{duration:280,easing:'cubic-bezier(.32,.72,0,1)'});
+    tick();
+  }
+  // New output stays in view only if its end already was.
+  function refreshCall(entry: Operation) {
+    const old=panel.querySelector<HTMLElement>('.call-body')!,chosen=window.getSelection?.();
+    if(!entry.result && chosen && !chosen.isCollapsed && old.contains(chosen.anchorNode)) return;
+    const output=toolOutput(entry),body=callBody(entry,output),held=(document.activeElement as HTMLElement | null)?.getAttribute('aria-label');
+    const top=old.scrollTop,end=old.scrollHeight-top-old.clientHeight<24,across=old.querySelector('.lines')?.scrollLeft || 0;
+    const inBar=panel.querySelector('.call-tools')!.contains(document.activeElement);
+    old.replaceWith(body);
+    panel.querySelector('.call-note')!.replaceWith(callNote(entry,output));
+    panel.querySelector('.call-tools')!.replaceWith(callTools(entry,output));
+    body.scrollTop=end ? body.scrollHeight : top;
+    const lines=body.querySelector('.lines');if(lines) lines.scrollLeft=across;
+    if(inBar) panel.querySelector<HTMLElement>(`.call-tools [aria-label="${held}"]`)?.focus({preventScroll:true});
+  }
+  function back() {
+    const entry=shown!;
+    if(entry.group.entries.length===1) return close();
+    show(entry.group);
+    const open=panel.children[entry.index]?.querySelector<HTMLElement>('.call-open');
+    open?.scrollIntoView?.({block:'nearest'});open?.focus({preventScroll:true});
   }
   function summary(g: OperationGroup) {
     const [{event:first}]=g.entries as [Operation];
     if(g.entries.length>1 && draws(first.name) && g.entries.every(e=>e.result && e.event.name===first.name && e.event.label===first.label))
       return `${sentence(first,true)} ${g.entries.length} times`;
     const kinds: Record<string, string>={read:'file',ls:'folder',find:'search',grep:'search',bash:'command',edit:'edit',write:'write'};
-    const plural=(n: number,noun: string)=>`${n} ${noun}${n===1?'':noun==='search'?'es':'s'}`;
     const running=g.entries.filter(e=>!e.result);
     if(running.length) {
       const commands=running.every(e=>e.event.name==='bash');
-      return `Running ${plural(running.length,commands?'command':'operation')}${g.done?` · ${g.done} done`:''}`;
+      return `Running ${countOf(running.length,commands?'command':'operation')}`;
     }
     const groups=new Map<string, (string | undefined)[]>();
     for(const {event:{name,label}} of g.entries) {
       const kind=kinds[name!] || 'operation';
       groups.set(kind,[...(groups.get(kind) || []),label]);
     }
-    const text=[...groups].map(([kind,labels])=>{
-      if(kind==='edit' || kind==='write') return `${kind==='edit'?'edited':'wrote'} ${plural(new Set(labels).size,'file')}`;
-      return `${kind==='command'?'ran ':['file','folder'].includes(kind)?'explored ':''}${plural(labels.length,kind)}`;
-    }).join(', ');
+    // The icons tell several kinds of work apart, so only one kind on its own needs a verb.
+    const text=groups.size>1 ? [...groups].map(([kind,labels])=>countOf(labels.length,kind)).join(', ') : [...groups].map(([kind,labels])=>{
+      if(kind==='edit' || kind==='write') return `${kind==='edit'?'edited':'wrote'} ${countOf(new Set(labels).size,'file')}`;
+      return `${kind==='command'?'ran ':['file','folder'].includes(kind)?'explored ':''}${countOf(labels.length,kind)}`;
+    }).join('');
     return text[0]!.toUpperCase()+text.slice(1);
   }
-  const heading=(g: OperationGroup)=>summary(g)+(g.failed?` · ${g.failed} failed`:'');
+  const heading=(g: OperationGroup)=>summary(g)+(g.done && g.done<g.entries.length?` · ${g.done} done`:'')+(g.failed?` · ${g.failed} failed`:'');
   function show(g: OperationGroup) {
+    if(g.entries.length===1) return showCall(g.entries[0]!);
     modal('operations',heading(g));
     panel.dataset.group=g.id;
-    panel.append(...g.entries.map(details));tick();
+    panel.append(...g.entries.map(item));tick();
+  }
+  // Redraws a call where it is on screen, keeping the focus and everything around it.
+  function refresh(entry: Operation) {
+    if(sheet==='call' && shown===entry) refreshCall(entry);
+    else if(sheet==='operations' && panel.dataset.group===entry.group.id) {
+      const old=panel.children[entry.index],next=item(entry);
+      if(!old) panel.append(next);
+      else {
+        const held=old.contains(document.activeElement);
+        old.replaceWith(next);
+        if(held) next.querySelector<HTMLElement>('.call-open')!.focus({preventScroll:true});
+      }
+    }
   }
   function update(g: OperationGroup,entry: Operation) {
-    const single=g.entries.length===1;
-    const state=g.done<g.entries.length?'running':g.failed?'fail':'ok';
+    const single=g.entries.length===1,running=g.entries.find(e=>!e.result);
     g.root.className=single?'tool':'operations';
-    g.root.dataset.state=state;
+    g.root.dataset.state=worst(g.entries.map(stateOf));
     g.root.querySelector('.agent-stack')?.remove();g.root.querySelector('.outcome')?.remove();
     const agents=g.entries.flatMap(({event})=>(event.tasks || []) as AgentTask[]);
-    g.root.prepend(agents.length ? agentStack(agents.map(t=>({harness:t.harness || ownHarness()}))) : outcomeIcon(state,'check'));
+    g.root.prepend(agents.length ? agentStack(agents.map(t=>({harness:t.harness || ownHarness()}))) : outcome(g.entries));
     g.title.textContent=single ? sentence(entry.event,!!entry.result) : summary(g);
     g.errors.textContent=g.failed?`${g.failed} failed`:'';
+    const time=running ? timeOf(running) : el('span');
+    time.className='call-time';g.time.replaceWith(time);g.time=time;
     const strip=looks(g);
     g.looks?.remove();g.looks=strip;
     if(strip) g.root.after(strip);
-    // A result should not reset the sheet scroll position or rows the user opened or closed.
-    if(sheet==='operations' && panel.dataset.group===g.id) {
-      $('sheetTitle').textContent=heading(g);
-      const item=details(entry),old=panel.children[entry.index] as HTMLDetailsElement | undefined;
-      if(old) {
-        item.open=old.open || !!entry.result?.failed;
-        // Keep the command box, and any text selected in it, when its result arrives.
-        const command=old.querySelector('.command-line');
-        if(command) item.querySelector('.command-line')!.replaceWith(command);
-        old.replaceWith(item);
-      } else panel.append(item);
-      tick();
-    }
+    refresh(entry);
+    if(sheet==='operations' && panel.dataset.group===g.id) $('sheetTitle').textContent=heading(g);
+    // Another call in the group gives an open one somewhere to step to.
+    if(sheet==='call' && shown!==entry && shown?.group===g) refreshCall(shown);
+    tick();
   }
   function start(event: ChatRow) {
     if(active.has(event.id!)) return;
     if(!group || log.lastElementChild!==(group.looks || group.root)) {
-      const g={id:String(++serial),entries:[],title:el('span'),errors:el('small','minus'),done:0,failed:0} as unknown as OperationGroup;
+      const g={id:String(++serial),entries:[],title:el('span'),errors:el('small','minus'),time:el('span'),done:0,failed:0} as unknown as OperationGroup;
       g.root=button('',()=>show(g),'tool');g.root.setAttribute('aria-haspopup','dialog');
-      g.root.append(g.title,g.errors,icon('right'));add(g.root);group=g;
+      g.root.append(g.title,g.errors,g.time,icon('right'));add(g.root);group=g;
     }
     // Replayed calls carry no times, so only clock the ones that start live.
     const entry: Operation={event,group,index:group.entries.length,started:isReady() ? Date.now() : 0};
     group.entries.push(entry);active.set(event.id!,entry);update(group,entry);
+  }
+  // What a command has printed so far.
+  function output(event: ChatRow) {
+    const entry=active.get(event.id!);
+    if(!entry) return;
+    entry.live={body:event.body,cut:event.cut};
+    refresh(entry);tick();
   }
   function finish(result: Partial<ChatRow>) {
     const entry=active.get(result.id!);
@@ -208,6 +302,5 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     for(const id of active.keys()) finish({id,failed:true,body:'Interrupted before a result arrived.'});
     group=null;
   }
-  const commandBox=(value: string,shell?: boolean)=>codeBox(value,'command',shell?'bash':'',shell?shortCommand(value):value);
-  return {start,finish,describe,reset,commandBox};
+  return {start,output,finish,describe,reset,back,commandBox};
 }

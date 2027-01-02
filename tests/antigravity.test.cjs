@@ -37,6 +37,7 @@ process.stdin.on('data',chunk=>{
         options:[{optionId:'yes',kind:'allow_once'},{optionId:'no',kind:'reject_once'}]}});
     } else if(m.method==='session/cancel' && turn) {send({id:turn,result:{stopReason:'cancelled'}});turn=null;}
     else if(m.id==='p1') {
+      update({sessionUpdate:'tool_call_update',toolCallId:'t1',status:'in_progress',rawOutput:{combinedOutput:'no'}});
       update({sessionUpdate:'tool_call_update',toolCallId:'t1',status:'completed',rawOutput:{exitCode:1,combinedOutput:'nope'},
         content:[{type:'content',content:{type:'image',mimeType:'image/png',data:'aGk='}}]});
       update({sessionUpdate:'usage_update',used:10,size:100});
@@ -93,6 +94,7 @@ test('a turn asks before commands, reports failures and is restored from Sonicâ€
   await thread.command({type: 'decision', request: approval.id, value: 'Allow once'});
   assert.deepEqual(await until(e => e.kind === 'idle'), {kind: 'idle', aborted: false, failed: false});
   assert.equal(events.find(e => e.kind === 'result').failed, true);
+  assert.deepEqual(events.filter(e => e.kind === 'output').map(e => [e.id, e.body]), [['t1', 'no']]);
   assert.deepEqual(seen().find(m => m.id === 'p1').result, {outcome: {outcome: 'selected', optionId: 'yes'}});
   assert.deepEqual(await thread.context(), {used: 10, max: 100, rows: []});
   await thread.close();

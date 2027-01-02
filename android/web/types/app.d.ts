@@ -25,6 +25,7 @@ interface CursorAuth {
 interface ChatRow {
   kind: string; id?: string; body?: string; timestamp?: number | string; error?: string; history?: boolean;
   images?: PromptImage[]; imageCount?: number; pictures?: string[]; name?: string; label?: string; title?: string; tasks?: unknown[]; failed?: boolean;
+  diff?: string; from?: number; cut?: boolean;
 }
 
 /** What the runtime, or Android, tells the page. Each kind reads the fields it needs. */
@@ -93,10 +94,14 @@ interface LoginPrompt {
 }
 
 /** A call, and its result once it has one. */
-interface Operation {event: ChatRow; group: OperationGroup; index: number; started: number; ended?: number; result?: Partial<ChatRow>}
+interface Operation {event: ChatRow; group: OperationGroup; index: number; started: number; ended?: number; result?: Partial<ChatRow>; live?: Partial<ChatRow>}
 interface OperationGroup {
-  id: string; entries: Operation[]; title: HTMLElement; errors: HTMLElement; done: number; failed: number; root: HTMLButtonElement; looks?: HTMLElement | null;
+  id: string; entries: Operation[]; title: HTMLElement; errors: HTMLElement; time: HTMLElement; done: number; failed: number; root: HTMLButtonElement; looks?: HTMLElement | null;
 }
+/** A line of a tool's output. A 'gap' stands for lines left out, and 'file' names what follows. */
+interface OutputLine {text: string; n?: number; kind?: 'add' | 'del' | 'gap' | 'file' | 'bad'}
+/** `gist` sums it up beside the call, `note` says a little more. Changes have `added` and `removed`. */
+interface ToolOutput {lines: OutputLine[]; language: string; terminal: boolean; gist: string; note: string; marks?: string[]; added?: number; removed?: number}
 /** A subagent a call started. */
 interface AgentTask {title: string; harness?: string}
 /** A file as `git status` lists it. `index` and `work` are its two status marks. */
