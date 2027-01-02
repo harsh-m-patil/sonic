@@ -1187,13 +1187,17 @@ test('an approval can be answered without an epoch, as its notification does', {
 });
 
 test('the latest release is read from GitHub, and anything unexpected is refused', {timeout:30000},async t=>{
-  const release={tag_name:'v1.2.3',html_url:'https://github.com/harsh-m-patil/sonic/releases/tag/v1.2.3',body:'Notes'};
-  const prelude=`const answers=${JSON.stringify([release,{...release,html_url:'https://example.com/x'},{...release,tag_name:'nightly'},null])};
+  const release={tag_name:'v1.2.3',html_url:'https://github.com/harsh-m-patil/sonic/releases/tag/v1.2.3',body:'Notes',
+    assets:[{name:'SHA256SUMS'},{name:'Sonic.apk',size:5,digest:'sha256:'+'a'.repeat(64),browser_download_url:'https://github.com/harsh-m-patil/sonic/releases/download/v1.2.3/Sonic.apk'}]};
+  const elsewhere={...release,assets:[{...release.assets[1],browser_download_url:'https://example.com/Sonic.apk'}]};
+  const prelude=`const answers=${JSON.stringify([release,elsewhere,{...release,html_url:'https://example.com/x'},{...release,tag_name:'nightly'},null])};
     globalThis.fetch=async url=>{if(url!=='https://api.github.com/repos/harsh-m-patil/sonic/releases/latest') throw Error(url);
       const answer=answers.shift();return answer?new Response(JSON.stringify(answer)):new Response('',{status:403});};`;
   const {next,send}=await connect(t,true,undefined,{prelude});await next('connected');
   send({type:'update'});const found=await next('update');
   assert.equal(found.version,'1.2.3');assert.equal(found.url,release.html_url);assert.equal(found.body,'Notes');
+  assert.deepEqual(found.apk,{url:release.assets[1].browser_download_url,sha:'a'.repeat(64),bytes:5});
+  send({type:'update'});assert.equal((await next('update')).apk,undefined);
   send({type:'update'});assert.match((await next('error')).error,/could not be read/);
   send({type:'update'});assert.match((await next('error')).error,/could not be read/);
   send({type:'update'});assert.match((await next('error')).error,/403/);

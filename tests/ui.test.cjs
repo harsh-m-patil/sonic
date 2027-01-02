@@ -3542,3 +3542,29 @@ test('a newer release is offered in the Inbox and Settings, and can be skipped o
   local.delete('updateSkipped');local.set('updateChecked','0');local.set('updates','0');
   run('paintUpdate();checkUpdate()');assert($('update').hidden);assert.equal(asks().length,2);
 });
+
+test('an update downloads ahead, waits for agents, and restarts only when asked',()=>{
+  const state={stage:'',sha:'',percent:0,error:'',ready:false,allowed:true},calls=[];
+  const {$,emit,start,run}=app([],false,null,{}, {openUrl:()=>{},updateState:()=>JSON.stringify(state),
+    downloadUpdate:(...args)=>calls.push(args),installUpdate:()=>calls.push('install')});
+  start();
+  const apk={url:'https://github.com/harsh-m-patil/sonic/releases/download/v99.0.0/Sonic.apk',sha:'a'.repeat(64),bytes:67505176};
+  const moved=props=>{Object.assign(state,{sha:apk.sha},props);emit('app_update',state);};
+  run('checkUpdate(true)');
+  emit('update',{id:run('updateAsk'),version:'99.0.0',url:'https://github.com/harsh-m-patil/sonic/releases/tag/v99.0.0',body:'Notes',apk});
+  assert.deepEqual(calls,[[apk.url,apk.sha,apk.bytes,true]],'quietly at first');
+  const go=()=>$('content').querySelector('button.primary');
+  assert.equal(go().textContent,'Download (68 MB)');go().click();assert.equal(calls.at(-1)[3],false);
+  const notes=$('content').querySelector('article');
+  moved({stage:'downloading',percent:40});assert(go().disabled);assert.equal(go().textContent,'Downloading, 40%');
+  assert.equal($('content').querySelector('article'),notes,'the notes stay in place');
+  moved({stage:'',percent:0,error:'The download stopped.'});assert.match($('content').querySelector('[role=alert]').textContent,/stopped/);assert(!go().disabled);
+  moved({error:'',ready:true,allowed:false});assert.equal(go().textContent,'Restart to update');assert.match($('content').textContent,/may install apps/);
+  run(`setRun(current.session,'Running')`);moved({allowed:true});assert(go().disabled);assert.match($('content').textContent,/still working/);
+  run('setRun(current.session,null)');moved({});
+  $('draft').value='Half written';go().click();assert.equal(calls.at(-1),'install');
+  assert.equal(run(`localStorage.getItem('draft:'+current.session)`),'Half written');
+  assert.match($('update').textContent,/Update to Sonic 99\.0\.0Ready/);
+  // Another release than the one Android has.
+  state.sha='b'.repeat(64);run('paintUpdate()');assert.match($('update').textContent,/is available/);
+});

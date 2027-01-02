@@ -1652,6 +1652,7 @@ window.receive=e=>{
   if(e.kind==='copy' || e.kind==='error' && e.command==='copy') return copyResult(e);
   if(e.kind==='commit' || e.kind==='error' && e.command==='commit') return commitResult(e);
   if(e.kind==='update' || e.kind==='error' && e.command==='update') return updateResult(e);
+  if(e.kind==='app_update') return updateMoved(e as unknown as AppUpdate);
   if(e.kind==='routines') return routinesChanged();
   if(e.kind==='custom_widgets') return refreshSettings('widgets');
   if(e.kind==='render' || e.kind==='error' && e.command==='render') return visualResult(e);
@@ -1749,7 +1750,7 @@ window.receive=e=>{
       }
       reconnectImages=null;rollLink(e);
       if(globalThis.Device?.widgetsShowUsage) setTimeout(refreshWidgets,5000); // Once the thread has opened.
-      if(globalThis.Device?.openUrl) setTimeout(checkUpdate,10000);
+      if(globalThis.Device?.openUrl) setTimeout(()=>{checkUpdate();fetchUpdate();},10000);
       break;
     }
     case 'folders':showFolders(e as unknown as FolderList);break;

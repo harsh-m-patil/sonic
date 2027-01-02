@@ -60,7 +60,7 @@ interface BridgeEvent extends ChatRow, CursorAuth {
   // Undoing a turn, committing, and separate copies.
   turn?: string; restored?: number; kept?: string[]; next?: TurnChange | null;
   commit?: string; identity?: boolean; project?: string; into?: string; changed?: number; ahead?: number; left?: number;
-  value?: string;
+  value?: string; apk?: Apk;
 }
 interface ClaudeStatus {installed?: boolean; signedIn?: boolean; managed?: boolean; version?: string}
 /** How far an install is. Without a percentage it only goes on. */
