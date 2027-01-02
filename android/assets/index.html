@@ -35,6 +35,7 @@
 <script src="terminal.js" defer></script>
 <script src="editor.js" defer></script>
 <script src="changes.js" defer></script>
+<script src="pickup.js" defer></script>
 <script src="files.js" defer></script>
 <script src="onboarding.js" defer></script>
 <script src="toast.js" defer></script>
@@ -238,8 +239,7 @@
  <div id="family" hidden><button id="familyShade" tabindex="-1" aria-label="Close subagents"></button><div id="familyCard"></div></div>
  <main id="transcript" class="scroll">
   <div id="welcome">
-   <svg class="logo" aria-hidden="true"><use href="#mark"/></svg>
-   <h1>What should we build?</h1><p id="welcomeNote">You choose what agents can do without asking.</p>
+   <h1 id="welcomeTitle">What should we build?</h1><p id="welcomeNote" hidden></p>
    <div id="ideas"></div>
   </div>
   <div id="messages" aria-live="polite"></div>

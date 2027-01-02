@@ -639,7 +639,7 @@ test('thread usage includes tool-only turns, never double-counts replay, and res
   emit('answer',{tokens:250,body:''});emit('answer',{tokens:150,body:'Done'});emit('idle');
   assert.equal($('usage').textContent,'12.4k tokens');assert.equal($('status').textContent,'Done');
   $('new').click();assert($('usage').hidden);emit('ready');
-  $('ideas').querySelector('button').click();$('send').click();
+  $('draft').value='Again';$('draft').oninput();$('send').click();
   emit('answer',{error:'Provider error'});emit('idle');assert.equal($('status').textContent,'Failed');
 });
 
@@ -3178,4 +3178,56 @@ test('losing Termux while a sign-in starts offers to sign in again',()=>{
     open();
     assert(labels().includes('Sign in to '+name),harness);
   }
+});
+
+// What a new thread asks about its project, apart from the context ring's requests.
+const work=({rings},type,action)=>rings.findLast(r=>r.type===type && r.project && (!action || r.action===action));
+
+test('a new thread picks up what is unfinished in its project',()=>{
+  const time=Date.now()-2*3600e3,thread=(session,title,props)=>({session,cwd:home,title,time,harness:'claude',...props});
+  const ui=app([thread('a','Home screen widgets'),thread('b','Older',{time:time-9e5}),thread('c','Settled',{time:time+9,settledAt:time}),
+    thread('d','Elsewhere',{cwd:home+'/other',time:time+9}),thread('e','A subagent',{parent:'a',time:time+9})]);
+  const {$,emit,start,sent}=ui;
+  start();
+  const rows=()=>[...$('ideas').querySelectorAll('.row')].map(row=>row.querySelector('span').textContent);
+  assert($('welcome').classList.contains('waiting'));
+  const asked=work(ui,'changes');assert.equal(asked.project,home);
+  emit('changes',{id:asked.id,epoch:asked.epoch,branch:'tool-pictures...origin/tool-pictures',files:[
+    {index:' ',work:'M',path:'a.js',added:100,deleted:41},{index:'?',work:'?',path:'b.js',added:28}]});
+  assert(!$('welcome').classList.contains('waiting'));
+  assert.equal($('welcomeTitle').textContent,'Pick up where you left off');
+  assert.deepEqual(rows(),['Finish 2 changed files+128 −41 on tool-pictures','Continue “Home screen widgets”Claude stopped 2h ago']);
+  $('ideas').querySelector('button').click();
+  assert.equal($('draft').value,'Look at my uncommitted changes on tool-pictures and finish what is missing.');
+  // A new agent can't see another thread, so that one is opened.
+  $('ideas').querySelectorAll('button')[1].click();
+  const open=sent.at(-1);assert.equal(open.type,'open');assert.equal(open.session,'a');assert.equal(open.resume,true);
+});
+
+test('a new thread offers a failing check and an issue once GitHub is connected',()=>{
+  const ui=app(),{$,emit,start,window}=ui;
+  emit('connected',{home});$('disconnect').click();prefs($,'GitHub').click();
+  emit('github_account',{id:ui.sent.at(-1).id,account:{login:'me',source:'gh'}});
+  while(window.goBack() && $('projects').hidden);
+  start();
+  const answer=(type,action,props)=>{const {id,epoch}=work(ui,type,action);emit(type,{id,epoch,...props});};
+  const item=(number,title,props)=>({number,title,author:'you',labels:[],...props});
+  const rows=()=>[...$('ideas').querySelectorAll('.row')].map(row=>row.querySelector('span').textContent);
+  answer('github','pulls',{stale:true,items:[item(9,'Theirs',{checks:'failed'}),item(8,'Mine',{checks:'failed',author:'me'})]});
+  answer('github','issues',{items:[item(36,'Add CI')]});
+  assert($('welcome').classList.contains('waiting'),'Git has not answered');
+  const {id,epoch}=work(ui,'changes');emit('error',{command:'changes',id,epoch,error:'not a git repository'});
+  assert(!$('welcome').classList.contains('waiting'));
+  assert.deepEqual(rows(),['Fix the failing check on #8Mine','Start on #36Add CI']);
+  const kept=$('ideas').firstElementChild;
+  answer('github','pulls',{items:[item(8,'Mine',{checks:'failed',author:'me'})]});
+  assert.equal($('ideas').firstElementChild,kept,'the same rows stay in place');
+  kept.click();assert.match($('draft').value,/pull request #8 \(Mine\)/);
+});
+
+test('a project with nothing unfinished offers ways to begin',()=>{
+  const ui=app(),{$,emit,start}=ui;start();
+  const {id,epoch}=work(ui,'changes');emit('changes',{id,epoch,branch:'main',files:[]});
+  assert.equal($('welcomeTitle').textContent,'What should we build?');assert($('welcomeNote').hidden);
+  assert.deepEqual([...$('ideas').querySelectorAll('.row')].map(row=>row.textContent),['Implement a feature','Fix a bug','Run project checks']);
 });
