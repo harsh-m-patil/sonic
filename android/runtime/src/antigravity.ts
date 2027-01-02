@@ -4,9 +4,9 @@
 // loading a session over ACP replays its tools.
 
 import {agyProfile, agyStart} from './antigravity-runtime.ts';
-import {editReview, readMeta, writeMeta} from './harness.ts';
+import {editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
 import {keepPictures} from './pictures.ts';
-import {fs, path} from './runtime-prelude.ts';
+import {fs, path, randomUUID} from './runtime-prelude.ts';
 import {approvalQueue, attempt, attemptSync, fail, isInside, singleFlight, trapped, inScope, threadLock, turnState} from './sonic-path.ts';
 import {subagentEndpoint} from './subagent.ts';
 import {recordUsage} from './usage.ts';
@@ -118,6 +118,15 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     });
     return turn.stopping || closing ? {outcome: 'cancelled'} : select(allow ? once : reject);
   });
+
+  // A grant covers every tool here, websites too.
+  thread.confirmSite = url => Effect.runPromise(Effect.suspend(() => {
+    if (turn.stopping || closing) return Effect.succeed(false);
+    if (turn.granted.has('actions') || !mustAsk(thread.mode, 'websites')) return Effect.succeed(true);
+    return Effect.callback<boolean>(resume => {
+      approvals.add({id: session+':'+randomUUID(), action: true, body: 'Open '+url, resolve: allowed => resume(Effect.succeed(allowed))});
+    });
+  }));
 
   function flush() {
     if (text) record({kind: 'answer', body: text});

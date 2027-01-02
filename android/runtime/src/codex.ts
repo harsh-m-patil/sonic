@@ -103,6 +103,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
       approvals.add({id: session+':'+id, kind, card, resolve: allow => resume(Effect.succeed(allow))});
     });
   });
+  thread.confirmSite = url => Effect.runPromise(approve('websites', randomUUID(), {action: true, grant: 'websites', body: 'Open '+url}));
   const decision = (allow: boolean) => ({decision: allow ? 'accept' : turn.stopping || closing ? 'cancel' : 'decline'});
 
   const request = (method: string, params: CodexParams) => Effect.gen(function*() {

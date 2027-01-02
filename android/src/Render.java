@@ -2,6 +2,7 @@ package dev.pipocket.app;
 
 import android.content.Context;
 import android.graphics.*;
+import android.net.Uri;
 import android.os.*;
 import android.util.Base64;
 import android.view.View;
@@ -12,7 +13,8 @@ import java.util.Collections;
 import java.util.function.Consumer;
 
 // Pages written by agents. They run in frame.html, whose policy gives them an origin of their
-// own and no network. The views here have no JavascriptInterface.
+// own and no network. Only a preview of a website has the network, in a view of its own.
+// The views here have no JavascriptInterface.
 final class Render {
     private Render() {}
     static final String FRAME="https://render.invalid/frame.html";
@@ -55,6 +57,47 @@ final class Render {
         return view;
     }
 
+    private static boolean local(Uri address) {return "localhost".equals(address.getHost()) || "127.0.0.1".equals(address.getHost());}
+    // A view that loads a website. `loaded` runs each time a page finishes, so after redirects too.
+    private static WebView site(Context context,String url,WebChromeClient chrome,Runnable loaded,Consumer<String> note,Consumer<String> failed) {
+        WebView view=new WebView(context);
+        WebSettings settings=view.getSettings();
+        settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        // Lays the page out as a phone's browser would, by its viewport tag.
+        settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
+        view.setWebChromeClient(chrome);
+        view.setWebViewClient(new WebViewClient() {
+            private boolean arrived;
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request) {
+                Uri to=request.getUrl();
+                boolean secure="https".equals(to.getScheme()),here=local(to);
+                // Going outside from this phone was never approved.
+                if(local(Uri.parse(url)) && !here && request.isForMainFrame()) {
+                    failed.accept("The local page redirects to "+to+". Preview that address instead.");
+                    return true;
+                }
+                if(secure || here && "http".equals(to.getScheme())) return false;
+                if(!arrived && request.isForMainFrame()) failed.accept("The site redirects to an address that is not https.");
+                return true;
+            }
+            @Override public void onPageFinished(WebView v,String page) {arrived=true;loaded.run();}
+            @Override public void onReceivedError(WebView v,WebResourceRequest request,WebResourceError error) {
+                if(request.isForMainFrame()) failed.accept("Could not load the page: "+error.getDescription());
+            }
+            @Override public void onReceivedHttpError(WebView v,WebResourceRequest request,WebResourceResponse response) {
+                if(request.isForMainFrame()) note.accept("error: The server answered "+response.getStatusCode()+".");
+            }
+            @Override public void onReceivedSslError(WebView v,SslErrorHandler handler,android.net.http.SslError error) {
+                handler.cancel();failed.accept("The site's certificate is not trusted.");
+            }
+            @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail) {failed.accept("The page crashed the browser.");return false;}
+        });
+        view.loadUrl(url);
+        return view;
+    }
+
     // Draws a page offscreen for html_preview and answers once, on the main thread.
     static void preview(Context context,JSONObject request,Consumer<JSONObject> reply) {new Preview(context,request,reply);}
     private static final class Preview extends WebChromeClient {
@@ -65,8 +108,10 @@ final class Render {
         private final String id;
         private final float density;
         private final int width; // CSS pixels.
+        private final boolean live; // A website, not a page of the agent's.
+        private final Runnable settled=this::measure;
         private WebView view;
-        private boolean done;
+        private boolean done,measuring;
 
         Preview(Context context,JSONObject request,Consumer<JSONObject> reply) {
             this.reply=reply;id=request.optString("id");
@@ -74,10 +119,21 @@ final class Render {
             density=metrics.density;
             int asked=request.optInt("width");
             width=asked>0?Math.max(240,Math.min(1200,asked)):Math.round(Math.min(metrics.widthPixels,metrics.heightPixels)/density);
-            main.postDelayed(()->fail("The page did not finish drawing. Look for an endless loop."),12000);
+            String url=request.optString("url");
+            live=!url.isEmpty();
+            main.postDelayed(()->fail("The page did not finish drawing. Look for an endless loop."),live?25000:12000);
             try {
-                view=view(context,request.optString("html"),request.optString("theme"),this,
-                    ()->main.postDelayed(this::measure,900),()->fail("The page crashed the browser."));
+                if(live) {
+                    view=site(context,url,this,()->{
+                        main.removeCallbacks(settled);main.postDelayed(settled,2000);
+                    },this::log,this::fail);
+                    // A page that keeps loading is drawn as it is.
+                    main.postDelayed(()->{
+                        if(measuring) return;
+                        log("warning: Still loading after 15 seconds.");measure();
+                    },15000);
+                } else view=view(context,request.optString("html"),request.optString("theme"),this,
+                    ()->main.postDelayed(settled,900),()->fail("The page crashed the browser."));
                 layout(740);
             } catch(RuntimeException e) {fail("Android's WebView is unavailable.");}
         }
@@ -87,8 +143,10 @@ final class Render {
             view.layout(0,0,w,h);
         }
         private void measure() {
-            if(view==null) return;
-            view.evaluateJavascript("sonicFrame.measure()",value->{
+            if(view==null || measuring) return;
+            measuring=true;
+            String script=live?"({height:document.documentElement.scrollHeight,pageWidth:document.documentElement.scrollWidth})":"sonicFrame.measure()";
+            view.evaluateJavascript(script,value->{
                 if(view==null) return;
                 try {
                     JSONObject size=new JSONObject(value);
@@ -122,12 +180,16 @@ final class Render {
             if(old!=null) main.post(old::destroy);
             reply.accept(result.put("type","html_previewed").put("id",id).put("console",lines));
         }
+        private void log(String line) {
+            if(lines.length()<LINES) lines.put(line.length()>400?line.substring(0,400)+"…":line);
+        }
         @Override public boolean onConsoleMessage(ConsoleMessage message) {
-            if(lines.length()<LINES) {
-                String text=message.message();
-                lines.put(message.messageLevel().name().toLowerCase(java.util.Locale.ROOT)+": "+(text.length()>400?text.substring(0,400)+"…":text));
-            }
+            log(message.messageLevel().name().toLowerCase(java.util.Locale.ROOT)+": "+message.message());
             return true;
         }
+        // Nobody is there to answer a dialog.
+        @Override public boolean onJsAlert(WebView v,String url,String message,JsResult result) {result.cancel();return true;}
+        @Override public boolean onJsConfirm(WebView v,String url,String message,JsResult result) {result.cancel();return true;}
+        @Override public boolean onJsPrompt(WebView v,String url,String message,String value,JsPromptResult result) {result.cancel();return true;}
     }
 }

@@ -4,7 +4,7 @@
 
 import {claudeCommand, claudeEnv, claudeLaunch, loadClaudeSdkEffect} from './claude-sdk.ts';
 import {deniedNote, editReview, mustAsk, readMeta, saveMode, writeMeta} from './harness.ts';
-import {fs, path} from './runtime-prelude.ts';
+import {fs, path, randomUUID} from './runtime-prelude.ts';
 import {approvalQueue, attempt, attemptSync, fail, singleFlight, streamOf, trapped, inScope, threadLock, turnState} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentRpc} from './subagent.ts';
 
@@ -213,6 +213,8 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     });
   });
   const canUseTool = (...args: Parameters<typeof askTool>): Promise<ClaudePermission> => Effect.runPromise(askTool(...args));
+  thread.confirmSite = async (url, signal) => !mustAsk(thread.mode, 'websites') ||
+    (await canUseTool('website', {url}, {signal: signal!, title: 'Open '+url, toolUseID: randomUUID()})).behavior === 'allow';
   // A project's own settings could pre-approve commands or switch the mode.
   // Ask regardless, unless the thread's mode leaves the choice to Claude.
   const review = ({tool_name: tool}: ClaudeHookInput) => Effect.runPromise(Effect.sync(() => {

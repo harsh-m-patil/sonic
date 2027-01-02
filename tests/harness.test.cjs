@@ -36,6 +36,7 @@ test('switching harness away from OpenCode clears opencodeSessionId', () => {
 });
 test('approval modes: only Claude has auto, and a started thread keeps its own', async () => {
   const {approvalMode, mustAsk, loadMode, changeMode} = sandbox.exports, own = '00000000-0000-4000-8000-000000000002';
+  assert.deepEqual(['ask', 'edits', 'auto', 'full'].map(m => mustAsk(m, 'websites')), [true, true, false, false]);
   assert.deepEqual(['ask', 'edits', 'auto', 'full'].map(m => ['commands', 'edits', 'actions'].filter(k => mustAsk(approvalMode(m, 'pi'), k)).join()),
     ['commands,edits,actions', 'commands', 'commands', '']);
   const thread = {session: own, harness: 'cursor'}, load = (harness, wanted) => {loadMode(pocket, thread, harness, wanted);return thread.mode;};

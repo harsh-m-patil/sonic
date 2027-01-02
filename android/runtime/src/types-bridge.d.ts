@@ -43,7 +43,7 @@ interface SubagentTask { task?: unknown; harness?: string; model?: unknown }
 interface SubagentOutcome { isError?: boolean; text: string }
 
 /** What html_preview, html_render and widget_publish are called with. Checked before use. */
-interface RenderArgs { path?: string; html?: string; title?: string; width?: number; theme?: string; name?: string; size?: string }
+interface RenderArgs { path?: string; html?: string; url?: string; title?: string; width?: number; theme?: string; name?: string; size?: string }
 
 /** The app's answer to a preview. Sizes are in CSS pixels, and the image is a base64 JPEG. */
 interface PreviewResult {
@@ -65,7 +65,7 @@ interface BridgeThread extends HarnessRuntime {
   /** Set on routine runs: deny instead of asking, and held open until idle. */
   autoDeny?: boolean; routine?: boolean;
   opening: Promise<unknown>; closing?: Promise<unknown>;
-  tools: SonicTool[]; note: string;
+  tools: SonicTool[]; note: string; confirmSite?: SonicThread['confirmSite'];
   /** The part of its history the app hasn't asked for yet. */
   past: ReturnType<typeof import('./replay.ts').replayLog>;
   /** What each of its turns did to the files. */
@@ -124,7 +124,7 @@ interface BridgeBlock {
 /** A tool call's arguments. Some wrappers nest the real tool name and arguments. */
 interface BridgeToolArgs {
   toolName?: string; args?: BridgeToolArgs; tasks?: unknown; command?: string; description?: unknown;
-  pattern?: string; path?: string; harness?: string; title?: unknown; name?: unknown;
+  pattern?: string; path?: string; harness?: string; url?: string; title?: unknown; name?: unknown;
   edits?: unknown; patchText?: unknown; offset?: unknown;
 }
 
