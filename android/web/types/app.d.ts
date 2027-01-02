@@ -51,6 +51,8 @@ interface BridgeEvent extends ChatRow, CursorAuth {
   plan?: string; limits?: Limit[]; agents?: string[];
   // GitHub.
   stale?: boolean; source?: string; cwd?: string;
+  // A project's favicon, as a data URL.
+  icon?: string;
 }
 interface ClaudeStatus {installed?: boolean; signedIn?: boolean; managed?: boolean; version?: string}
 /** How far an install is. Without a percentage it only goes on. */

@@ -369,6 +369,18 @@ test('Termux > bridge > Pi Durable > per-file Git, previews and agent-only comma
   send({type:'changes',id:'loose',project:loose});
   assert.deepEqual((await next('changes')).files.map(({path,old,added,deleted})=>[path,old,added,deleted]).sort(),[['b.txt',undefined,0,1],['c.txt','a.txt',1,0]]);
   send({type:'file',path:'../secret',project:loose});await next('error');
+  // A project's favicon: one its page links to, then the usual names, never from outside it or from another project in it.
+  const put=(file,body)=>{fs.mkdirSync(path.dirname(path.join(loose,file)),{recursive:true});fs.writeFileSync(path.join(loose,file),body);};
+  const favicon=async project=>{send({type:'project_icon',id:'icon',project});return Buffer.from((await next('project_icon')).icon.split(',')[1] || '','base64').toString();};
+  fs.writeFileSync(path.join(home,'secret.svg'),'secret');
+  assert.equal(await favicon(loose),'');
+  put('other/.git/HEAD','');put('other/favicon.svg','other');put('node_modules/x/favicon.svg','dependency');assert.equal(await favicon(loose),'');
+  put('site/index.html','<link rel="stylesheet" href="a.css"><link href="/mark.svg?v=4" rel="shortcut icon">');put('site/public/mark.svg','linked');
+  assert.equal(await favicon(loose),'linked');
+  put('public/favicon.svg','own');assert.equal(await favicon(loose),'own');
+  put('index.html','<link rel=icon href="../secret.svg"><link rel="icon" href="https://example.com/favicon.svg">');assert.equal(await favicon(loose),'own');
+  fs.symlinkSync(path.join(home,'secret.svg'),path.join(loose,'favicon.svg'));assert.equal(await favicon(loose),'own');
+  put('public/favicon.svg','x'.repeat(60*1024));assert.equal(await favicon(loose),'linked');
   send({type:'changes'});assert.match((await next('error')).error,/Open a project first/);
   const open = {type:'open',cwd,session:randomUUID()};
   send(open);await next('state');await next('history');await next('ready');

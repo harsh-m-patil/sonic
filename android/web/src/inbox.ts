@@ -380,7 +380,8 @@ function folderRow(cwd: string,choose: (cwd: string)=>unknown=showWorkspace) {
   item.append(icon('right'));return item;
 }
 // A project's sheet: what to do in the folder, without opening a thread, and its threads by state.
-let projectShown='',projectAsked='';
+let projectShown='';
+const projectAsks=new Map<string, string>(); // Request -> its folder.
 const projectSeen=new Map<string, {branch: string; count: number}>(); // Folder -> its last Git answer, shown until the next one.
 function showWorkspace(cwd: string) {
   modal('workspace',folderLabel(cwd));projectShown=cwd;
@@ -414,20 +415,24 @@ function showWorkspace(cwd: string) {
     };
   };
   pick(chosen);paintProjectGit();
-  projectAsked=rpc('changes',{project:cwd});
+  askProjectGit(cwd);
 }
+function askProjectGit(cwd: string) {projectAsks.set(rpc('changes',{project:cwd}),cwd);}
 function paintProjectGit() {
   const seen=projectSeen.get(projectShown),note=$('projectNote'),changes=$('projectChanges');
   note.replaceChildren(...seen?[icon('branch')]:[],el('span','',seen?seen.branch+(seen.count?` · ${seen.count} changed`:''):pathLabel(projectShown)));
   changes.querySelector('b')?.remove();
   if(seen?.count) changes.firstElementChild!.append(el('b','',seen.count>99?'99+':String(seen.count)));
 }
-// The answer to what the sheet asked. A folder without Git keeps its path.
+// The answer to what a sheet asked. A folder without Git keeps its path.
 function projectGit(e: BridgeEvent) {
-  if(e.id!==projectAsked) return false;
-  if(e.error) projectSeen.delete(projectShown);
-  else projectSeen.set(projectShown,{branch:branchName(e.branch!),count:e.files!.length});
-  if(sheet==='workspace') paintProjectGit();
+  const cwd=projectAsks.get(e.id!);
+  if(!cwd) return false;
+  projectAsks.delete(e.id!);
+  if(e.error) projectSeen.delete(cwd);
+  else projectSeen.set(cwd,{branch:branchName(e.branch!),count:e.files!.length});
+  if(sheet==='workspace' && cwd===projectShown) paintProjectGit();
+  else if(sheet==='threads') paintIndexGit();
   return true;
 }
 // From the first line of `git status`, such as "main...origin/main [ahead 1]".

@@ -7,6 +7,7 @@ import {claudeSetup, moveSonicHome} from './claude-sdk.ts';
 import {createCodexAuth} from './codex-runtime.ts';
 import {findFiles, listOffers, withSkills} from './composer.ts';
 import {createCursorAuth} from './cursor-auth.ts';
+import {faviconEffect} from './favicon.ts';
 import {validImage} from './format.ts';
 import {githubAnswer} from './github-cache.ts';
 import {githubAccount} from './github.ts';
@@ -293,7 +294,7 @@ const serve = Effect.gen(function*() {
   quietAfter(300);
 
   // Git, GitHub and files work in any folder: the open thread's, or the one in `project`.
-  const folderTypes=['changes','github','file','save_file','artifact'];
+  const folderTypes=['changes','github','file','save_file','artifact','project_icon'];
   const handle=(req: BridgeRequest)=>{
     const {type,epoch,id,session}=req, child=threads.selected();
     const failed=(err: unknown)=>send({kind:'error',command:type,id,epoch,session,error:(err as Error).message});
@@ -304,6 +305,7 @@ const serve = Effect.gen(function*() {
       err=>send({kind:'error',command:type,action:req.action,error:err.message}));
     const inFolder=(at: Pick<BridgeThread,'cwd' | 'isBusy'>)=>Effect.gen(function*() {
       if(type==='changes') yield* answer(countedChanges(at.cwd));
+      else if(type==='project_icon') yield* answer(faviconEffect(at.cwd));
       else if(type==='github') yield* background(githubAnswer(at,req,respond),()=>{},failed);
       else if(type==='file') yield* answer(openFileEffect(at.cwd,req));
       else if(type==='save_file') respond((yield* saveFile(at.cwd,req)));

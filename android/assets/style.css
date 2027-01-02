@@ -147,7 +147,7 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 .group-title #allAgents {width:auto;gap:4px;padding:0 10px;border-radius:var(--small);font-size:.875rem;font-weight:450}
 #allAgents b {font-weight:400;font-variant-numeric:tabular-nums}
 #allAgents svg {width:14px;height:14px}
-#projects .row,[data-view=threads] .row {font-size:1rem;font-weight:450}
+#projects .row {font-size:1rem;font-weight:450}
 #projects .folder-row {padding:0;gap:10px}
 #projects .folder-row svg,#newProject svg {color:var(--soft);width:22px;height:22px}
 #projects .folder-row svg:last-child {width:19px;height:19px}
@@ -173,10 +173,10 @@ textarea::placeholder,input::placeholder {color:var(--soft);opacity:1}
 .row>span {flex:1}
 .row small {margin-top:2px}
 .row.selected,.row.selected>svg {color:var(--accent)}
-.threads .row span,.workspace-nav .row span,.workspace-nav small,#workspace b,#model span,.path-open span,#messages :is(.tool,.operations)>span,#activity span,.metadata span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.threads .row span,#workspace b,#model span,.path-open span,#messages :is(.tool,.operations)>span,#activity span,.metadata span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .thread-details {display:flex;align-items:baseline;gap:8px;color:var(--soft);font-size:.75rem}
 .thread-details>span {flex:1}
-.thread-details>span,.workspace-nav small,[data-view=models] .row small {font: .75rem/1.5 var(--mono);color:var(--soft)}
+.thread-details>span,[data-view=models] .row small {font: .75rem/1.5 var(--mono);color:var(--soft)}
 .thread-details time {flex:none;font-variant-numeric:tabular-nums}
 .thread-state {flex:none;color:var(--accent);font-weight:500}
 .thread-state.minus {color:var(--red)}
@@ -257,7 +257,6 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
   [data-tone=working] {animation:working 1.6s linear infinite}
 }
 @keyframes working {to {rotate:360deg}}
-[data-view=threads] .section-head {padding-inline:8px}
 .thread-state:empty,.thread-state:not(:empty)+time {display:none}
 .search-field {display:flex;align-items:center;position:relative;margin-bottom:8px}
 .search-field svg {position:absolute;left:12px;width:18px;color:var(--dim);pointer-events:none}
@@ -685,7 +684,6 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 #veil.dragging #sheet,#veil.dragging #shade {transition:none}
 #grip {position:relative;min-height:64px;padding:14px 0 4px;touch-action:pan-x;user-select:none;display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:4px}
 #close {background:var(--raised)}
-[data-view=threads] #close {background:radial-gradient(circle,var(--raised) 17.5px,transparent 18.5px)}
 #grip::before {content:'';position:absolute;width:36px;height:5px;border-radius:var(--pill);top:6px;left:calc(50% - 18px);background:var(--soft);opacity:.65}
 #sheetTitle {overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:1rem;letter-spacing:-.01em;text-align:center;overflow-wrap:anywhere}
 #threadActions {overflow:auto}
@@ -700,7 +698,6 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 [data-view=options] #content:empty,#threadActions hr:has(+#threadState[hidden]:last-child) {display:none}
 .menu-back>svg:first-child {transform:rotate(180deg)}
 .sheet-close {margin-left:-4px;color:var(--dim)}
-#workspaceSettings {justify-self:end;margin-right:-4px;color:var(--dim)}
 /* A project: its name and branch, what to do there, then its threads. One height, so its tabs don't move. */
 #veil[data-view=workspace] #sheet {height:min(96%,640px)}
 [data-view=workspace] #grip {grid-template-columns:minmax(0,1fr) 44px 44px;gap:0 4px;align-items:center;padding:20px 0 6px}
@@ -842,24 +839,60 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 .preview-link {font-size:.8125rem}
 #content>.preview-link {margin-left:-8px;padding-inline:8px;gap:4px}
 #content>.preview-link svg {width:16px;transform:rotate(180deg)}
-#veil:is([data-view=folders],[data-view=models],[data-view=changes],[data-view=artifacts]) #content,#veil[data-view=agents] #content:has(.search-field),#veil[data-view=threads] #content:has(.search-field) {height:min(65vh,540px)}
+#veil:is([data-view=folders],[data-view=models],[data-view=changes],[data-view=artifacts]) #content,#veil[data-view=agents] #content:has(.search-field) {height:min(65vh,540px)}
 #veil[data-view=folders] #content {display:flex;flex-direction:column}
 #veil[data-view=models] #content {height:min(74vh,680px)}
 #content .path-input,.path-open {flex:none}
 .dirs {flex:1;min-height:60px}
 .dirs .row {min-height:48px}
 
-/* Workspaces uses the Inbox gutters, with room for a full-row selection. */
-[data-view=threads] #content {margin-inline:-8px}
-[data-view=threads] .row {padding:9px 8px;gap:10px;min-height:48px}
-[data-view=threads] .row>svg:first-child {width:22px;height:22px;color:var(--soft)}
-[data-view=threads] .row.selected {background:var(--panel);color:var(--ink)}
-[data-view=threads] .group-title {margin:8px 8px 0;border-top:1px solid var(--line)}
-[data-view=threads] .threads:has(.search-field) {min-height:100%}
-[data-view=threads] .search-field {position:sticky;top:0;z-index:1;background:var(--sheet);padding:4px 8px 8px;margin:0}
-[data-view=threads] .search-field svg {left:20px}
-[data-view=threads] .search-field input {border-radius:var(--pill)}
-[data-view=threads] .threads .row {scroll-margin-top:56px}
+/* Every project's threads in one list. The rail jumps to a project and follows the list. */
+#veil[data-view=threads] #sheet {height:min(88%,680px);padding-inline:0}
+[data-view=threads] #grip {min-height:0;padding:20px 8px 10px 12px;display:flex;border-bottom:1px solid var(--line)}
+[data-view=threads] #sheetTitle {position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+[data-view=threads] #close {margin:0;background:none}
+#threadSearch {flex:1;margin:0}
+#threadSearch input {min-height:44px;border-radius:var(--pill);background:var(--raised)}
+[data-view=threads] #content {flex:1;display:flex;padding:0;overflow:hidden;margin-bottom:calc(-1*max(12px,env(safe-area-inset-bottom)))}
+.rail {flex:none;width:60px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0 max(12px,env(safe-area-inset-bottom));border-right:1px solid var(--line);overflow:hidden auto;scrollbar-width:none}
+.rail button {flex:none;width:60px;min-height:48px;padding:0;border-radius:0}
+.rail button>svg {width:22px;height:22px;color:var(--dim)}
+.rail .last {margin-top:auto}
+.index {position:relative;flex:1;padding:0 6px max(12px,env(safe-area-inset-bottom))}
+.index>section:last-child {min-height:100%}
+.index .row {padding:6px 8px;gap:12px;min-height:48px;font-size:.9375rem;font-weight:450}
+.index .row.selected {background:var(--raised);color:var(--ink)}
+.index .row.selected>svg:last-child {color:var(--accent)}
+.index time {flex:none;font-size:.8125rem;font-weight:400;color:var(--soft);font-variant-numeric:tabular-nums}
+.index .thread-details {margin:0;font-size:.8125rem;justify-content:flex-start}
+.index .thread-details>span {flex:0 1 auto}
+.index .thread-details:not(:has(>span)):has(>.thread-state:empty) {display:none}
+.index .thread-state[data-run=Review] {color:var(--review)}
+.index .thread-state[data-run=Running] {color:var(--working)}
+.index .thread-state[data-run=Finished] {color:var(--done)}
+.index .row>.agent-mark:not(.agent-cluster) {width:30px;height:30px;border-radius:9px;background:var(--raised)}
+.index .fold-row>.agent-mark:not(.agent-cluster) {width:22px;height:22px;border-radius:7px}
+.index .row>.agent-cluster {margin-inline:2px}
+.index .section-head {padding:0 8px;min-height:48px;gap:12px}
+.index .section-head svg:first-child {margin:0 3px}
+.index>section>.notice {padding-inline:8px}
+.project-head {position:sticky;top:0;z-index:1;display:flex;align-items:center;background:var(--sheet);padding:4px 0 2px}
+.project-head>button:first-child {flex:1;justify-content:flex-start;gap:12px;padding:4px 8px;text-align:left}
+.project-head>button:last-child {flex:none;width:44px;padding:0;border-radius:50%;color:var(--dim)}
+.project-head b {display:block;font-size:1rem;letter-spacing:-.02em;line-height:1.3}
+.project-head small {font:.75rem/1.5 var(--mono);color:var(--soft)}
+.project-head :is(b,small) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A project's favicon, or the start of its name. Favicons are drawn for light browser tabs, so theirs is light in both themes. */
+.project-face {position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--raised);color:var(--dim);font-size:.9375rem;font-weight:600;letter-spacing:-.02em}
+.project-face.icon {background:#fff;box-shadow:inset 0 0 0 1px #0000001a}
+.project-face img {width:65%;height:65%;object-fit:contain}
+.project-head .project-face {width:28px;height:28px;border-radius:8px;font-size:.75rem}
+[aria-current]>.project-face {box-shadow:0 0 0 2px var(--sheet),0 0 0 4px var(--ink);color:var(--ink)}
+.project-face[data-run]::after {content:'';position:absolute;right:-4px;bottom:-4px;width:12px;height:12px;border:2px solid var(--sheet);border-radius:50%;background:var(--tone)}
+[data-run=review] {--tone:var(--review)}
+[data-run=failed] {--tone:var(--failed)}
+[data-run=working] {--tone:var(--working)}
+[data-run=done] {--tone:var(--done)}
 
 /* A message slides out from behind the composer and makes room for itself.
    Its lower edge, --tuck, stays behind. */

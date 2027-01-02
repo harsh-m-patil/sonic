@@ -301,7 +301,7 @@ function modal(id: string, title: string) {
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
   const deeper=id==='call'; // Its button goes back instead.
   $('close').setAttribute('aria-label',deeper?'Back':'Close');$('close').querySelector('use')!.setAttribute('href',deeper?'#right':'#cross');
-  $('workspaceSettings').hidden=id!=='threads';
+  $('threadSearch')?.remove();
   $('projectPin').hidden=$('projectNote').hidden=id!=='workspace';
   grip.hidden=id==='quick' || id==='options';$('threadActions').hidden=id!=='options';
   panel.replaceChildren();panel.scrollTop=0;
@@ -346,7 +346,7 @@ function resetDrag() {
   drawer.style.transform='';shade.style.opacity='';
 }
 grip.onpointerdown=e=>{
-  if(!sheet || drag || e.button!==0 || !e.isPrimary || (e.target as Element).closest('button') || matchMedia('(min-width: 740px)').matches) return;
+  if(!sheet || drag || e.button!==0 || !e.isPrimary || (e.target as Element).closest('button,label') || matchMedia('(min-width: 740px)').matches) return;
   const rect=drawer.getBoundingClientRect();
   const offset=rect.bottom-veil.getBoundingClientRect().bottom;
   if(spring) {cancelAnimationFrame(spring);spring=null;}
@@ -462,6 +462,7 @@ function switchRuntime(next: string, quiet=false) {
   if(!quiet) toast(next==='termux'?'Switched to Termux. Finish setup, then connect.':'Switched to bundled tools.');
   if(next==='bundled') $('connect').click();
 }
+const settingsLabel=()=>standalone()?'Sonic settings and providers':'Sonic settings and runtime';
 function applyRuntimeUI() {
   if(!embedded) return;
   const stand=standalone();
@@ -472,8 +473,7 @@ function applyRuntimeUI() {
   $('settings').textContent=stand?'Manage providers':'Appearance';
   $('settings').onclick=stand?manageProvider:()=>{modal('appearance','Appearance');panel.append(appearanceOptions());};
   $('settings').hidden=false;
-  const settingsLabel=stand?'Sonic settings and providers':'Sonic settings and runtime';
-  for(const id of ['disconnect','workspaceSettings']) $(id).setAttribute('aria-label',settingsLabel);
+  $('disconnect').setAttribute('aria-label',settingsLabel());
   $('disconnect').classList.toggle('settings-link',stand);
   if(stand && !$('disconnect').querySelector('span')) $('disconnect').append(el('span','','Settings'));
   else if(!stand) $('disconnect').querySelector('span')?.remove();
@@ -644,7 +644,7 @@ function agySignIn() {
     button('Open browser',()=>{Device.copy(agyLogin!.url!);if(Device.openUrl) Device.openUrl(agyLogin!.url!);},'secondary'),
     button('Cancel sign-in',()=>agyAuth('cancel'),'secondary')];
 }
-$('disconnect').onclick=$('workspaceSettings').onclick=()=>openSettings();
+$('disconnect').onclick=()=>openSettings();
 function saveThread(title?: string) {
   const thread=current!;
   if(!thread.title && title) thread.title=title.trim().replace(/\s+/g,' ').slice(0,80);
@@ -701,12 +701,12 @@ function setRun(session: string, status?: string | null, result: string | null=n
   for(const label of document.querySelectorAll<HTMLElement>('.thread-state')) {
     if(label.dataset.session===session) {
       label.textContent=thread?threadStatus(thread):status || '';
-      label.classList.toggle('minus',thread?.result==='Failed');
+      label.classList.toggle('minus',thread?.result==='Failed');label.dataset.run=runs.get(session) || thread?.result || '';
       if(thread) label.closest('.row')!.firstElementChild!.replaceWith(threadIcon(thread));
     }
   }
   for(const fold of document.querySelectorAll<HTMLElement>('.fold')) fold.refreshFold?.();
-  updateMenu();
+  paintRail();updateMenu();
   if(!$('projects').hidden) updateInbox();
 }
 function updateMenu() {
@@ -885,21 +885,7 @@ $('more').onclick=()=>{
   $('new').focus({preventScroll:true});
 };
 $('new').onclick=()=>openThread({cwd:current!.cwd,session:uuid()});
-$('menu').onclick=()=>{
-  modal('threads','Workspaces');
-  const nav=el('nav','workspace-nav'),cwd=current!.cwd;
-  const inbox=row('panel','Inbox','',projects);
-  const folder=row(pinned.has(cwd)?'projectIcon':'folder',base(cwd),pathLabel(cwd),()=>showWorkspace(cwd));
-  inbox.append(icon('right'));folder.append(icon('right'));
-  nav.append(inbox,folder,row('addFolder','Open another folder','',()=>browse()));
-  const heading=el('div','line group-title'),rows=el('div');
-  heading.append(el('h2','','Recent threads'));
-  historyRows(rows);
-  panel.append(nav,heading,rows);
-  // Keep results above the software keyboard even when only one row matches.
-  const search=rows.querySelector('input');
-  if(search) search.onfocus=()=>rows.scrollIntoView({block:'start'});
-};
+$('menu').onclick=showIndex;
 $('artifacts').onclick=openFiles;
 paintWork();
 const FAVORITES_KEY='favoriteModels';
@@ -1620,6 +1606,7 @@ window.receive=e=>{
   if(e.kind==='custom_widgets') return refreshSettings('widgets');
   if(e.kind==='render' || e.kind==='error' && e.command==='render') return visualResult(e);
   if(e.kind==='picture') return visualResult(e);
+  if(e.kind==='project_icon' || e.kind==='error' && e.command==='project_icon') return projectIconResult(e);
   if(e.kind==='attachment' && e.epoch===TERMINAL_PASTE) return pasteTerminal(e);
   if(e.kind==='attachment' && e.epoch!<0) return inboxDictation(e);
   if(e.kind==='dictation') return dictationEvent(e);
@@ -1653,7 +1640,7 @@ window.receive=e=>{
       clearTimeout(startupTimer);stage='offline';runs.clear();requests.clear();syncThought();leaveDictation();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
       log.replaceChildren();draft.value='';tools.reset();steering.clear();importing=false;pendingImages=[];setImages([]);
       $('setup').classList.remove('reconnecting');
-      creating=null;codexLogin=agyLogin=null;
+      creating=null;codexLogin=agyLogin=null;iconsAsked.clear();projectAsks.clear();
       cursorAuthSnapshot=null;cursorAuthFlowId=null;cursorAuthUrl=lastAutoOpenedCursorUrl='';
       if(standalone()) {
         // A key change restarts the runtime natively; don't start a second connection.

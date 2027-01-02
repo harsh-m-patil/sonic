@@ -25,7 +25,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
   $('problem').scrollIntoView = () => {};
   const Device = {
     // The ring's background requests are kept apart from what the user asked for.
-    send: line => {const request=JSON.parse(line);(['harness_status','preload','agents_off'].includes(request.type)?checks:request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
+    send: line => {const request=JSON.parse(line);(['harness_status','preload','agents_off','project_icon'].includes(request.type)?checks:request.passive?rings:sent).push(request)}, copy: text => copied.push(text),
     notifications:()=>sent.push({type:'notifications'}),settings:()=>sent.push({type:'settings'}),
     html:(...args)=>sent.push({type:'nativeHTML',args}),
     diagram:(...args)=>sent.push({type:'nativeDiagram',args}),
@@ -274,7 +274,7 @@ test('provider changes wait for all active tasks including background approvals'
   manage.click();assert.equal(native.dialogs,0);assert.match($('toast').textContent,/tasks/);
   emit('idle');manage.click();assert.equal(native.dialogs,0);
   emit('idle',{session:'other'});manage.click();assert.equal(native.dialogs,1);
-  assert.equal(sent.at(-1).type,'prompt');
+  assert.equal(sent.findLast(e=>e.type!=='changes').type,'prompt');
 });
 
 test('appearance follows the system unless overridden and persists across screens',()=>{
@@ -372,27 +372,57 @@ test('settings asks for a missing provider and shows what the bundled runtime ca
   assert.equal(ready.$('preferences').querySelector('.settings-todo'),null);
 });
 
-test('workspace drawer links to the current folder, folder picker and Inbox and keeps search live',()=>{
+test('the sheet behind a thread lists every project, follows its rail and keeps search live',()=>{
   const threads=Array.from({length:7},(_,i)=>({session:String(i),cwd:home+'/repo'+i,title:'Task '+i,time:Date.now()}));
+  threads.push({session:'old',cwd:home+'/repo1',title:'Done long ago',time:Date.now(),settledAt:Date.now()});
   const {$,emit,sent}=app(threads);
   emit('connected',{home,live:threads[0],runs:{5:false}});emit('ready');
-  const nav=()=>$('content').querySelectorAll('.workspace-nav button');
-  $('menu').click();
-  assert.equal($('content').querySelector('[aria-current=true] small span').textContent,'~/repo0');
-  const search=$('content').querySelector('input');
-  let aligned;
-  $('content').querySelector('.threads').scrollIntoView=({block})=>{aligned=block;};
-  search.onfocus();assert.equal(aligned,'start');
-  search.value='repo5';search.oninput();
-  assert.equal($('content').querySelectorAll('.threads .row').length,1);
+  const open=()=>{if($('veil').dataset.view==='threads') $('close').click();$('menu').click();};
+  const rail=name=>[...$('content').querySelectorAll('.rail button')].find(item=>item.getAttribute('aria-label').startsWith(name));
+  const rows=()=>$('content').querySelectorAll('.threads .row');
+  open();
+  assert.equal($('content').querySelectorAll('.index section').length,7);assert.equal(rows().length,7);
+  assert.match($('content').querySelector('.row[aria-current=true]').textContent,/Task 0/);
+  assert.equal($('content').querySelector('.rail [aria-current]').dataset.cwd,home+'/repo0');
+  // Only the project in view is asked for its branch.
+  assert.deepEqual(sent.filter(e=>e.type==='changes' && e.project).map(e=>e.project),[home+'/repo0']);
+  emit('changes',{id:sent.findLast(e=>e.type==='changes').id,branch:'main...origin/main',files:[{path:'a'}]});
+  assert.equal($('content').querySelector('.project-head small').textContent,'1 changed · main');
+  rail('repo1').click();assert.equal($('content').querySelector('.rail [aria-current]').dataset.cwd,home+'/repo1');
+  assert.equal(sent.at(-1).project,home+'/repo1');
+  const shelf=()=>$('content').querySelector('.shelf');
+  assert.equal(shelf().textContent,'Settled 1');shelf().click();assert.equal(rows().length,8);assert.equal(shelf().getAttribute('aria-expanded'),'true');
+  shelf().click();assert.equal(rows().length,7);
+  const search=$('threadSearch').querySelector('input');
+  search.value='repo5';search.oninput();assert.equal(rows().length,1);
   emit('approval',{session:'5',body:'echo private'});
   assert.equal($('content').querySelector('.thread-state').textContent,'Review');
+  assert.equal(rail('repo5').getAttribute('aria-label'),'repo5, needs approval');
   assert.equal(search.value,'repo5');
-  nav()[1].click();assert.equal($('veil').dataset.view,'workspace');
-  assert.equal($('content').querySelectorAll('.threads .row').length,1);
-  assert.match($('content').textContent,/Task 0/);
-  $('close').click();$('menu').click();nav()[2].click();assert.equal(sent.at(-1).type,'browse');
-  $('close').click();$('menu').click();nav()[0].click();assert(!$('projects').hidden);
+  search.value='nothing';search.oninput();assert.match($('content').textContent,/No matches/);
+  rail('repo2').click();assert.equal(search.value,'');assert.equal(rows().length,7);
+  $('content').querySelector('.project-head button').click();
+  assert.equal($('veil').dataset.view,'workspace');assert.equal($('threadSearch'),null);assert.match($('content').textContent,/Task 0/);
+  open();rail('Open another folder').click();assert.equal(sent.at(-1).type,'browse');
+  open();$('content').querySelector('.project-head button:last-child').click();assert.equal($('projectTitle').textContent,'repo0');
+  open();rail('Inbox').click();assert(!$('projects').hidden);
+});
+
+test('projects show their favicon, kept for the next launch, or the start of their name',()=>{
+  const threads=['site','notes'].map(name=>({session:name,cwd:home+'/'+name,title:name,time:Date.now()})),icon='data:image/svg+xml;base64,PHN2Zy8+';
+  const {$,emit,checks,local}=app(threads);
+  emit('connected',{home,live:threads[0]});emit('ready');$('menu').click();
+  const faces=name=>[...$('content').querySelectorAll('.project-face')].filter(face=>face.dataset.cwd===home+'/'+name);
+  const asked=()=>checks.filter(e=>e.type==='project_icon');
+  assert.deepEqual(asked().map(e=>e.project).sort(),[home+'/notes',home+'/site']);
+  const answer=(name,value)=>emit('project_icon',{id:asked().find(e=>e.project===home+'/'+name).id,icon:value});
+  answer('site',icon);answer('notes','');
+  assert.deepEqual(faces('site').map(face=>face.querySelector('img').getAttribute('src')),[icon,icon]);
+  assert.deepEqual(faces('notes').map(face=>face.textContent),['no','no']);
+  $('close').click();$('menu').click();assert.equal(asked().length,2);
+  const again=app(threads,false,local);again.emit('connected',{home,live:threads[0]});again.emit('ready');again.$('menu').click();
+  const image=again.$('content').querySelector('.project-face img');assert.equal(image.getAttribute('src'),icon);
+  image.onerror();assert.equal(again.$('content').querySelector('.project-face').textContent,'si');
 });
 
 test('inbox cards track live approvals, completed replies and failures without switching threads',()=>{
@@ -3215,7 +3245,7 @@ test('losing Termux while a sign-in starts offers to sign in again',()=>{
   for(const [harness,name] of [['codex','Codex'],['antigravity','Antigravity']]) {
     const {$,emit,sent}=app([],false,undefined,{},{termux:()=>{}});
     const labels=()=>[...$('preferences').querySelectorAll('button')].map(b=>b.textContent);
-    const open=()=>{$('workspaceSettings').click();$('preferences').querySelector('[data-view=agents]').click();$('preferences').querySelector(`[data-view=${harness}]`).click();};
+    const open=()=>{$('disconnect').click();$('preferences').querySelector('[data-view=agents]').click();$('preferences').querySelector(`[data-view=${harness}]`).click();};
     emit('connected',{home});emit('harness_status',{harness,state:'signed_out'});
     open();
     [...$('preferences').querySelectorAll('button')].find(b=>b.textContent==='Sign in to '+name).click();
