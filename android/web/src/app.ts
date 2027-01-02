@@ -1592,6 +1592,7 @@ function problem(e: BridgeEvent) {
   if(e.command==='file') return fileResult(e);
   if(e.command==='save_file') return saveResult(e);
   if(e.command==='undo_turn') return turnResult(e);
+  if(e.command==='turn_file') return void reviewFile(e);
   if(e.command==='context') return contextResult(e);
   if(e.command==='commands') return offersResult(e);
   if(e.command==='files') return filesResult(e);
@@ -1826,6 +1827,7 @@ window.receive=e=>{
       else if(filesOpen() || changesOpen()) toast('Needs your approval','blocked',['Review',()=>{close();returnToPage({chat:true,repo:false,top:scroller.scrollTop});}]);break;
     case 'turn':showTurn(e as unknown as TurnChange);break;
     case 'undo_turn':turnResult(e);break;
+    case 'turn_file':reviewFile(e);break;
     case 'steered':steering.delete(e.id!);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'thought':muse(e.body!);break;

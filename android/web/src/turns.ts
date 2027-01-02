@@ -1,5 +1,5 @@
 'use strict';
-// Under a finished reply: how many files its turn changed, and a way to undo that.
+// Under a finished reply: the files its turn changed, and a way to undo that.
 interface TurnChange {turn: string; title: string; latest: boolean; committed: boolean; files: {path: string; status: string; added?: number; deleted?: number}[]; count: number}
 let turnCard: HTMLElement | null=null;
 const turnAsks=new Map<string, {turn: string; redo: boolean}>();
@@ -8,14 +8,43 @@ function showTurn(turn?: TurnChange | null) {
   dropTurn();
   if(!turn || isBusy()) return;
   const sum=(key: 'added' | 'deleted')=>turn.files.reduce((total,file)=>total+(file[key] || 0),0);
-  const card=el('div','turn-card line'),label=el('span','',(turn.latest?'':`“${turn.title}” · `)+plural(turn.count,'file')+' changed'),undo=button('',()=>confirmUndo(turn),'');
+  const card=el('div','turn-card'),head=el('div','line'),label=el('span','',(turn.latest?'':`“${turn.title}” · `)+plural(turn.count,'file')+' changed'),undo=button('',()=>confirmUndo(turn),'');
   undo.append(icon('undoIcon'),el('span','','Undo'));undo.setAttribute('aria-label','Undo these file changes');
-  card.append(label);
+  head.append(label);
   if(turn.count===turn.files.length) {
-    if(sum('added')) card.append(el('span','plus','+'+sum('added')));
-    if(sum('deleted')) card.append(el('span','minus','−'+sum('deleted')));
+    if(sum('added')) head.append(el('span','plus','+'+sum('added')));
+    if(sum('deleted')) head.append(el('span','minus','−'+sum('deleted')));
   }
-  card.append(undo);turnCard=add(card);
+  head.append(undo);card.append(head,turnList(turn));turnCard=add(card);
+}
+// A few files at first, so that a large turn doesn't bury the reply.
+function turnList(turn: TurnChange) {
+  const {files,count}=turn,list=el('ul'),row=(file: TurnChange['files'][number])=>{
+    const item=el('li'),open=button('',()=>showTurnFiles(turn,file.path),'line'),name=el('span','',file.path),lines=lineCounts(file);
+    open.append(name);
+    if(file.status==='A') open.append(el('small','','New'));
+    if(file.status==='D') open.append(el('small','','Deleted'));
+    if(lines) open.append(lines);
+    item.append(open);
+    return item;
+  };
+  list.append(...files.slice(0,files.length>6?5:6).map(row));
+  const hidden=files.slice(list.children.length);
+  const rest=()=>{if(count>files.length) list.append(el('li','line',`And ${plural(count-files.length,'more file')}.`));};
+  if(!hidden.length) rest();
+  else {
+    const more=el('li'),show=button(`Show ${plural(hidden.length,'more file')}`,()=>{more.remove();list.append(...hidden.map(row));rest();},'more');
+    more.append(show);list.append(more);
+  }
+  return list;
+}
+// What the turn itself changed, which the last commit can't tell: a list to scroll, opened at the chosen file.
+function showTurnFiles({turn,title,files}: TurnChange,path: string) {
+  const at=files.findIndex(file=>file.path===path);
+  openReview({title,onOpen:()=>{},
+    files:files.map(file=>({key:file.path,name:file.path,message:picture(file.path)?'Images aren’t shown here.':''})),
+    load:file=>rpc('turn_file',{turn,path:file.key}),
+    drawn:view=>{if(at) opened!.at=view.jump(at);}});
 }
 function confirmUndo(turn: TurnChange) {
   modal('undo','Undo file changes?');

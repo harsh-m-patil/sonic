@@ -435,6 +435,7 @@ const serve = Effect.gen(function*() {
       else if(type==='commands') yield* answer(listOffers(child));
       else if(type==='files') yield* answer(findFiles(child,req.query));
       else if(folderTypes.includes(type)) yield* inFolder({cwd:child.cwd,isBusy:()=>busyIn(child.cwd)});
+      else if(type==='turn_file') yield* answer(child.turns.file(req.turn,req.path));
       else if(type==='undo_turn') {
         if(busyIn(child.cwd)) return yield* fail('Wait for the agents in this project to finish.');
         yield* answer(req.redo ? child.turns.redo(req.turn) : child.turns.undo(req.turn));
