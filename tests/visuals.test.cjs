@@ -20,9 +20,11 @@ function runtime(t) {
     part('const formats', '// Every file in the project')+read('format.ts').split('const maxImageChars')[0]+
     `const subagentTitle=String;`+subagent.slice(subagent.indexOf('function untilAborted'), subagent.indexOf('// Everything subagents add'))+
     read('renders.ts').replace("'use strict';", '')+';({renderTools,loadRender:id=>Effect.runSync(loadRender(id)),previews,previewDone,tool,result})';
-  const api = vm.runInNewContext(code, {require, process: {env: {HOME: home}}, Buffer, setTimeout, clearTimeout, console, Promise, AbortSignal});
-  const call = (name, args, signal) => api.renderTools(home).find(x => x.name === name).call(args, signal);
-  return {...api, home, call};
+  const api = vm.runInNewContext(code, {require, process: {env: {HOME: home}}, Buffer, setTimeout, clearTimeout, console, Promise, AbortSignal, URL});
+  const asks = [], consent = {allow: true};
+  const allow = async url => {asks.push(url);return consent.allow;};
+  const call = (name, args, signal) => api.renderTools(home, allow).find(x => x.name === name).call(args, signal);
+  return {...api, home, call, asks, consent};
 }
 
 test('html_render snapshots a file, embeds its pictures and names the snapshot', async t => {
@@ -67,6 +69,28 @@ test('html_preview returns the screenshot, size and console from the app', async
   assert((await stopped).isError);
   previews.send = event => setImmediate(() => previewDone({id: event.id, error: 'The page crashed the browser.'}));
   assert.match((await call('html_preview', {html: 'x'})).content[0].text, /crashed/);
+});
+
+test('html_preview loads a website, asking first unless it is on this phone', async t => {
+  const {call, previews, previewDone, tool, asks, consent} = runtime(t), asked = [];
+  previews.send = event => {
+    asked.push(event);
+    setImmediate(() => previewDone({id: event.id, width: 360, height: 5200, pageWidth: 360, console: [], image: 'aGk='}));
+  };
+  const {isError, content} = await call('html_preview', {url: 'https://example.com'});
+  assert.equal(isError, false, content[0].text);assert.equal(asked[0].url, 'https://example.com/');assert(!('html' in asked[0]));
+  assert.match(content[0].text, /5200 px tall.*only the top 2000 px/);assert.equal(content[1].data, 'aGk=');
+  for (const url of ['http://example.com', 'file:///etc/hosts', 'javascript:1', 'example.com', 7])
+    assert.match((await call('html_preview', {url})).content[0].text, /https/);
+  assert.match((await call('html_preview', {url: 'https://example.com', html: 'x'})).content[0].text, /only one/);
+  assert.equal(asked.length, 1);assert.deepEqual(asks, ['https://example.com/']);
+  // A server on this phone needs no approval, and may use plain HTTP.
+  for (const url of ['http://localhost:3000/a', 'http://127.0.0.1:8080/']) assert.equal((await call('html_preview', {url})).isError, false);
+  assert.equal(asks.length, 1);assert.equal(asked.length, 3);
+  consent.allow = false;
+  assert.match((await call('html_preview', {url: 'https://example.com/?q=secret'})).content[0].text, /not approved/);
+  assert.equal(asked.length, 3);
+  assert.equal(tool('1', 'mcp__sonic__html_preview', {url: 'https://example.com'}).label, 'https://example.com');
 });
 
 test('every harness spelling of html_render becomes the same row', t => {

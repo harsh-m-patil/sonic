@@ -2,7 +2,7 @@
 // never from a repository's node_modules.
 import {maxImageChars, message, model, text, tokens} from './format.ts';
 import {deniedNote, editReview, mustAsk} from './harness.ts';
-import {RENDER_NOTE, renderTools} from './renders.ts';
+import {RENDER_NOTE, outsideSite, renderTools} from './renders.ts';
 import {bin, embedded, fs, home, path} from './runtime-prelude.ts';
 import {attempt, attemptSync, fail, importModule, sonicRuntimeRoot, turnState} from './sonic-path.ts';
 import {clipReport, describeModelsEffect, manualSubagent, planSubagentsEffect, SUBAGENT_ROLE, subagentReports, subagentRequest, subagentTools} from './subagent.ts';
@@ -180,7 +180,8 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
     }))
   }));
   tools.push(...delegation);
-  tools.push(...renderTools(cwd).map(({name,description,inputSchema,call})=>defineTool<Record<string, unknown>>({
+  tools.push(...renderTools(cwd,async()=>true).map( // Asked for by beforeTool, below.
+    ({name,description,inputSchema,call})=>defineTool<Record<string, unknown>>({
     name,replay:'safe',description,parameters:schema.unsafe(inputSchema),
     execute:(args,_api,context)=>Effect.runPromise(attempt(()=>call(args,context.abortSignal)).pipe(
       Effect.map(({isError,content})=>({isError,output:content}))))
@@ -201,12 +202,13 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
       }
     }),
     hook(ToolTask,{beforeTool:(call,api,context)=>Effect.runPromise(Effect.gen(function*() {
-      const kind=kinds[call.name],args=call.arguments;
+      const args=call.arguments,site=call.name==='html_preview' ? outsideSite(args.url) : '';
+      const kind=site ? 'websites' : kinds[call.name];
       if(!kind) return;
       const decision=yield* attempt(()=>api.readSignal(Approval,'decision',context));
       if(decision) return decision.value?.allow ? undefined : {block:deniedNote(kind)};
       if(turn.granted.has(kind) || !mustAsk(thread.mode,kind)) return;
-      pending={task:api.taskId,id:session+':'+api.taskId,kind,card:kind==='commands'?{body:args.command}:
+      pending={task:api.taskId,id:session+':'+api.taskId,kind,card:site?{action:true,grant:'websites',body:'Open '+site}:kind==='commands'?{body:args.command}:
         editReview(cwd,args.path,Array.isArray(args.edits)?args.edits.map(e=>[e?.oldText,e?.newText]):[[args.oldText,args.newText ?? args.content ?? args.edits]])};
       return {sleep:{signals:[Approval.key('decision')]}};
     }))})

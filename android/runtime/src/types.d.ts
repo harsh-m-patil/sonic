@@ -34,6 +34,8 @@ interface SonicTool {
 interface SonicThread {
   cwd: string; session: string; harness?: HarnessId; mode: ApprovalMode;
   approvals?: string; tools: SonicTool[]; note: string; watched?: () => boolean;
+  /** Asks the user, if the mode calls for it, before a tool opens a website. Set by the harness. */
+  confirmSite?: (url: string, signal?: AbortSignal) => Promise<boolean>;
 }
 
 // Claude, Codex and Antigravity list rows. OpenCode and Pi break the total down by size.

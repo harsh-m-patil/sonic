@@ -7,8 +7,8 @@ TOOLS=${TOOLS:-$ROOT/build/tools}
 ANDROID_JAR=${ANDROID_JAR:-$ROOT/build/android.jar}
 APP=$ROOT/android
 OUT=$ROOT/Sonic.apk
-VERSION=0.9.0
-CODE=16
+VERSION=0.10.0
+CODE=17
 MANIFEST=$APP/AndroidManifest.xml
 STAGE=$(mktemp -d "$ROOT/build/apk.XXXXXX")
 trap 'rm -rf -- "$STAGE"' EXIT

@@ -71,9 +71,10 @@ export const resolveHarness = (dir: string, session: string, requested: string |
 const APPROVAL_MODES: (string | undefined)[] = ['ask', 'edits', 'auto', 'full'];
 export const approvalMode = (mode: string | undefined, harness: string): string =>
   !APPROVAL_MODES.includes(mode) || mode === 'auto' && harness !== 'claude' ? 'edits' : mode as string;
-// Work is 'commands', 'edits' or 'actions', which is anything else a harness asks about.
-export const mustAsk = (mode: string, kind: string): boolean => mode === 'ask' || mode !== 'full' && kind === 'commands';
-export const deniedNote = (kind: string): string => ({commands: 'Command', edits: 'Edit'}[kind] || 'Action')+' not approved. Do not retry it.';
+// Work is 'commands', 'edits', 'websites' or 'actions', which is anything else a harness asks about.
+// An address can carry data out, so accepting edits doesn't cover websites. Auto leaves them to Claude.
+export const mustAsk = (mode: string, kind: string): boolean => mode === 'ask' || mode !== 'full' && (kind === 'commands' || kind === 'websites' && mode !== 'auto');
+export const deniedNote = (kind: string): string => ({commands: 'Command', edits: 'Edit', websites: 'Website'}[kind] || 'Action')+' not approved. Do not retry it.';
 
 export const saveMode = (dir: string, thread: BridgeThread, mode: string) => Effect.gen(function*() {
   yield* writeMeta(dir, thread.session, {...(yield* readMeta(dir, thread.session)), approvals: mode});

@@ -225,11 +225,12 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
   function approvalCard({kind, toolCallId, ...request}: CursorApprovalRequest): CursorApprovalCard {
     if (kind === 'shell') return {body: request.command};
     if (kind === 'write') return editReview(cwd, request.path, String(request.diff || ''));
+    if (kind === 'website') return {action: true, grant: 'websites', body: 'Open '+request.path};
     if (kind === 'delete') return {...editReview(cwd, request.path, []), title: 'Delete '+path.basename(request.path!)};
     return {action: true, grant: 'other actions', body: kind+': '+(request.path || JSON.stringify(request).slice(0, 2000))};
   }
   const askApproval = (request: CursorApprovalRequest, signal?: AbortSignal) => Effect.suspend((): Effect.Effect<CursorApprovalDecision> => {
-    const kind = ({shell: 'commands', write: 'edits', delete: 'edits'} as Partial<Record<string, string>>)[request.kind] || 'actions';
+    const kind = ({shell: 'commands', write: 'edits', delete: 'edits', website: 'websites'} as Partial<Record<string, string>>)[request.kind] || 'actions';
     if (turn.granted.has(kind) || !mustAsk(thread.mode, kind)) return Effect.succeed({kind: 'approved'});
     if (turn.stopping || closing) return Effect.succeed({kind: 'rejected', reason: deniedNote(kind)});
     return Effect.callback<CursorApprovalDecision>(resume => {
@@ -241,6 +242,8 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
   });
   const toolApproval = () => (request: CursorApprovalRequest, {signal}: {signal?: AbortSignal} = {}): Promise<CursorApprovalDecision> =>
     Effect.runPromise(askApproval(request, signal));
+
+  thread.confirmSite = async (url, signal) => (await toolApproval()({kind: 'website', path: url}, {signal})).kind === 'approved';
 
   const listModels = listCursorModels(Cursor, apiKey);
 

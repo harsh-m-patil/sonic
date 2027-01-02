@@ -4,7 +4,7 @@
 
 import {deniedNote, editReview, mustAsk, readMeta, writeMeta} from './harness.ts';
 import {opencodeRuntime, shared, subscribeOpencodeSession, opencodeServer} from './opencode-runtime.ts';
-import {path} from './runtime-prelude.ts';
+import {path, randomUUID} from './runtime-prelude.ts';
 import {approvalQueue, attempt, fail, trapped, inScope, threadLock, turnState} from './sonic-path.ts';
 import {SUBAGENT_WAIT, subagentEndpoint} from './subagent.ts';
 
@@ -175,7 +175,8 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
 
   const approvals = approvalQueue<OpencodeApproval>(({id, body, title, action, grant}) =>
     emit({kind: 'approval', id, body, ...(title && {title}), ...(action && {action, grant})}));
-  const reply = ({sessionID, requestID, kind}: OpencodeRequestRef, allow: boolean) => Effect.gen(function*() {
+  const reply = ({sessionID, requestID, kind, resolve}: OpencodeRequestRef, allow: boolean) => Effect.gen(function*() {
+    if (resolve) return resolve(allow); // Sonic's own question, which OpenCode never saw.
     const client = yield* attempt(async () => connect());
     // Saved grants would outlive the task, so only ever allow this call.
     yield* attempt(() => client.permission.reply({sessionID, requestID, decision: allow ? 'once' : 'reject',
@@ -189,7 +190,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     if (!turn.busy) return;
     const aborted = turn.end();
     sent = compacting = false;
-    approvals.drain();
+    for (const item of approvals.drain()) item.resolve?.(false);
     if (turnTokens) emit({kind: 'answer', body: '', tokens: turnTokens});
     threadTokens += turnTokens;
     turnTokens = 0;
@@ -257,6 +258,14 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
         [[input?.oldString, input?.newString ?? input?.content ?? files]]) :
       {action: true, grant: 'other actions', body: action+': '+files})});
   });
+
+  thread.confirmSite = async url => {
+    if (turn.stopping || closing) return false;
+    if (turn.granted.has('websites') || !mustAsk(thread.mode, 'websites')) return true;
+    const requestID = randomUUID();
+    return new Promise<boolean>(resolve => approvals.add({sessionID: opencodeSessionId!, requestID, kind: 'websites', id: session+':'+requestID,
+      action: true, grant: 'websites', body: 'Open '+url, resolve}));
+  };
 
   const receive = (type: string, data: OpencodeEventData) => Effect.gen(function*() {
     // OpenCode can start a turn itself, such as when a background command finishes.

@@ -148,7 +148,7 @@ export function subagentHost(dir: string, thread: BridgeThread, emit: Emit, laun
       Effect.catch(err => Effect.succeed<SubagentOutcome>({isError: true, text: err.message})),
       Effect.map(out => ({isError: !!out.isError, content: [{type: 'text', text: out.text}]})),
     )),
-  })), ...renderTools(cwd)];
+  })), ...renderTools(cwd, async (url, signal) => !!await thread.confirmSite?.(url, signal))];
   thread.note = (lineage.self ? SUBAGENT_ROLE : '')+(nested ? '' : SUBAGENT_NOTE)+RENDER_NOTE;
 
   function receive(event: SonicEvent): void {

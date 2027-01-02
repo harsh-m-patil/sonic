@@ -326,6 +326,7 @@ interface DurableToolCall {
   arguments: DurableEditArgs;
 }
 interface DurableEditArgs {
+  url?: string;
   command?: string;
   path?: string;
   oldText?: string;
@@ -646,7 +647,8 @@ interface OpencodeApproval {
   body?: string;
   action?: boolean | string;
   grant?: string;
+  resolve?: (allow: boolean) => void;
 }
-interface OpencodeRequestRef { sessionID: string; requestID: string; kind: string }
+interface OpencodeRequestRef { sessionID: string; requestID: string; kind: string; resolve?: (allow: boolean) => void }
 /** A request from the WebView that OpenCode also reads a slash command from. */
 interface OpencodeRequest extends SonicRequest { command?: string }
