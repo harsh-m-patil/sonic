@@ -57,6 +57,9 @@ declare global {
     customWidgets?(): string;
     addWidget?(name: string): void;
     deleteWidget?(name: string): void;
+    updateState?(): string;
+    downloadUpdate?(url: string, sha: string, bytes: number, quiet: boolean): void;
+    installUpdate?(): void;
     keyboard?(): void;
     sharedImage?(epoch: number): void;
     termuxState(): string;

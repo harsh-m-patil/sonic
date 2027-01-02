@@ -45,6 +45,7 @@ public final class Pocket extends Application {
     boolean running() {return !runs.isEmpty();}
     java.util.Map<String,Boolean> runs() {return runs;}
     Routines routines;
+    Updater updater;
     Widgets widgets; // On the home screen.
     private final HashMap<String,String> routineRuns=new HashMap<>(); // Session -> routine.
     private final ArrayList<String> due=new ArrayList<>(); // Waiting for the runtime.
@@ -93,6 +94,7 @@ public final class Pocket extends Application {
         notifications.createNotificationChannel(new NotificationChannel("tasks","Agent activity",NotificationManager.IMPORTANCE_LOW));
         notifications.createNotificationChannel(new NotificationChannel("alerts","Results and approvals",NotificationManager.IMPORTANCE_DEFAULT));
         routines=new Routines(this);
+        updater=new Updater(this);
         widgets=new Widgets(this);
         routines.interrupted();
         routines.rearm(false);
@@ -115,7 +117,7 @@ public final class Pocket extends Application {
     }
     void visible(boolean yes) {
         if(yes) {
-            notifications.cancel(2);notifications.cancel(4);widgets.seen();
+            notifications.cancel(2);notifications.cancel(4);notifications.cancel(6);widgets.seen();
             for(String session:asks.keySet()) notifications.cancel(session,3);
             // Try again here if Android refused while Sonic was in the background.
             if(running() || signingIn) startTaskService();
@@ -217,6 +219,10 @@ public final class Pocket extends Application {
         else due.add(request);
     }
     boolean visible() {return ui!=null && ui.visible;}
+    void updateChanged() {main.post(()->{if(ui!=null) ui.emit(updater.state());});}
+    void replaced() {
+        if(updater.replaced() && notifications.areNotificationsEnabled()) notifications.notify(6,notification("Sonic is up to date","Tap to open it again.",false));
+    }
     void customWidgetsChanged() {if(ui!=null) ui.emit("{\"kind\":\"custom_widgets\"}");}
     void routinesChanged() {widgets.draw();if(ui!=null) ui.emit("{\"kind\":\"routines\"}");}
     private void routineAlert(JSONObject r,String title,String message) {

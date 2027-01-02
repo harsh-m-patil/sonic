@@ -392,6 +392,11 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void deleteWidget(String name) {if(name!=null) runOnUiThread(()->pocket.widgets.custom.delete(name));}
         @JavascriptInterface public String widgetTap() {return takeTap();}
+        @JavascriptInterface public String updateState() {return pocket.updater.state();}
+        @JavascriptInterface public void downloadUpdate(String url,String sha,int bytes,boolean quiet) {
+            if(url!=null && sha!=null) pocket.updater.download(url,sha,bytes,quiet);
+        }
+        @JavascriptInterface public void installUpdate() {runOnUiThread(()->pocket.updater.install(MainActivity.this));}
         @JavascriptInterface public void keyboard() {runOnUiThread(()->showKeyboard());}
         @JavascriptInterface public void notifications() {
             runOnUiThread(()->{
@@ -448,6 +453,7 @@ public final class MainActivity extends Activity {
     // Setup continues when the user comes back from Termux, the browser or a permission dialog.
     @Override protected void onResume() {
         super.onResume();
+        pocket.updater.resumed(this);
         if(web!=null) web.evaluateJavascript("window.resumed?.()",null);
     }
     // Out of sight, the microphone goes off. What was said still reaches the draft.
