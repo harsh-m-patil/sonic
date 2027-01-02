@@ -499,6 +499,7 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     context: () => Effect.runPromise(context),
     offers: () => Effect.runPromise(offers),
     applyMode: (mode: ApprovalMode) => Effect.runPromise(applyMode(mode)),
+    about: () => ({told: system}),
     selection: () => ({model: modelRecord}),
     isBusy: () => turn.busy,
   };

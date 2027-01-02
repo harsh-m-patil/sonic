@@ -209,6 +209,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     yield* save({modelId, level});
   });
 
+  const told = () => 'You are running inside Sonic, an Android app, in Termux. Never retry a denied command.'+thread.note;
   const start = Effect.gen(function*() {
     const own: AgyClient = yield* attempt(() => agyStart(cwd, {update: params => {if (acp === own) Effect.runSync(update(params));},
       permission: params => Effect.runPromise(permission(params)),
@@ -226,7 +227,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
         mcpServers: endpoint ? [{type: 'http', name: 'sonic', url: endpoint.url,
           headers: Object.entries(endpoint.headers).map(([name, value]) => ({name, value}))}] : [],
         _meta: {antigravity: {eagerMcpServers: endpoint ? ['sonic'] : [], systemPrompt: {append:
-          'You are running inside Sonic, an Android app, in Termux. Never retry a denied command.'+thread.note}}},
+          told()}}},
       };
       let opened: AgySessionOpened | undefined, lost = false;
       const previous = antigravitySessionId;
@@ -398,6 +399,7 @@ const openAntigravityEffect = (dir: string, thread: BridgeThread, emit: Emit, de
     command: (req: SonicRequest) => Effect.runPromise(command(req)),
     replay: () => Effect.runPromise(replay),
     context: async () => ({used: usage?.used || 0, max: usage?.max, rows: []}),
+    about: () => ({told: told()}),
     selection: () => ({model: modelId ? current() : undefined, level}),
     isBusy: () => turn.busy,
   };

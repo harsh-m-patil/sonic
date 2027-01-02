@@ -794,6 +794,62 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 [data-view=workspace] .threads .row {min-height:48px;padding-block:6px;font-weight:450}
 [data-view=workspace] .threads time {flex:none;font-size:.78125rem;font-weight:400;color:var(--soft);font-variant-numeric:tabular-nums}
 [data-view=workspace] .thread-state {font-size:.78125rem}
+/* Thread info */
+#info .page {margin-top:0;padding-bottom:max(32px,env(safe-area-inset-bottom))}
+#info header {position:sticky;top:0;z-index:3;min-height:54px;margin-inline:-12px;background:var(--bg)}
+.info-hero {display:grid;justify-items:center;text-align:center}
+.info-logo {display:grid;place-items:center;width:72px;height:72px;border-radius:22px;background:var(--bg-elevated);box-shadow:inset 0 0 0 1px var(--line)}
+.info-logo svg {width:36px;height:36px}
+.info-hero h1 {margin:14px 0 2px;font-size:1.5rem}
+.info-hero p {min-height:1.5em;margin:0}
+.info-hero .info-where {display:flex;flex-wrap:wrap;justify-content:center;gap:2px 14px;min-height:0;margin-top:8px;font:.75rem/1.6 var(--mono);color:var(--soft)}
+.info-where span {display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+.info-where svg {width:15px;height:15px}
+.info-modes {position:relative;display:grid;grid-template-columns:repeat(var(--n),1fr);margin-top:24px;padding:3px;border-radius:14px;background:var(--panel)}
+.info-modes button {position:relative;padding:0;border-radius:11px;font-weight:500;color:var(--soft);transition:color 150ms ease-out}
+.info-modes [aria-checked=true] {color:var(--ink)}
+.info-thumb {position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/var(--n));border-radius:11px;background:var(--raised);box-shadow:0 1px 3px #0003}
+:root[data-theme=light] .info-thumb {background:var(--bg-elevated)}
+.info-mode-note {min-height:2.9em;margin:10px 0 0;text-align:center;font-size:.8125rem;line-height:1.45;color:var(--soft);text-wrap:balance}
+.info-tabs {position:sticky;top:53px;z-index:2;display:flex;margin:0 calc(-1*var(--gutter));padding:0 10px;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.info-tabs button {flex:none;min-height:46px;padding:0 10px;gap:5px;border-radius:0;font-weight:500;color:var(--soft)}
+.info-tabs button span {font-weight:400;font-variant-numeric:tabular-nums}
+.info-tabs [aria-selected=true] {color:var(--ink)}
+.info-tabs [aria-selected=true] span {color:var(--soft)}
+.info-line {position:absolute;left:0;bottom:0;height:2px;border-radius:2px;background:var(--ink)}
+.info-body {min-height:calc(100dvh - 120px);padding-top:4px}
+.info-row {display:flex;align-items:flex-start;gap:14px;width:100%;padding:7px 0;text-align:left;justify-content:flex-start;border-radius:0;font-weight:400}
+.info-row>svg {width:18px;height:18px;margin-top:1px;color:var(--soft)}
+button.info-row {align-items:center;min-height:52px}
+button.info-row>svg {margin:0}
+button.info-row>svg:last-child {width:16px;height:16px}
+.info-row>.file-type {color:var(--done)}
+.info-words {flex:1}
+.info-words b {display:block;font-size:.9375rem;font-weight:500;line-height:1.35}
+.info-words code {display:block;font:500 .84375rem/1.45 var(--mono)}
+.info-words small {line-height:1.4;color:var(--soft)}
+.info-end {flex:none;font-size:.8125rem;color:var(--soft);font-variant-numeric:tabular-nums}
+.info-end.warn {color:var(--attention)}
+.info-note {margin:8px 0;font-size:.875rem;color:var(--soft);text-wrap:pretty}
+.info-label {margin:22px 0 4px;font-size:.8125rem;font-weight:500;letter-spacing:0;color:var(--soft)}
+.info-label:first-child {margin-top:14px}
+.info-clip {display:grid;grid-template-rows:0fr}
+.info-clip>div {min-height:0;overflow:hidden}
+.open>.info-clip {grid-template-rows:1fr}
+.open>.info-row>svg:last-child {transform:rotate(180deg)}
+.info-clip pre {margin:2px 0 12px;padding:12px 14px;border-radius:var(--radius);background:var(--code);font:.78125rem/1.6 var(--mono);color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.info-facts {margin:0}
+.info-facts div {display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:44px;font-size:.875rem}
+.info-facts dt {flex:none;color:var(--soft)}
+.info-facts dd {margin:0;text-align:right;color:var(--dim);overflow-wrap:anywhere}
+.info-facts button {margin-right:-12px;font-weight:400}
+.info-facts svg {width:15px;height:15px;color:var(--soft)}
+@media (prefers-reduced-motion:no-preference) {
+  .moving :is(.info-line,.info-thumb) {transition:transform 220ms var(--ease),width 220ms var(--ease)}
+  .info-clip {transition:grid-template-rows 200ms var(--ease)}
+  .info-fold svg:last-child {transition:transform 200ms var(--ease)}
+}
+
 /* Context usage */
 /* Last answers, while new ones are on their way. Color only, so nothing moves. */
 :is(.usage-value,.context-total)[aria-busy=true],.context-total[aria-busy=true] b,.limit-agent[aria-busy=true] .limit b {color:var(--dim)}

@@ -695,6 +695,42 @@ test('context usage shows reported and estimated breakdowns, refreshes after a t
   emit('context',{id:sent.at(-1).id,used:0,rows:[]});assert.match($('content').textContent,/Nothing to show yet/);
 });
 
+test('the info page shows what an agent can do, and its approvals change which tools ask',()=>{
+  const {$,sent,emit,start,copied,window}=app();start();
+  emit('state',{harness:'pi',model:{id:'local',name:'Example'},level:'low',approvals:'edits'});
+  $('more').click();$('showInfo').click();
+  assert($('chat').hidden);assert.equal(sent.at(-1).type,'info');
+  const page=$('info'),tab=name=>[...page.querySelectorAll('[role=tab]')].find(b=>b.textContent.startsWith(name)).click();
+  const mode=name=>page.querySelector(`[aria-label="${name}"]`),asking=()=>{
+    const names=[];for(let n=page.querySelector('.info-label')?.textContent==='Asks you first'?page.querySelector('.info-label').nextSibling:null;n?.className==='info-row';n=n.nextSibling) names.push(n.querySelector('code').textContent);
+    return names.join();};
+  assert.match(page.textContent,/Example · Low reasoning/);assert.match(page.textContent,/Loading/);
+  const id=sent.at(-1).id,about={told:'Be kind',reported:true,files:[],found:[{path:home+'/AGENTS.md',text:'# Rules'}],listed:true,off:[],skills:[],branch:'main',
+    tools:[{name:'bash',source:'pi',kind:'commands'},{name:'edit',source:'pi',kind:'edits'},{name:'read',source:'pi'},{name:'html_preview',source:'sonic',kind:'websites'}]};
+  emit('info',{id:'old',about:{...about,branch:'stale'}});assert.doesNotMatch(page.textContent,/stale/);
+  emit('info',{id,about});
+  assert.equal(asking(),'bash,html_preview');
+  mode('Ask').click();assert.equal(sent.at(-1).type,'set_approvals');assert.equal(sent.at(-1).mode,'ask');assert.equal(asking(),'bash,edit,html_preview');
+  emit('state',{model:{id:'local',name:'Example'},level:'low',approvals:'ask'});assert.equal(mode('Ask').getAttribute('aria-checked'),'true');
+  mode('Full access').click();assert.equal(asking(),'');
+  emit('error',{command:'set_approvals',error:'No'});assert.equal(asking(),'bash,edit,html_preview','a refused change goes back');
+  tab('Context');assert.match(page.textContent,/Not read/);
+  const file=[...page.querySelectorAll('button.info-row')].at(-1);file.click();assert.equal(file.getAttribute('aria-expanded'),'true');
+  emit('state',{model:{id:'local',name:'Example'},level:'low',approvals:'ask'});assert(file.isConnected,'an open file stays open');
+  tab('Thread');page.querySelector('[aria-label="Copy thread ID"]').click();assert.match(copied.at(-1),/^[0-9a-f-]{36}$/);
+  assert(window.goBack());assert(page.hidden);assert(!$('chat').hidden);
+});
+
+test('the info page says what an agent doesn’t report, and can try again',()=>{
+  const {$,sent,emit,start}=app();start();
+  emit('state',{harness:'codex',model:{id:'x',name:'X'},approvals:'edits'});
+  $('showInfo').click();emit('error',{command:'info',id:sent.at(-1).id,error:'Codex stopped'});
+  assert.match($('info').textContent,/Codex stopped/);
+  [...$('info').querySelectorAll('button')].find(b=>b.textContent==='Try again').click();assert.equal(sent.at(-1).type,'info');
+  emit('info',{id:sent.at(-1).id,about:{told:'',reported:false,files:[],found:[],tools:[{name:'subagent',source:'sonic'}],listed:false,off:['multi_agent'],branch:''}});
+  assert.match($('info').textContent,/Tools1\+/);assert.match($('info').textContent,/Codex doesn’t list its own tools/);
+});
+
 test('context ring follows passive usage reports and ignores stale or unsized ones',()=>{
   const {$,start,emit,sent,rings}=app();start();
   const request=()=>rings.at(-1);

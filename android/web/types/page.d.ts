@@ -80,6 +80,7 @@ interface PageElements {
   close: HTMLButtonElement;
   projectPin: HTMLButtonElement;
   new: HTMLButtonElement;
+  showInfo: HTMLButtonElement;
   artifacts: HTMLButtonElement;
   changes: HTMLButtonElement;
   github: HTMLButtonElement;

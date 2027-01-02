@@ -30,7 +30,7 @@ process.stdin.on('data',chunk=>{
     const reply=result=>send({id:m.id,result});
     if(m.method==='account/read') reply({account:fs.existsSync(process.env.HOME+'/out')?null:{type:'chatgpt',planType:'plus'},requiresOpenaiAuth:true});
     else if(m.method==='model/list') reply({data:[model('small'),model('large')],nextCursor:null});
-    else if(m.method==='thread/start'||m.method==='thread/resume') reply({thread:{id:'cx-1'},model:p.model||'small',reasoningEffort:null});
+    else if(m.method==='thread/start'||m.method==='thread/resume') reply({thread:{id:'cx-1'},model:p.model||'small',reasoningEffort:null,instructionSources:['/p/AGENTS.md']});
     else if(m.method==='turn/start') {
       reply({turn:{id:'turn-1'}});note('turn/started',{turn:{id:'turn-1'}});
       if(p.input[0].text==='wait') continue;
@@ -116,6 +116,9 @@ test('a turn asks before commands, lets project edits through and is restored fr
   assert.deepEqual(seen().find(m => m.id === 1 && !m.method).result, {decision: 'accept'});
   assert.equal(events.find(e => e.kind === 'result').failed, true);
   assert.deepEqual(await thread.context(), {used: 7, max: 100, rows: []});
+  const about = await thread.about();
+  assert.deepEqual(about.files, [{path: '/p/AGENTS.md'}]);assert.equal(about.tools, undefined);
+  assert.equal(about.told, seen().find(m => m.method === 'thread/start').params.developerInstructions);
   const start = seen().find(m => m.method === 'thread/start').params;
   assert.equal(start.approvalPolicy, 'untrusted');
   assert.equal(start.config['features.multi_agent'], false);

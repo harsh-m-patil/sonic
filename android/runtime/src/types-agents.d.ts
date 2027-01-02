@@ -50,7 +50,7 @@ interface ClaudeStreamEvent { type: string; delta?: {type: string; text?: string
 
 /** A message from a Claude query, or one stored in its transcript. */
 interface ClaudeMessage {
-  type: string; timestamp?: string; subtype?: string; session_id?: string; permissionMode?: string; status?: string;
+  type: string; timestamp?: string; subtype?: string; session_id?: string; permissionMode?: string; status?: string; tools?: string[];
   parent_tool_use_id?: string | null; content?: string; event?: ClaudeStreamEvent; message?: ClaudeMessageBody;
   error?: string; usage?: ClaudeUsage; is_error?: boolean; errors?: string[]; result?: string; queued_turn_count?: number; suggestion?: string;
 }
@@ -59,7 +59,7 @@ interface ClaudeMessage {
 interface ClaudeCache { used: number; at: number; ttl: number; model?: string }
 
 /** What Sonic keeps about a Claude thread, in its meta file. */
-type ClaudeSaved = { sessionId?: string; model?: ClaudeModel; effort?: string };
+type ClaudeSaved = { sessionId?: string; model?: ClaudeModel; effort?: string; tools?: string[] };
 
 /** A model in Sonic's picker. Claude also says whether it supports auto mode. */
 interface ClaudeModel extends ModelInfo { auto?: boolean; levels: string[] }
@@ -84,6 +84,7 @@ interface ClaudeApproval {
 interface ClaudeCommand { name: string; builtin?: boolean; [field: string]: unknown }
 
 interface ClaudeContextUsage {
+  memoryFiles?: {path: string; type: string; tokens: number}[];
   totalTokens: number; maxTokens?: number; categories: {kind: string; tokens?: number; [field: string]: unknown}[];
 }
 
@@ -182,7 +183,8 @@ interface CodexAccountRead { account?: CodexAccount | null; requiresOpenaiAuth?:
 interface CodexRateLimitsRead { rateLimits: CodexRateLimit; rateLimitsByLimitId?: Record<string, CodexRateLimit> }
 interface CodexModelList { data: CodexModelInfo[]; nextCursor?: string | null }
 interface CodexLoginStart { loginId: string; authUrl: string }
-interface CodexThreadOpened { thread: {id: string}; model: string; reasoningEffort?: string | null }
+/** `instructionSources` are the files it loaded, such as AGENTS.md. Older versions don't say. */
+interface CodexThreadOpened { instructionSources?: string[]; thread: {id: string}; model: string; reasoningEffort?: string | null }
 interface CodexTurnStarted { turn: {id: string} }
 interface CodexSample { text: string | null; inputTokens: number | null; cachedInputTokens: number | null; outputTokens: number | null }
 

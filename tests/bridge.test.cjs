@@ -154,6 +154,10 @@ test('local provider: image prompts and steering, approval, reattachment and his
   send({type:'context',epoch:2,id:'usage'});
   const usage=await until('context');assert.equal(usage.id,'usage');assert.equal(usage.used,125);assert(usage.max>0);
   for(const part of ['system','tools','user','assistant','results']) assert(usage.sizes[part]>0,part);
+  send({type:'info',epoch:2,id:'info'});
+  const {about}=await until('info');
+  assert.deepEqual(about.tools.map(tool=>tool.name).sort(),requests[0].tools.map(tool=>tool.function.name).sort());
+  assert(JSON.stringify(requests[0].messages[0]).includes(JSON.stringify(about.told).slice(1,-1)));
   fs.unlinkSync(path.join(home,'result.txt'));
   send({type:'prompt',epoch:2,message:'Try again'});
   const denied=await until('approval');

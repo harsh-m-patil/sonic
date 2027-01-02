@@ -13,6 +13,13 @@ const CLAUDE_EDIT_TOOLS = 'Edit|MultiEdit|Write|NotebookEdit';
 const CLAUDE_MODES = {ask: 'default', edits: 'acceptEdits', auto: 'auto', full: 'bypassPermissions'};
 const claudeKind = (tool: string) => CLAUDE_SHELL_TOOLS.split('|').includes(tool) ? 'commands' :
   CLAUDE_EDIT_TOOLS.split('|').includes(tool) ? 'edits' : 'actions';
+// Claude's tools as the info page lists them. Of its own, only these ask besides commands and edits.
+const listedTools = (names: string[]) => names.filter(name => !name.startsWith('mcp__sonic__')).map((name): AboutTool => {
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) || [];
+  if (server) return {name: tool, source: server.replace(/^claude_ai_/, '').replace(/_/g, ' '), kind: 'actions'};
+  const kind = claudeKind(name);
+  return {name, source: 'claude', ...((kind !== 'actions' || /^Web/.test(name)) && {kind})};
+});
 // Sonic has no question or plan sheet, so don't offer tools that wait for one.
 const CLAUDE_NO_UI_TOOLS = ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'];
 // Sonic has its own, or they need Claude's terminal.
@@ -271,7 +278,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
       settingSources: ['user', 'project', 'local'],
       disallowedTools: CLAUDE_NO_UI_TOOLS,
       systemPrompt: {type: 'preset', preset: 'claude_code',
-        append: 'You are running inside Sonic, an Android app, in Termux. Never retry a denied command.'+thread.note},
+        append: told()},
       canUseTool,
       ...(thread.tools.length ? {
         mcpServers: {sonic: {type: 'sdk', name: 'sonic', timeout: SUBAGENT_WAIT, instance: claudeMcp(thread.tools)}},
@@ -297,6 +304,13 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     const own = yield* started;
     const {totalTokens: used, maxTokens: max, categories} = yield* attempt(() => own.getContextUsage({detail: 'summary'}));
     return {used, max, rows: categories.filter(c => c.kind === 'used'), reserve: categories.find(c => c.kind === 'buffer')?.tokens};
+  });
+  const told = () => 'You are running inside Sonic, an Android app, in Termux. Never retry a denied command.'+thread.note;
+  // Nor does this. Claude names its tools as a turn starts, so until the first one they are unknown.
+  const about = Effect.gen(function*() {
+    const own = yield* started;
+    const {memoryFiles} = yield* attempt(() => own.getContextUsage({detail: 'summary'}));
+    return {told: told(), files: memoryFiles, tools: saved.tools && listedTools(saved.tools), off: CLAUDE_NO_UI_TOOLS};
   });
   // Makes no model request either.
   const offers = Effect.gen(function*() {
@@ -356,6 +370,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     if (message.session_id && message.type === 'system' && message.subtype === 'init' && message.session_id !== saved.sessionId) {
       yield* save({sessionId: message.session_id});
     }
+    if (message.subtype === 'init' && message.tools && message.tools.join() !== saved.tools?.join()) yield* save({tools: message.tools});
     // Claude's settings or plan can rule out a mode. It then asks first, so say so.
     if (message.subtype === 'init' && message.permissionMode && ['auto', 'full'].includes(thread.mode) &&
         message.permissionMode !== CLAUDE_MODES[thread.mode as ApprovalMode]) {
@@ -554,6 +569,7 @@ const openClaudeEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: H
     replay: () => Effect.runPromise(replay),
     context: (passive?: boolean) => Effect.runPromise(context(passive)),
     offers: () => Effect.runPromise(offers),
+    about: () => Effect.runPromise(about),
     applyMode: (mode: ApprovalMode) => Effect.runPromise(applyMode(mode)),
     selection: () => ({model: saved.model, level: saved.effort}),
     isBusy: () => turn.busy,

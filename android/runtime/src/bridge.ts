@@ -12,6 +12,7 @@ import {faviconEffect} from './favicon.ts';
 import {validImage} from './format.ts';
 import {githubAnswer} from './github-cache.ts';
 import {githubAccount} from './github.ts';
+import {threadInfo} from './about.ts';
 import {agentsOff, changeMode, enabledHarnesses, loadAgentsOff, saveAgentsOff} from './harness.ts';
 import {reportLimits} from './limits.ts';
 import {rowBatches} from './replay.ts';
@@ -433,6 +434,7 @@ const serve = Effect.gen(function*() {
       }
       else if(type==='outputs') respond({bodies:child.past.outputs(req.numbers)});
       else if(type==='commands') yield* answer(listOffers(child));
+      else if(type==='info') yield* answer(threadInfo(child));
       else if(type==='files') yield* answer(findFiles(child,req.query));
       else if(folderTypes.includes(type)) yield* inFolder({cwd:child.cwd,isBusy:()=>busyIn(child.cwd)});
       else if(type==='turn_file') yield* answer(child.turns.file(req.turn,req.path));

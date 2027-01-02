@@ -40,7 +40,7 @@ function openLiveThread(ctx) {
 }
 
 test('provider icons without harness.js still finish opening a thread', () => {
-  const ctx = boot([...baseAssets, 'app.js', 'context.js']);
+  const ctx = boot([...baseAssets, 'app.js', 'context.js', 'info.js']);
   openLiveThread(ctx);
   try { ctx.emit('state', {model: {id: 'x', name: 'X', provider: 'openai'}, level: 'low'}); } catch {}
   ctx.emit('ready');
@@ -50,7 +50,7 @@ test('provider icons without harness.js still finish opening a thread', () => {
 });
 
 test('provider icons with harness.js clear starting state', () => {
-  const ctx = boot([...baseAssets, 'harness.js', 'effort.js', 'app.js', 'context.js']);
+  const ctx = boot([...baseAssets, 'harness.js', 'effort.js', 'app.js', 'context.js', 'info.js']);
   openLiveThread(ctx);
   ctx.emit('state', {model: {id: 'x', name: 'X', provider: 'openai'}, level: 'low'});
   ctx.emit('ready');

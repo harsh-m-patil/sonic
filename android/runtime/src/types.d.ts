@@ -41,11 +41,26 @@ interface SonicThread {
 // Claude, Codex and Antigravity list rows. OpenCode and Pi break the total down by size.
 interface ContextUsage { used: number; max?: number; rows?: unknown[]; sizes?: Record<string, number>; rest?: string }
 
+/** A tool as a thread's info page lists it. `kind` is the work it may have to ask for, as mustAsk() takes it. */
+interface AboutTool { name: string; source: string; kind?: 'commands' | 'edits' | 'websites' | 'actions' }
+/** What a harness can say about its agent. It leaves out what it doesn't know. */
+interface HarnessAbout {
+  /** What Sonic tells the agent before the first message. */
+  told: string;
+  /** The instruction files it loaded. */
+  files?: {path: string; tokens?: number}[];
+  /** Its own tools, without Sonic's. */
+  tools?: AboutTool[];
+  /** Its own tools that Sonic turns off. */
+  off?: string[];
+}
+
 /** An open thread, as the bridge drives it. */
 interface HarnessRuntime {
   command(request: SonicRequest): Promise<unknown>;
   replay(): Promise<unknown>;
   context(passive?: boolean): Promise<ContextUsage>;
+  about?(): HarnessAbout | Promise<HarnessAbout>;
   selection(): {model?: {id: string; provider?: string}; level?: string | null};
   isBusy(): boolean;
   close(): Promise<unknown>;

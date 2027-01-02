@@ -563,6 +563,7 @@ const openCursorEffect = (dir: string, thread: SonicThread, emit: Emit, deps: Cu
     return {
       command: (req: SonicRequest) => Effect.runPromise(command(req)),
       context: () => Effect.runPromise(context),
+      about: () => ({told: instructions}),
       selection: () => ({model: modelRecord}),
       isBusy: () => turn.busy,
       replay: () => Effect.runPromise(replay),

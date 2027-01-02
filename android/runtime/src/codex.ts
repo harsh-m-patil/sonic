@@ -266,7 +266,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
       const params = {
         cwd, ...policy(), sandbox: 'danger-full-access',
         ...(modelId && {model: modelId}), // Resuming would otherwise go back to the default.
-        developerInstructions: 'You are running inside Sonic, an Android app, in Termux. Never retry a denied command.'+thread.note,
+        developerInstructions: told(),
         // Sonic's subagents replace Codex's, so each one is a thread the user can open.
         config: {'features.multi_agent': false, ...(endpoint && {'mcp_servers.sonic':
           {url: endpoint.url, http_headers: endpoint.headers, tool_timeout_sec: SUBAGENT_WAIT/1000}})},
@@ -279,6 +279,7 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
       }
       opened ??= yield* open('thread/start');
       codexThreadId = opened.thread.id;
+      instructions = opened.instructionSources;
       modelId ||= opened.model;
       level ||= opened.reasoningEffort || undefined;
       seenTotal = 0;
@@ -288,6 +289,8 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
       });
     }).pipe(Effect.onError(() => Effect.sync(stop)));
   });
+  const told = () => 'You are running inside Sonic, an Android app, in Termux. Never retry a denied command.'+thread.note;
+  let instructions: string[] | undefined;
   // A prompt and the model picker can both need the server. Start it once.
   let starting = false;
   const startOnce = singleFlight(Effect.suspend(() => {
@@ -419,6 +422,8 @@ const openCodexEffect = (dir: string, thread: BridgeThread, emit: Emit, deps: Ha
     command: (req: SonicRequest) => Effect.runPromise(command(req)),
     replay: () => Effect.runPromise(replay),
     context: async () => ({used: usage?.used || 0, max: usage?.max, rows: []}),
+    about: () => Effect.runPromise(ready.pipe(Effect.map(() =>
+      ({told: told(), files: instructions?.map(path => ({path})), off: ['multi_agent']})))),
     selection: () => ({model: current(), level}),
     isBusy: () => turn.busy,
   };

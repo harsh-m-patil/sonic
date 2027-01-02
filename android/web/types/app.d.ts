@@ -55,12 +55,21 @@ interface BridgeEvent extends ChatRow, CursorAuth {
   plan?: string; limits?: Limit[]; agents?: string[];
   // GitHub.
   stale?: boolean; source?: string; cwd?: string;
+  about?: ThreadInfo;
   // A project's favicon, as a data URL.
   icon?: string;
   // Undoing a turn, committing, and separate copies.
   turn?: string; restored?: number; kept?: string[]; next?: TurnChange | null;
   commit?: string; identity?: boolean; project?: string; into?: string; changed?: number; ahead?: number; left?: number;
   value?: string;
+}
+/** A tool an agent has. `kind` is the work it may have to ask for. */
+interface InfoTool {name: string; source: string; kind?: string}
+/** A file of instructions. `cut` marks text that is only its start. */
+interface InfoFile {path: string; tokens?: number; text?: string; cut?: boolean}
+/** What the runtime knows about a thread's agent. `reported` and `listed` say whether the agent itself named its files and tools. */
+interface ThreadInfo {
+  told: string; reported: boolean; files: InfoFile[]; found: InfoFile[]; tools: InfoTool[]; listed: boolean; off: string[]; skills?: Offer[]; branch: string;
 }
 interface ClaudeStatus {installed?: boolean; signedIn?: boolean; managed?: boolean; version?: string}
 /** How far an install is. Without a percentage it only goes on. */

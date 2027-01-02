@@ -50,6 +50,7 @@
 <script src="widget.js" defer></script>
 <script src="app.js" defer></script>
 <script src="context.js" defer></script>
+<script src="info.js" defer></script>
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -72,6 +73,7 @@
 <symbol id="moonIcon" viewBox="0 0 24 24"><path d="M20 14.2A8.3 8.3 0 1 1 9.8 4 6.6 6.6 0 0 0 20 14.2Z"/></symbol>
 <symbol id="settledIcon" viewBox="0 0 24 24"><path d="m2.5 12.5 4.5 4.5L16 7.5M12.3 16.3l.7.7 8.5-9.5"/></symbol>
 <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2.3M12 16.5v.1"/></symbol>
+<symbol id="infoIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.1"/></symbol>
 <symbol id="external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
 <symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
 <symbol id="insert" viewBox="0 0 24 24"><path d="M18 18 6 6m0 10V6h10"/></symbol>
@@ -356,6 +358,7 @@
   <div class="git-actions"><button id="gitReview" class="secondary"></button><button id="gitCommit" class="primary">Commit</button></div></div>
 </section>
 <section id="preferences" class="scroll" aria-label="Settings" hidden><div class="page"></div></section>
+<section id="info" class="scroll" aria-label="Thread info" hidden><div class="page"></div></section>
 <section id="repo" class="scroll" aria-label="GitHub" hidden><div class="page"></div></section>
 <section id="onboard" aria-label="Get started" hidden>
  <div class="scene"><div class="hills"></div><div class="ground"></div>
@@ -384,6 +387,7 @@
  <div id="threadActions" hidden>
   <button class="row" id="new"><svg><use href="#edit"/></svg>New thread</button>
   <hr>
+  <button class="row" id="showInfo"><svg><use href="#infoIcon"/></svg>Info</button>
   <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Files</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
   <button class="row" id="github"><svg><use href="#provider-github"/></svg>GitHub</button>

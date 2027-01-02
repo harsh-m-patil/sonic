@@ -189,6 +189,7 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
     execute:(args,_api,context)=>Effect.runPromise(attempt(()=>call(args,context.abortSignal)).pipe(
       Effect.map(({isError,content})=>({isError,output:content}))))
   })));
+  const own=tools.slice(search.length).filter(tool=>!(seed?.info.depth!>=2 && delegation.includes(tool)));
   if(seed?.info.depth!>=2) agent.tools={remove:delegation};
   // Each signal belongs to one tool task. Park before execution; only the
   // explicit decision persists. A task-wide grant never survives a restart.
@@ -450,6 +451,10 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
       close:()=>Effect.runPromise(close),
       command:(req: BridgeRequest)=>Effect.runPromise(command(req)),
       context:()=>Effect.runPromise(context),
+      about:()=>({told:agent.instructions,files:[],tools:[
+        ...Object.entries({read:undefined,write:'edits',edit:'edits',bash:'commands',ls:undefined,find:undefined,grep:undefined} as const)
+          .map(([name,kind])=>({name,source:'pi',...(kind && {kind})})),
+        ...own.map(({name})=>({name,source:'sonic'}))]}),
       startTask:(content: DurableUserContent)=>Effect.runPromise(startTask(content)),
       report:(submission: DurableSubmission)=>Effect.runPromise(report(submission)),
       isBusy:()=>busy || compacting,

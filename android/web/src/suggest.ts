@@ -7,6 +7,7 @@ const APP_COMMANDS=[
   {name:'compact',description:'Summarize the conversation to free up context',symbol:'archive'},
   {name:'model',description:'Choose the harness, model and reasoning',symbol:'layers',button:'model'},
   {name:'context',description:'See what fills the context window',symbol:'gauge',button:'ring'},
+  {name:'info',description:'See what this agent can do and was told',symbol:'infoIcon',button:'showInfo'},
   {name:'changes',description:'Review Git changes',symbol:'branch',button:'changes'},
   {name:'artifacts',description:'Browse and edit files',symbol:'file',button:'artifacts'},
   {name:'threads',description:'Switch threads or folders',symbol:'bubble',button:'menu'}

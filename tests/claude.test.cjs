@@ -22,7 +22,7 @@ export function query({prompt,options}) {
     push(m){q.out.push(m);q.wake();},close(){q.closed=true;q.wake();},
     initializationResult:async()=>({models:${JSON.stringify(models)}}),
     interrupt:async()=>{q.interrupts++;return q.receipt;},
-    getContextUsage:async()=>({totalTokens:30,maxTokens:100,categories:[{id:'messages',name:'Messages',tokens:30,kind:'used'},
+    getContextUsage:async()=>({memoryFiles:[{path:'/p/CLAUDE.md',type:'Project',tokens:12}],totalTokens:30,maxTokens:100,categories:[{id:'messages',name:'Messages',tokens:30,kind:'used'},
       {name:'Deferred',tokens:9,kind:'deferred'},{name:'Buffer',tokens:20,kind:'buffer'},{name:'Free',tokens:50,kind:'free'}]}),
     supportedCommands:async()=>[{name:'tidy',description:'Tidy up'},{name:'init',description:'',builtin:true},{name:'clear',description:'',builtin:true}],
     setModel:async m=>{q.model=m;},setPermissionMode:async m=>{q.mode=m;},applyFlagSettings:async s=>{q.flags=s;},
@@ -194,6 +194,19 @@ test('Claude’s suggested next message follows the turn and a new one drops it'
   events.length = 0;q.push({type: 'prompt_suggestion', suggestion: 'Too late'});await tick();
   await thread.replay();
   assert.deepEqual(shown(), []);
+});
+
+test('the info page gets Claude’s own files, and its tools once a turn has named them', async t => {
+  const {sdk, open, home} = await setup(t), thread = await open();
+  const first = await thread.about();
+  assert.deepEqual(first.files, [{path: '/p/CLAUDE.md', type: 'Project', tokens: 12}]);
+  assert.equal(first.tools, undefined);
+  assert.equal(first.told, sdk.queries.at(-1).options.systemPrompt.append);
+  sdk.queries.at(-1).push({...init('s'), tools: ['Read', 'Bash', 'Edit', 'WebFetch', 'mcp__claude_ai_Claude_Docs__read', 'mcp__sonic__subagent']});
+  await tick();
+  assert.deepEqual((await thread.about()).tools, [{name: 'Read', source: 'claude'}, {name: 'Bash', source: 'claude', kind: 'commands'},
+    {name: 'Edit', source: 'claude', kind: 'edits'}, {name: 'WebFetch', source: 'claude', kind: 'actions'}, {name: 'read', source: 'Claude Docs', kind: 'actions'}]);
+  assert.match(fs.readFileSync(path.join(home, 'pocket', session+'.meta.json'), 'utf8'), /WebFetch/); // Known when the thread reopens.
 });
 
 test('context usage starts Claude once, even with a prompt at the same time, and sends nothing itself', async t => {

@@ -322,7 +322,7 @@ function page(id: string) {
   if(id!=='editor' && id!=='repo' && id!=='git') gitFolder='';
   if(rolling) id='onboard'; // The app loads behind the first run.
   closeFamily();leaveDictation();
-  for(const item of ['setup','projects','chat','shell','editor','files','git','preferences','repo','onboard']) $(item).hidden=item!==id;
+  for(const item of ['setup','projects','chat','shell','editor','files','git','preferences','info','repo','onboard']) $(item).hidden=item!==id;
   if(id==='projects' || id==='chat') store('inboxOpen',id==='projects'?'1':'');
   placeToast();tellWidgets();
 }
@@ -436,6 +436,7 @@ window.goBack=()=>{
   if(filesOpen()){backFiles();return true;}
   if(changesOpen()){backChanges();return true;}
   if(settingsOpen()){backSettings();return true;}
+  if(infoOpen()){closeInfo();return true;}
   if(githubOpen()){githubBack();return true;}
   if(!$('suggest').hidden){dismissed=suggestion!.start;hideSuggest();return true;}
   if(editing){draft.blur();return true;}
@@ -920,6 +921,7 @@ function showThreadOptions(title='Thread options') {
 }
 $('more').onclick=()=>{
   showThreadOptions();
+  $('showInfo').hidden=stage==='choose';
   $('separateCopy').hidden=!copies[current!.cwd];
   $('threadState').hidden=!recent.some(t=>t.session===current!.session);
   $('new').focus({preventScroll:true});
@@ -1594,6 +1596,8 @@ function problem(e: BridgeEvent) {
   if(e.command==='undo_turn') return turnResult(e);
   if(e.command==='turn_file') return void reviewFile(e);
   if(e.command==='context') return contextResult(e);
+  if(e.command==='info') return infoResult(e);
+  if(e.command==='set_approvals') refreshInfo();
   if(e.command==='commands') return offersResult(e);
   if(e.command==='files') return filesResult(e);
   if(e.command?.startsWith('cursor_')) {
@@ -1762,6 +1766,7 @@ window.receive=e=>{
     case 'file':fileResult(e);break;
     case 'save_file':saveResult(e);break;
     case 'context':contextResult(e);break;
+    case 'info':infoResult(e);break;
     case 'cache':cacheResult(e);break;
     case 'commands':offersResult(e);break;
     case 'files':filesResult(e);break;
@@ -1779,7 +1784,7 @@ window.receive=e=>{
           keepThread({model:{provider:e.model.provider,id:e.model.id,name:e.model.name},level:e.level});
           if(moved) levels=levels || kept(levelsKey(e.model));
         }
-        approvals=APPROVALS[e.approvals!]?e.approvals!:'';sync();
+        approvals=APPROVALS[e.approvals!]?e.approvals!:'';sync();refreshInfo();
         if(moved) {refreshPicker();if(isReady()) requestRing();}else effort?.sync();
         applyWantedLevel();
       }
