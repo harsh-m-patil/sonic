@@ -36,10 +36,12 @@ test('counts each Claude reply once, at its final size, and skips broken lines',
   write('.claude/projects/a/s1.jsonl', [claude('m1', 1), claude('m1', 50), '{"usage" broken', claude('old', 9, {timestamp: '2020-01-01T00:00:00Z'})]);
   write('.claude/projects/a/s2.jsonl', [claude('m1', 50, {sessionId: 's2'})]); // A fork repeats it.
   write('.claude/projects/a/s1/subagents/x.jsonl', [claude('m2', 5)]);
-  const {rows, sessions, skipped} = await api.usageReport({starts});
+  const {rows, sessions, each, hours} = await api.usageReport({starts});
   assert.deepEqual(rows.map(({cost, ...row}) => row), [{day: 1, harness: 'claude', model: 'claude-opus-5-6',
     input: 20, output: 55, cacheRead: 200, cacheWrite: 0, unpriced: 0}]);
   assert.deepEqual(sessions, {claude: {1: 1}});
+  assert.deepEqual(each.map(({cost, ...one}) => one), [{day: 1, harness: 'claude', tokens: 275}]);
+  assert.equal(hours.length, 1);assert.equal(hours[0].tokens[0], 275);assert(Math.abs(hours[0].cost[0]-rows[0].cost) < 1e-12);
   assert(Math.abs(rows[0].cost-(20*4+55*20+200*0.2)/1e6) < 1e-12);
 });
 

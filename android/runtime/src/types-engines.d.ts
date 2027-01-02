@@ -456,6 +456,11 @@ interface UsageDay {
   unpriced: number;
 }
 
+/** What one session used, on its last active day. */
+interface UsageSession { day: number; harness: string; tokens: number; cost: number }
+/** What each hour of a day used. */
+interface UsageHours { day: number; tokens: number[]; cost: number[] }
+
 interface UsagePrice {
   input: number;
   output: number;

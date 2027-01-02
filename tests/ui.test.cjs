@@ -2238,23 +2238,54 @@ test('installs show what they are doing instead of a silent wait',()=>{
   assert(!words.querySelector('.setup-bar'));tap('Sign in to Antigravity');
 });
 
-test('usage adds up a range, switches to cost and reads one day',()=>{
+test('usage adds up a range, switches to tokens and reads one day',()=>{
   const {$,sent,emit,start}=app();start();$('menu').click();$('workspaceSettings').click();
   prefs($,'Usage').click();
   const request=sent.findLast(r=>r.type==='usage'),pref=$('preferences');
   assert.equal(request.starts.length,90);assert.match(pref.textContent,/Adding up usage/);
   const row=(day,harness,model,input,cost,unpriced=0)=>({day,harness,model,input,output:0,cacheRead:0,cacheWrite:0,cost,unpriced});
   emit('usage',{id:'stale',rows:[],sessions:{}});assert.match(pref.textContent,/Adding up usage/);
-  emit('usage',{id:request.id,priced:true,skipped:0,sessions:{claude:{89:2},pi:{10:1}},
+  emit('usage',{id:request.id,priced:true,skipped:0,sessions:{claude:{89:2},pi:{10:1}},each:[],hours:[],
     rows:[row(89,'claude','claude-opus-5-6',1500000,12.5),row(88,'cursor','auto',500000,0,500000),row(10,'pi','gpt-5.6',3000000,4)]});
-  const hero=()=>pref.querySelector('.usage-card b').textContent;
+  const hero=()=>pref.querySelector('.usage-value').textContent;
   const press=text=>[...pref.querySelectorAll('.usage-choice button')].find(b=>b.textContent===text).click();
-  assert.equal(hero(),'2M');assert.match(pref.textContent,/75% · 2 sessions/);assert.match(pref.textContent,/500K tokens have no known price/);
-  press('90 days');assert.equal(hero(),'5M');
-  press('Cost');assert.equal(hero(),'$16.50');assert.match(pref.textContent,/No price/);
-  const plot=pref.querySelector('.usage-plot');
+  assert.equal(hero(),'$12.50');assert.match(pref.textContent,/No price/);assert.match(pref.textContent,/500K tokens have no known price/);
+  press('Tokens');assert.equal(hero(),'2M');assert.match(pref.textContent,/75% · 2 sessions/);
+  press('90d');assert.equal(hero(),'5M');
+  press('Cost');assert.equal(hero(),'$16.50');
+  const plot=pref.querySelector('.usage-graph');
   plot.onkeydown({key:'End',preventDefault(){}});
   assert.equal(hero(),'$12.50');assert.match(plot.getAttribute('aria-valuetext'),/Claude \$12\.50/);
+});
+
+test('usage compares with the days before, and one tile opens at a time on the same day',()=>{
+  const {$,sent,emit,start}=app();start();const pref=showUsage($);
+  const row=(day,input,cost)=>({day,harness:'claude',model:'claude-opus-5-6',input,output:0,cacheRead:0,cacheWrite:0,cost,unpriced:0});
+  const hour=(at,n)=>Array.from({length:24},(_,i)=>i===at?n:0);
+  const report={priced:true,skipped:0,sessions:{claude:{77:1,78:1,79:1,88:1,89:2}},
+    rows:[row(77,1e6,1),row(78,1e6,1),row(79,1e6,2),row(88,4e6,4),row(89,8e6,8)],
+    each:[{day:88,harness:'claude',tokens:4e6,cost:4},{day:89,harness:'claude',tokens:7e6,cost:7},{day:89,harness:'claude',tokens:1e6,cost:1}],
+    hours:[{day:88,tokens:hour(11,4e6),cost:hour(11,4)},{day:89,tokens:hour(23,8e6),cost:hour(23,8)}]};
+  emit('usage',{...report,id:sent.findLast(r=>r.type==='usage').id});
+  const press=text=>[...pref.querySelectorAll('.usage-choice button')].find(b=>b.textContent===text).click();
+  const tile=name=>[...pref.querySelectorAll('.usage-tile')].find(b=>b.textContent.startsWith(name));
+  const reading=()=>pref.querySelector('.usage-detail .usage-reading').textContent;
+  const trends=()=>pref.querySelector('.usage-trends').textContent;
+  assert.match(trends(),/Against the 7 days before/);assert.match(trends(),/3\.0×Up from \$4\.00/);
+  assert.match(tile('Cost per session').textContent,/\$4\.00Across 3 sessions/);
+  assert.match(tile('Priciest session').textContent,/\$7\.001\.8× the average/);
+  assert.match(tile('Busiest hour').textContent,/11 PM–12 AM/);assert.match(tile('Top model').textContent,/100%claude-opus-5-6/);
+  assert(!pref.querySelector('.usage-detail'));
+  tile('Priciest session').click();assert.equal(tile('Priciest session').getAttribute('aria-expanded'),'true');
+  assert.equal(pref.querySelectorAll('.usage-detail .usage-dot').length,3);
+  pref.querySelector('.usage-graph').onkeydown({key:'End',preventDefault(){}}); // A day read above is read below too.
+  assert.match(reading(),/^\$7\.00 · Today · top of 2 sessions/);
+  tile('Cost per session').click();assert.equal(pref.querySelectorAll('.usage-detail').length,1);
+  assert.equal(tile('Priciest session').getAttribute('aria-expanded'),'false');assert.match(reading(),/^\$4\.00 · Today · 2 sessions/);
+  emit('usage',{...report,id:sent.findLast(r=>r.type==='usage').id});assert.match(reading(),/Today/); // New numbers keep the place.
+  press('Tokens');assert.match(tile('Biggest session').textContent,/7M/);assert.match(reading(),/^4M · Today/);
+  tile('Tokens per session').click();assert(!pref.querySelector('.usage-detail'));
+  press('90d');assert.match(trends(),/Running total/); // Nothing earlier to compare with.
 });
 
 test('usage shows plan limits as each agent answers',()=>{
@@ -2304,18 +2335,19 @@ test('usage and limits open with the last numbers, then update in place',()=>{
   const first=app();first.start();showUsage(first.$);
   const ask=(sent,type)=>sent.findLast(r=>r.type===type).id,now=Date.now();
   const row=(day,input)=>({day,harness:'claude',model:'opus',input,output:0,cacheRead:0,cacheWrite:0,cost:1,unpriced:0});
-  first.emit('usage',{id:ask(first.sent,'usage'),priced:true,skipped:0,sessions:{claude:{89:2}},rows:[row(89,2e6)]});
+  first.emit('usage',{id:ask(first.sent,'usage'),priced:true,skipped:0,sessions:{claude:{89:2}},each:[],hours:[],rows:[row(89,2e6)]});
   const id=ask(first.sent,'limits');
   first.emit('limits',{id,agents:['claude','codex'],silent:['pi']});
   first.emit('limits',{id,harness:'claude',plan:'Pro',limits:[{name:'5 hours',used:80,resets:now-1000},{name:'7 days',used:40,resets:now+86400000}]});
   first.emit('limits',{id,harness:'codex',error:'Offline'});
 
-  const {$,sent,emit}=relaunch(first.local),pref=showUsage($),hero=()=>pref.querySelector('.usage-card>b');
+  const {$,sent,emit}=relaunch(first.local),pref=showUsage($),hero=()=>pref.querySelector('.usage-value');
+  [...pref.querySelectorAll('.usage-choice button')].find(b=>b.textContent==='Tokens').click();
   assert.equal(hero().textContent,'2M');assert.equal(hero().getAttribute('aria-busy'),'true');
   const [five,week]=pref.querySelectorAll('.limit');
   assert.match(five.textContent,/Has resetReset /);assert.match(week.textContent,/40% used/);
   assert.equal(pref.querySelectorAll('.limit-agent.waiting').length,1); // A failure is never saved.
-  emit('usage',{id:ask(sent,'usage'),priced:true,skipped:0,sessions:{},rows:[row(89,3e6)]});
+  emit('usage',{id:ask(sent,'usage'),priced:true,skipped:0,sessions:{},each:[],hours:[],rows:[row(89,3e6)]});
   assert.equal(hero().textContent,'3M');assert(!hero().hasAttribute('aria-busy'));
   emit('limits',{id:ask(sent,'limits'),agents:['claude','codex'],silent:['pi']});
   emit('limits',{id:ask(sent,'limits'),harness:'claude',error:'No connection'});
@@ -2325,15 +2357,16 @@ test('usage and limits open with the last numbers, then update in place',()=>{
 test('saved usage moves to today’s calendar and says when it could not refresh',()=>{
   const first=app();first.start();showUsage(first.$);
   const request=first.sent.findLast(r=>r.type==='usage');
-  first.emit('usage',{id:request.id,priced:true,skipped:0,sessions:{pi:{0:1,89:1}},
+  first.emit('usage',{id:request.id,priced:true,skipped:0,sessions:{pi:{0:1,89:1}},each:[],hours:[],
     rows:[0,89].map(day=>({day,harness:'pi',model:'gpt',input:day?1000:5000,output:0,cacheRead:0,cacheWrite:0,cost:1,unpriced:0}))});
   const later=new Date(request.starts[89]);later.setDate(later.getDate()+1);later.setHours(9);
   class Tomorrow extends Date {constructor(...args) {super(...(args.length?args:[later.getTime()]));} static now() {return later.getTime();}}
   const {$,sent,emit,start}=app([],false,first.local,{Date:Tomorrow});start();
-  const pref=showUsage($);[...pref.querySelectorAll('.usage-choice button')].find(b=>b.textContent==='90 days').click();
-  assert.equal(pref.querySelector('.usage-card>b').textContent,'1K'); // The oldest day left the range.
+  const pref=showUsage($);[...pref.querySelectorAll('.usage-choice button')].find(b=>b.textContent==='90d').click();
+  [...pref.querySelectorAll('.usage-choice button')].find(b=>b.textContent==='Tokens').click();
+  assert.equal(pref.querySelector('.usage-value').textContent,'1K'); // The oldest day left the range.
   emit('error',{command:'usage',id:sent.findLast(r=>r.type==='usage').id,error:'Disk problem'});
-  assert.equal(pref.querySelector('.usage-card>b').textContent,'1K');assert.match(pref.textContent,/Couldn’t refresh.*Disk problem/);
+  assert.equal(pref.querySelector('.usage-value').textContent,'1K');assert.match(pref.textContent,/Couldn’t refresh.*Disk problem/);
 });
 
 test('the picker opens with the last models and leaves an unchanged list alone',()=>{

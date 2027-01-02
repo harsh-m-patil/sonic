@@ -74,8 +74,12 @@ interface Rolling {
 }
 
 interface UsageRow {day: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; unpriced: number; harness: string; model: string}
+/** What one session used, on its last active day. */
+interface UsageSession {day: number; harness: string; tokens: number; cost: number}
+/** What each hour of a day used. */
+interface UsageHours {day: number; tokens: number[]; cost: number[]}
 /** `sessions` counts them by harness, then by day. */
-interface UsageData {starts: number[]; rows: UsageRow[]; sessions: Record<string, Record<string, number>>; priced?: boolean; skipped?: number}
+interface UsageData {starts: number[]; rows: UsageRow[]; sessions: Record<string, Record<string, number>>; each: UsageSession[]; hours: UsageHours[]; priced?: boolean; skipped?: number}
 /** Rows added up by one field. */
 interface UsageGroup {id: string; harness: string; tokens: number; cost: number; unpriced: number}
 interface Limit {name: string; used: number; resets?: number; note?: string}

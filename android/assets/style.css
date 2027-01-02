@@ -304,19 +304,71 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .usage-choice {display:flex;gap:2px;margin-bottom:10px;padding:3px;border-radius:var(--pill);background:var(--panel)}
 .usage-choice button {flex:1;padding:0 8px;border-radius:var(--pill);font-size:.875rem;font-weight:500;color:var(--dim)}
 .usage-choice button[aria-pressed=true] {background:var(--raised);color:var(--ink)}
-.usage-card {margin-top:16px;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--bg-elevated)}
-.usage-card>b {display:block;font-size:2rem;line-height:1.15;letter-spacing:-.04em}
-/* Two lines are reserved, so reading a day never moves the chart under your finger. */
-.usage-card>p {min-height:2.8em;margin:4px 0 8px;font-size:.875rem;line-height:1.4}
+/* The range shares a line with the title, so its height is the title's. */
+#preferences[data-page=usage] h1 {display:flex;align-items:center;min-height:50px;margin:0 0 12px}
+.usage-range {width:176px;margin:-62px 0 12px auto}
+.usage-body>.caption:first-child {margin-top:20px}
+.usage-trends {padding:0 16px}
+.usage-trends section {display:grid;grid-template-columns:auto 1fr;align-items:baseline;column-gap:12px;padding:14px 0}
+.usage-trends section+section {border-top:1px solid var(--line)}
+.usage-trends section>* {grid-column:1/-1}
+.usage-trends h3 {font-size:.8125rem;font-weight:400;line-height:1.4;color:var(--dim)}
+.usage-trends .usage-value {grid-column:1;font-size:1.25rem;font-weight:600;line-height:1.25;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.usage-trends .usage-reading {grid-column:2;margin:0;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.usage-reading {margin:0 0 6px;font-size:.8125rem;line-height:1.4}
 .usage-top,.usage-axis {display:flex;justify-content:space-between;color:var(--soft);font-size:.75rem;font-variant-numeric:tabular-nums}
 .usage-top {justify-content:flex-end;border-bottom:1px solid var(--line)}
 .usage-axis {margin-top:6px}
-.usage-plot {display:flex;height:150px;border-bottom:1px solid var(--line);touch-action:pan-y;user-select:none;-webkit-user-select:none}
-.usage-plot>div {flex:1;display:flex;align-items:flex-end;justify-content:center;padding:0 min(1px,.15vw)}
-.usage-plot span {display:flex;flex-direction:column;gap:1px;width:100%;max-width:24px;min-height:2px;border-radius:min(4px,1vw) min(4px,1vw) 0 0;overflow:hidden}
-.usage-plot i {flex:1 1 0;width:auto;height:auto;min-height:0;border-radius:0}
-.usage-plot.reading>div:not(.selected) {opacity:.35}
-.usage-plot>.selected {background:var(--pressed)}
+.usage-graph {position:relative;height:130px;border-bottom:1px solid var(--line)}
+.usage-trends .usage-graph {height:72px;margin-top:10px}
+.usage-graph,.usage-heat {touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.usage-bars {display:flex;height:100%}
+.usage-bars>div {flex:1;display:flex;align-items:flex-end;justify-content:center;padding:0 min(1px,.15vw)}
+.usage-bars span {display:flex;flex-direction:column;gap:1px;width:100%;max-width:24px;min-height:2px;border-radius:min(4px,1vw) min(4px,1vw) 0 0;overflow:hidden}
+.usage-bars i {flex:1 1 0;width:auto;height:auto;min-height:0;border-radius:0}
+.usage-bars>.off {opacity:.35}
+.usage-mark {position:absolute;inset-block:0;background:var(--pressed);pointer-events:none}
+.usage-lines {position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.usage-lines path {stroke:var(--hue,var(--accent));stroke-width:2;vector-effect:non-scaling-stroke}
+.usage-lines .before {stroke:var(--soft);stroke-dasharray:4 4}
+.usage-dot {position:absolute;width:8px;height:8px;margin:0 0 -4px -4px;background:var(--hue,var(--accent));box-shadow:0 0 0 2px var(--bg-elevated);pointer-events:none}
+.usage-dot.chosen {width:10px;height:10px;margin:0 0 -5px -5px}
+.usage-dot.before {background:var(--soft)}
+.usage-dot.small {width:5px;height:5px;margin:0 0 -2.5px -2.5px;box-shadow:none}
+.usage-dot.session {width:7px;height:7px;margin:0 0 -3.5px -3.5px;box-shadow:none;opacity:.55}
+.usage-dot.session.off {opacity:.14}
+.usage-key {display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:10px;font-size:.75rem;color:var(--dim)}
+.usage-key i {width:8px;height:8px;margin-right:6px}
+.usage-key .now,.usage-key .before {width:14px;height:0;border-radius:0;background:none;border-top:2px solid var(--hue,var(--accent));vertical-align:middle}
+.usage-key .before {border-top:2px dashed var(--soft)}
+.usage-tiles {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.usage-tile {display:block;padding:12px 14px 14px;border:1px solid var(--line);border-radius:18px;background:var(--bg-elevated);text-align:left}
+.usage-tile[aria-expanded=true] {border-color:var(--accent)}
+.usage-tile b {display:block;margin-top:1px;font-size:1.25rem;font-weight:600;line-height:1.3;letter-spacing:-.03em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.usage-tile small {font-size:.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.usage-tile b+small {color:var(--soft)}
+.usage-tile>div {position:relative;height:44px;margin-top:12px;border:0;pointer-events:none}
+.usage-tile .usage-dot {width:4px;height:4px;margin:0 0 -2px -2px;box-shadow:none}
+.usage-detail {grid-column:1/-1;padding:14px 16px 16px;border:1px solid var(--line);border-radius:18px;background:var(--bg-elevated)}
+.usage-week {display:grid;grid-template-columns:32px 1fr}
+.usage-week>div:first-child {display:grid;gap:2px;font-size:.6875rem;line-height:18px;color:var(--soft)}
+.usage-week+.usage-axis {display:grid;grid-template-columns:repeat(4,1fr);margin-left:32px}
+.usage-heat {display:grid;grid-template-columns:repeat(24,1fr);gap:2px}
+.usage-heat i {width:auto;height:18px;border-radius:3px;background:var(--raised);opacity:.5}
+.usage-tile .usage-heat {gap:1px}
+.usage-tile .usage-heat i {height:auto;border-radius:1px}
+.usage-heat i[data-level],.usage-scale i {background:color-mix(in srgb,var(--done) calc(10% + 18%*var(--level)),var(--bg-elevated));opacity:1}
+.usage-heat .chosen {outline:2px solid var(--ink)}
+.usage-scale {gap:3px}
+.usage-scale i {width:12px;height:12px;margin:0;border-radius:3px}
+.usage-scale i:first-of-type {margin-left:5px}
+.usage-scale i:last-of-type {margin-right:5px}
+.usage-model {margin-top:10px}
+.usage-model p {display:flex;justify-content:space-between;gap:12px;margin:0 0 5px;font-size:.8125rem;line-height:1.3;color:var(--ink)}
+.usage-model b {flex:none;font-weight:550;font-variant-numeric:tabular-nums}
+.usage-rank i {display:block;height:8px;min-width:2px;border-radius:0 4px 4px 0}
+.usage-tile .usage-rank i {height:6px}
+.usage-tile .usage-rank+.usage-rank {margin-top:3px}
 .settings-body .row small i {display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%}
 .usage-body .setting-value {color:var(--ink);font-variant-numeric:tabular-nums}
 .usage-parts {display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:0;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--bg-elevated)}
@@ -325,7 +377,11 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .usage-parts+.settings-note {margin-top:16px}
 @media (prefers-reduced-motion:no-preference) {
   .settings-body {animation:settings-in 180ms var(--ease)}
+  .usage-tile {transition:transform 160ms var(--ease)}
+  .usage-tile:active {transform:scale(.98)}
+  .usage-detail.opening {animation:usage-in 180ms var(--ease)}
 }
+@keyframes usage-in {from {opacity:0;transform:translateY(-6px)}}
 @keyframes settings-in {from {opacity:0;transform:translateX(16px)}}
 
 /* Thread */
@@ -740,7 +796,7 @@ footer {position:relative;flex:none;margin-block:0;padding:4px 12px max(12px,env
 [data-view=workspace] .thread-state {font-size:.78125rem}
 /* Context usage */
 /* Last answers, while new ones are on their way. Color only, so nothing moves. */
-:is(.usage-card>b,.context-total)[aria-busy=true],.context-total[aria-busy=true] b,.limit-agent[aria-busy=true] .limit b {color:var(--dim)}
+:is(.usage-value,.context-total)[aria-busy=true],.context-total[aria-busy=true] b,.limit-agent[aria-busy=true] .limit b {color:var(--dim)}
 .context-total {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin:4px 0 12px;font-variant-numeric:tabular-nums}
 .context-total b {font-size:1.0625rem}
 .context-total span,.context-count {color:var(--dim);font-size:.875rem}
