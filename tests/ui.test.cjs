@@ -3417,11 +3417,28 @@ test('long output of a reopened thread is fetched when its call is opened',()=>{
 
 const turnOf=(props={})=>({turn:'t1',title:'Fix login',latest:true,committed:false,count:2,
   files:[{path:'src/a.js',status:'M',added:3,deleted:1},{path:'new.js',status:'A',added:5,deleted:0}],...props});
+test('a turn with many files lists a few until asked for the rest',()=>{
+  const {emit,start,document}=app();start();
+  emit('turn',turnOf({count:9,files:Array.from({length:8},(_,i)=>({path:`f${i}.js`,status:'M',added:1,deleted:0}))}));
+  const card=document.querySelector('.turn-card'),more=card.querySelector('li button.more');
+  assert.equal(card.querySelectorAll('li button.line').length,5);assert.equal(more.textContent,'Show 3 more files');
+  more.click();
+  assert.equal(card.querySelectorAll('li button.line').length+card.querySelectorAll('li.line').length,9);assert.match(card.textContent,/f7\.js.*And 1 more file\./);
+  assert(!card.querySelector('li button.more'));
+});
+test('a file of a turn opens what that turn changed in it',()=>{
+  const {$,emit,start,sent,document}=app();start();
+  emit('turn',turnOf());
+  document.querySelectorAll('.turn-card li button')[1].click();
+  assert(!$('editor').hidden);assert.equal($('editorTitle').textContent,'Fix login');
+  assert.deepEqual(sent.filter(r=>r.type==='turn_file').map(r=>[r.turn,r.path]),[['t1','src/a.js'],['t1','new.js']]);
+  assert(!sent.some(r=>r.type==='file'),'not compared with the last commit');
+});
 test('a finished turn offers to undo its files, and to redo them',()=>{
   const {$,emit,start,sent,document}=app();start();
   const card=()=>document.querySelector('.turn-card');
   emit('turn',turnOf());
-  assert.match(card().textContent,/^2 files changed\+8−1Undo$/);
+  assert.match(card().textContent,/^2 files changed\+8−1Undosrc\/a\.js\+3−1new\.jsNew\+5$/);
   card().querySelector('button').click();
   assert.match($('content').textContent,/before “Fix login”.*src\/a\.jsWill be changed back.*new\.jsWill be deleted/);
   assert(!sent.some(r=>r.type==='undo_turn'),'asks first');

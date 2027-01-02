@@ -159,6 +159,8 @@ interface ReviewFile {
 interface ReviewSource {
   title: string; files: ReviewFile[]; drawing?: boolean;
   onOpen(path: string): unknown; drawn?(view: ReviewView): unknown; back?(): unknown; next?(): void;
+  /** Asks for a file of a past turn. Such a list is only for reading: it takes no comments. */
+  load?(file: ReviewFile): string;
 }
 /** What vendor/diffs.js gives back for a list of files. */
 interface ReviewView {

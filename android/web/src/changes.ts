@@ -77,7 +77,7 @@ function changeItem(file: ChangedFile,query: string) {
   const lines=lineCounts(file);if(lines) item.append(lines);
   return item;
 }
-function lineCounts({added,deleted}: ChangedFile) {
+function lineCounts({added,deleted}: {added?: number; deleted?: number}) {
   if(!added && !deleted) return null;
   const lines=el('span','file-lines');
   if(added) lines.append(el('span','plus','+'+added));
@@ -120,12 +120,12 @@ function openReview(source: ReviewSource) {
   source.next=()=>{
     const file=waiting.shift();
     if(!file) {if(![...reviewCalls.values()].some(call=>call.source===source)) drawReview(source);return;}
-    reviewCalls.set(folderRpc('file',{path:file.key,old:file.old}),{source,file});
+    reviewCalls.set(source.load?source.load(file):folderRpc('file',{path:file.key,old:file.old}),{source,file});
     $('editorBody').replaceChildren(el('p','loading',`Loading ${source.files.length-waiting.length} of ${source.files.length}…`));
   };
   for(let i=Math.max(1,Math.min(4,waiting.length));i;i--) source.next();
 }
-// Answers to 'file' requests that the list made.
+// Answers to the requests for files that the list made.
 function reviewFile(e: BridgeEvent) {
   const call=reviewCalls.get(e.id!);
   if(!call) return false;
@@ -136,7 +136,7 @@ function reviewFile(e: BridgeEvent) {
   else {
     file.body=readText(e.body!).body;file.base=e.base==null?null:readText(e.base).body;file.removed=!!e.removed;
     // Comments follow their text to where it is now.
-    opened!.path=file.key;settleNotes(file.body);opened!.path='';
+    if(!source.load) {opened!.path=file.key;settleNotes(file.body);opened!.path='';}
   }
   source.next!();return true;
 }
@@ -157,7 +157,7 @@ async function drawReview(source: ReviewSource) {
     }
     $('editorBody').replaceChildren();
     const view=vendor.review({parent:$('editorBody'),files:source.files,wrap:localStorage.getItem('wrapCode')==='1',
-      drawNote,onOpen:source.onOpen,onLine:reviewPick});
+      drawNote,onOpen:source.onOpen,onLine:source.load?()=>{}:reviewPick});
     code=reviewCode(view,source);
     view.onScroll((at: number)=>{if(!gone()) {opened!.at=at;paintEditor();}});
     source.drawn?.(view);code!.setNotes(notes);paintEditor();
@@ -172,7 +172,7 @@ function reviewCode(view: ReviewView,source: ReviewSource): CodeView {
     pick:lines=>view.pick(opened!.path,lines),
     // Comments for the agent.
     setNotes() {
-      for(const file of source.files) view.setNotes(file.key,fileNotes().filter(note=>note.path===file.key));
+      for(const file of source.files) view.setNotes(file.key,source.load?[]:fileNotes().filter(note=>note.path===file.key));
     },
     find:()=>view.find(),setWrap:on=>view.setWrap(on),jump:step=>view.jump(step),
     get scroll() {return view.scroll;},set scroll(top) {view.scroll=top;},

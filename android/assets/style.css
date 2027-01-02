@@ -397,9 +397,16 @@ svg[data-tone][data-tone][data-tone][data-tone] {color:var(--tone)}
 .user-turn:first-child {margin-top:8px}
 .user-turn .user:only-child {border-radius:18px}
 .answer,.notice,.error {margin:12px 0;overflow-wrap:anywhere}
-.turn-card {gap:8px;margin:12px 0;padding:4px 4px 4px 14px;border-radius:14px;background:var(--panel);font-size:.875rem;color:var(--dim)}
-.turn-card>span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.turn-card button {display:flex;align-items:center;gap:6px;margin-left:auto;min-height:44px;padding:0 12px;color:var(--ink);font-weight:550}
+.turn-card {margin:12px 0;padding:4px 4px 4px 14px;border-radius:14px;background:var(--panel);font-size:.875rem;color:var(--dim)}
+.turn-card>.line>span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.turn-card>.line button {display:flex;flex:none;align-items:center;gap:6px;margin-left:auto;min-height:44px;padding:0 12px;color:var(--ink);font-weight:550;white-space:nowrap}
+.turn-card ul {margin:0;padding:0 10px 6px 0;list-style:none}
+.turn-card li {font-size:.8125rem}
+.turn-card li button {width:100%;justify-content:flex-start;padding:4px 0;text-align:left;font-size:inherit;font-weight:400;color:var(--dim)}
+.turn-card li button>span:first-child {flex:1;overflow-wrap:anywhere;color:var(--ink)}
+.turn-card li button.more {font-weight:550}
+.turn-card li small {flex:none}
+.turn-card li.line {min-height:28px}
 .turn-card svg {width:18px;height:18px}
 .turn-card .plus {color:var(--gh-open)}
 .turn-card .minus {color:var(--gh-closed)}

@@ -7,7 +7,7 @@ import {gitWith} from './bridge.ts';
 import {fs, path, randomUUID} from './runtime-prelude.ts';
 import {attemptSync, fail} from './sonic-path.ts';
 
-const TURNS = 30, KEEP_DAYS = 14, NEW_FILES = 5000, NEW_FILE_BYTES = 5*1024*1024;
+const TURNS = 30, KEEP_DAYS = 14, NEW_FILES = 5000, NEW_FILE_BYTES = 5*1024*1024, SHOWN_BYTES = 512*1024;
 interface Snapshot { tree: string; head: string }
 interface Turn {
   id: string; title: string; start?: Snapshot; end?: Snapshot; undone?: boolean;
@@ -144,6 +144,24 @@ export function turnLog(dir: string, cwd: string, session: string) {
     yield* save();
     return {restored: ours.length, kept: kept.slice(0, 50), next: yield* latest};
   });
+  // One file as it was before and after a turn, whatever has happened to it since.
+  const show = (id: unknown, name: unknown) => Effect.gen(function*() {
+    const turn = read().find(item => item.id === id);
+    if (!turn?.start || !turn.end) return yield* fail('This turn’s changes are no longer available.');
+    const {start, end} = turn;
+    const change = (yield* compare(cwd, start.tree, end.tree).pipe(Effect.catch(() => fail('The snapshot of this turn is no longer available.'))))
+      .find(item => item.path === name);
+    if (!change) return yield* fail('This turn didn’t change that file.');
+    const at = (tree: string) => Effect.gen(function*() {
+      const blob = tree+':'+change.path;
+      if (Number(yield* line(cwd, 'cat-file', '-s', blob)) > SHOWN_BYTES) return yield* fail(`Preview limit: ${SHOWN_BYTES/1024} KB.`);
+      const text = yield* gitWith(cwd, ['cat-file', 'blob', blob]);
+      if (text.includes('\0')) return yield* fail('Binary files can’t be shown here.');
+      return text;
+    });
+    const before = change.status === 'A' ? '' : yield* at(start.tree), removed = change.status === 'D';
+    return {path: change.path, body: removed ? before : yield* at(end.tree), base: before, removed};
+  });
   return {
     /** Before a prompt. Returns what the agent should know about turns undone since the last. */
     begin: (title: string) => Effect.gen(function*() {
@@ -167,6 +185,7 @@ export function turnLog(dir: string, cwd: string, session: string) {
       }
       return yield* latest;
     }).pipe(Effect.orElseSucceed(() => null), queue.withPermits(1)),
+    file: (id: unknown, name: unknown) => show(id, name).pipe(queue.withPermits(1)),
     undo: (id: unknown) => restore(id, false).pipe(queue.withPermits(1)),
     redo: (id: unknown) => restore(id, true).pipe(queue.withPermits(1)),
   };
