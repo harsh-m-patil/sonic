@@ -3,6 +3,7 @@
 import {maxImageChars, message, model, text, tokens} from './format.ts';
 import {deniedNote, editReview, mustAsk} from './harness.ts';
 import {RENDER_NOTE, outsideSite, renderTools} from './renders.ts';
+import {routineTools} from './routines.ts';
 import {bin, embedded, fs, home, path} from './runtime-prelude.ts';
 import {attempt, attemptSync, fail, importModule, sonicRuntimeRoot, turnState} from './sonic-path.ts';
 import {clipReport, describeModelsEffect, manualSubagent, planSubagentsEffect, SUBAGENT_ROLE, subagentReports, subagentRequest, subagentTools} from './subagent.ts';
@@ -180,9 +181,11 @@ const openDurableEffect = (dir: string, thread: SonicThread, emit: Emit, launch:
     }))
   }));
   tools.push(...delegation);
-  tools.push(...renderTools(cwd,async()=>true).map( // Asked for by beforeTool, below.
+  tools.push(...[...renderTools(cwd,async()=>true), // Asked for by beforeTool, below.
+    ...routineTools(cwd,'pi')].map(
     ({name,description,inputSchema,call})=>defineTool<Record<string, unknown>>({
-    name,replay:'safe',description,parameters:schema.unsafe(inputSchema),
+    // A replayed save would make a second routine.
+    name,...(name!=='routine_save' && {replay:'safe' as const}),description,parameters:schema.unsafe(inputSchema),
     execute:(args,_api,context)=>Effect.runPromise(attempt(()=>call(args,context.abortSignal)).pipe(
       Effect.map(({isError,content})=>({isError,output:content}))))
   })));

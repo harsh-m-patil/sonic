@@ -65,7 +65,9 @@ final class Routines {
         return type.equals("interval")?now+Long.parseLong(spec.trim())*60000:now;
     }
     // Creates or replaces a routine. Returns what is wrong with it, or "".
-    synchronized String save(String input,String runtime) {
+    synchronized String save(String input,String runtime) {return save(input,runtime,false);}
+    // `hold` saves it paused.
+    private String save(String input,String runtime,boolean hold) {
         try {
             JSONObject in=new JSONObject(input),old=find(in.optString("id"));
             String name=in.optString("name").trim(),prompt=in.optString("prompt").trim();
@@ -88,7 +90,7 @@ final class Routines {
             r.put("anchor",anchor);
             long at=next(r,now);
             if(at==0) return r.optString("type").equals("once")?"Pick a time in the future.":"This schedule never runs.";
-            r.put("paused",old!=null && old.optBoolean("paused"));
+            r.put("paused",hold || old!=null && old.optBoolean("paused"));
             r.put("nextAt",r.optBoolean("paused")?0:at);
             r.put("failures",0).put("runs",old==null?new JSONArray():old.getJSONArray("runs"));
             if(old==null) routines.put(r);
@@ -97,6 +99,62 @@ final class Routines {
             return "";
         } catch(IllegalArgumentException e) {return e.getMessage();}
         catch(JSONException e) {return "Could not save this routine.";}
+    }
+    // What the user agrees to when they turn a routine on.
+    private static final String[] REVIEWED={"name","prompt","cwd","harness","type","spec","approvals","unattended","maxPerDay"};
+    static String reviewed(JSONObject r) {
+        StringBuilder out=new StringBuilder();
+        for(String key:REVIEWED) out.append(r.optString(key)).append('\0');
+        return out.toString();
+    }
+    // An agent's save. `in` has only what it wants set, over `defaults` for a new routine.
+    // Anything new to run is saved paused. Returns {error} or {id, review}.
+    synchronized JSONObject propose(JSONObject in,JSONObject defaults,String runtime) throws JSONException {
+        String id=in.optString("id");
+        JSONObject old=find(id);
+        if(!id.isEmpty() && old==null) return new JSONObject().put("error","There is no routine with that id.");
+        JSONObject from=old!=null?old:defaults,r=new JSONObject(from.toString());
+        for(String key:REVIEWED) if(in.has(key)) r.put(key,in.get(key));
+        // Agents don't hand out more than edits. A routine the user gave more keeps it.
+        if(in.has("approvals") && !in.optString("approvals").matches("ask|edits")
+            && !in.optString("approvals").equals(from.optString("approvals")))
+            return new JSONObject().put("error","Only the user can let a routine run with auto or full access, in Sonic’s routine editor.");
+        if(!r.optString("harness").equals(from.optString("harness"))) {r.remove("model");r.remove("level");}
+        if(r.optString("type").equals("once") && in.has("spec")) try {
+            r.put("spec",Long.toString(LocalDateTime.parse(in.optString("spec")).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()));
+        } catch(java.time.format.DateTimeParseException e) {
+            return new JSONObject().put("error","Give the time as local YYYY-MM-DDTHH:MM.");
+        }
+        boolean changed=old==null || !reviewed(r).equals(reviewed(old)),off=in.optBoolean("paused");
+        if(changed) {
+            String problem=save(r.toString(),old==null?runtime:old.optString("runtime"),true);
+            if(!problem.isEmpty()) return new JSONObject().put("error",problem);
+            if(old==null) id=routines.getJSONObject(routines.length()-1).getString("id");
+        } else if(off) pause(id,true);
+        boolean review=!off && (changed || in.has("paused") && old.optBoolean("paused"));
+        return new JSONObject().put("id",id).put("review",review);
+    }
+    // For an agent to read, with times as this phone shows them.
+    synchronized String describe(String only) {
+        JSONArray out=new JSONArray();
+        try {
+            for(int i=0;i<routines.length();i++) {
+                JSONObject r=routines.getJSONObject(i);
+                if(!only.isEmpty() && !r.optString("id").equals(only)) continue;
+                JSONObject shown=new JSONObject().put("id",r.optString("id"));
+                for(String key:REVIEWED) shown.put(key,r.get(key));
+                if(r.optString("type").equals("once")) shown.put("spec",local(Long.parseLong(r.optString("spec"))));
+                shown.put("paused",r.optBoolean("paused"));
+                if(r.optLong("nextAt")>0) shown.put("next",local(r.optLong("nextAt")));
+                JSONObject last=r.getJSONArray("runs").optJSONObject(0);
+                if(last!=null) shown.put("lastRun",last.optString("status")+" at "+local(last.optLong("time")));
+                out.put(shown);
+            }
+        } catch(JSONException ignored) { /* Saved routines are complete. */ }
+        return out.toString();
+    }
+    private static String local(long at) {
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(at),ZoneId.systemDefault()).withNano(0).toString();
     }
     synchronized void delete(String id) {
         for(int i=0;i<routines.length();i++) if(routines.optJSONObject(i).optString("id").equals(id)) {

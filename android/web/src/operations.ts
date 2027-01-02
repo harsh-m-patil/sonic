@@ -4,10 +4,10 @@
 function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previewFile: (path: string, back?: ()=>unknown)=>unknown,
   readOutputs: (numbers: number[], use: (bodies: (string | null)[])=>unknown)=>unknown) {
   let active=new Map<string, Operation>();
-  const verbs: Record<string, string>={html_preview:'Checking a visual',html_render:'Showing',widget_publish:'Making the widget',subagent:'Delegating',subagent_models:'Checking subagent models',bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
-  const past: Record<string, string>={html_preview:'Checked a visual',html_render:'Showed',widget_publish:'Made the widget',subagent:'Delegated',subagent_models:'Checked subagent models',bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
+  const verbs: Record<string, string>={html_preview:'Checking a visual',html_render:'Showing',widget_publish:'Making the widget',routine_list:'Checking routines',routine_save:'Saving routine',subagent:'Delegating',subagent_models:'Checking subagent models',bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
+  const past: Record<string, string>={html_preview:'Checked a visual',html_render:'Showed',widget_publish:'Made the widget',routine_list:'Checked routines',routine_save:'Saved routine',subagent:'Delegated',subagent_models:'Checked subagent models',bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
   const icons: Record<string, string>={bash:'run',read:'read',write:'edit',edit:'edit',notebookedit:'edit',delete:'edit',move:'edit',ls:'folder',grep:'search',find:'search',
-    search:'web',websearch:'web',webfetch:'web',fetch:'web',html_preview:'look',html_render:'look',widget_publish:'widget',subagent:'agents',subagent_models:'agents'};
+    search:'web',websearch:'web',webfetch:'web',fetch:'web',html_preview:'look',html_render:'look',widget_publish:'widget',routine_list:'clock',routine_save:'clock',subagent:'agents',subagent_models:'agents'};
   let group: OperationGroup | null | undefined, place: ParentNode=log, serial=0, clock: number | undefined;
   // Harnesses often start with a cd into the project. Copying still gives the exact command.
   function shortCommand(command: string) {

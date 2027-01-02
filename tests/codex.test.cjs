@@ -8,7 +8,7 @@ const {execFileSync} = require('node:child_process');
 const assets = path.join(__dirname, '../android/assets');
 const {read} = require('../android/runtime/source.cjs');
 const bridge = read('bridge.ts').replace(/\nmain\(\)[\s\S]*$/, '');
-const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'cursor-sdk.ts', 'opencode-sdk.ts', 'opencode-runtime.ts', 'claude-sdk.ts', 'antigravity-runtime.ts', 'codex-runtime.ts', 'harness.ts', 'agents.ts', 'usage.ts', 'subagent.ts', 'renders.ts', 'pictures.ts', 'codex.ts', 'format.ts', 'services.ts', 'threads.ts'].map(read), bridge].join('\n');
+const source = [...['runtime-prelude.ts', 'effect.js', 'sonic-path.ts', 'cursor-sdk.ts', 'opencode-sdk.ts', 'opencode-runtime.ts', 'claude-sdk.ts', 'antigravity-runtime.ts', 'codex-runtime.ts', 'harness.ts', 'agents.ts', 'usage.ts', 'subagent.ts', 'renders.ts', 'routines.ts', 'pictures.ts', 'codex.ts', 'format.ts', 'services.ts', 'threads.ts'].map(read), bridge].join('\n');
 const session = '00000000-0000-4000-8000-000000000001';
 
 // Stands in for `codex app-server`, with the messages 0.180.0 sends, and logs what Sonic sends.

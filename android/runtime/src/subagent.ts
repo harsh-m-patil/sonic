@@ -11,6 +11,7 @@ import {cursorSdkInstalled} from './cursor-sdk.ts';
 import {approvalMode, availableHarnesses, enabledHarnesses, readMeta, requireAvailable, writeMeta} from './harness.ts';
 import {opencodeRuntimeStatus} from './opencode-runtime.ts';
 import {RENDER_NOTE, renderTools} from './renders.ts';
+import {routineTools} from './routines.ts';
 import {fs, randomUUID} from './runtime-prelude.ts';
 import {attempt, attemptSync, fail, parentStopped, sonicEmbedded, trapped} from './sonic-path.ts';
 
@@ -148,7 +149,8 @@ export function subagentHost(dir: string, thread: BridgeThread, emit: Emit, laun
       Effect.catch(err => Effect.succeed<SubagentOutcome>({isError: true, text: err.message})),
       Effect.map(out => ({isError: !!out.isError, content: [{type: 'text', text: out.text}]})),
     )),
-  })), ...renderTools(cwd, async (url, signal) => !!await thread.confirmSite?.(url, signal))];
+  })), ...renderTools(cwd, async (url, signal) => !!await thread.confirmSite?.(url, signal)),
+    ...routineTools(cwd, thread.harness)];
   thread.note = (lineage.self ? SUBAGENT_ROLE : '')+(nested ? '' : SUBAGENT_NOTE)+RENDER_NOTE;
 
   function receive(event: SonicEvent): void {

@@ -1,5 +1,7 @@
 package dev.pipocket.app;
 
+import java.util.Date;
+import java.text.DateFormat;
 import android.app.*;
 import android.content.*;
 import android.os.*;
@@ -229,6 +231,43 @@ public final class Pocket extends Application {
         if(connected!=null) send(request);
         else due.add(request);
     }
+    // routine_list and routine_save. An agent never turns a routine on: the user does, here.
+    private JSONObject agentRoutine(JSONObject request) throws JSONException {
+        JSONObject out=new JSONObject().put("type","html_previewed").put("id",request.getString("id"));
+        if(request.optString("kind").equals("routine_list")) return out.put("text",routines.describe(""));
+        JSONObject saved=routines.propose(request.getJSONObject("routine"),request.getJSONObject("defaults"),bundledRuntime()?"bundled":"termux");
+        if(saved.has("error")) return out.put("error",saved.getString("error"));
+        String id=saved.getString("id"),state="Saved.";
+        routinesChanged();
+        if(saved.getBoolean("review")) {
+            JSONObject r=routines.find(id);
+            if(visible()) {
+                state="Saved paused. Sonic is asking the user to turn it on.";
+                reviewRoutine(r);
+            } else {
+                state="Saved paused. It won’t run until the user resumes it under Routines in Sonic.";
+                routineAlert(r,"Routine to review","It’s paused until you resume it.");
+            }
+        }
+        return out.put("text",state+"\n"+routines.describe(id));
+    }
+    private void reviewRoutine(JSONObject r) {
+        String id=r.optString("id"),shown=Routines.reviewed(r),spec=r.optString("spec");
+        String when=r.optString("type").equals("cron")?"Cron "+spec:r.optString("type").equals("interval")?"Every "+spec+" minutes":
+            "Once, "+DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(Long.parseLong(spec)));
+        String may=r.optString("approvals").equals("ask")?"only read without asking":r.optString("approvals").equals("edits")?"edit files without asking":
+            r.optString("approvals").equals("auto")?"decide what needs asking":"do anything without asking";
+        new AlertDialog.Builder(ui).setTitle("Turn on “"+r.optString("name")+"”?")
+            .setMessage(when+"\n"+r.optString("harness")+" in "+r.optString("cwd")+"\nIt may "+may+".\n\n"+r.optString("prompt"))
+            .setNegativeButton("Keep paused",null)
+            .setPositiveButton("Turn on",(dialog,which)->{
+                JSONObject now=routines.find(id);
+                // Changed since it was read.
+                String problem=now==null || !Routines.reviewed(now).equals(shown)?"This routine changed. Check it under Routines.":routines.pause(id,false);
+                if(!problem.isEmpty()) Toast.makeText(this,problem,Toast.LENGTH_LONG).show();
+                routinesChanged();
+            }).show();
+    }
     boolean visible() {return ui!=null && ui.visible;}
     void customWidgetsChanged() {if(ui!=null) ui.emit("{\"kind\":\"custom_widgets\"}");}
     void routinesChanged() {widgets.draw();if(ui!=null) ui.emit("{\"kind\":\"routines\"}");}
@@ -335,6 +374,10 @@ public final class Pocket extends Application {
                 case "widget_publish":
                     Link from=current;
                     widgets.custom.publish(e,result->{if(current==from) send(result.toString());});
+                    return;
+                case "routine_list":
+                case "routine_save":
+                    send(agentRoutine(e).toString());
                     return;
                 case "connected":
                     connected=line;connectedAt=SystemClock.elapsedRealtime();

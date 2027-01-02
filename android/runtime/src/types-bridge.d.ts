@@ -50,6 +50,8 @@ interface PreviewResult {
   id: string; error?: string; image?: string; width?: number; height?: number; pageWidth?: number; console?: string[];
   // Of a widget. `state` says whether it is on the home screen.
   pageHeight?: number; taps?: number; state?: string;
+  /** Of routine_list and routine_save. */
+  text?: string;
 }
 
 /** A running delegation: the report arrives once the child finishes. */

@@ -28,7 +28,7 @@ Sonic is a native home for coding agents. Pi Durable is built in, and Cursor, Op
 | **Inbox and approvals** | Follow running tasks and answer requests in one place, or from their notification. |
 | **Undo** | Put back the files a turn changed, in projects that use Git. |
 | **Separate copies** | Give a thread its own Git worktree, then merge it back. |
-| **Routines** | Run prompts once, on an interval or on a cron schedule. |
+| **Routines** | Run prompts once, on an interval or on a cron schedule. Agents can set them up too; you turn them on. |
 | **Code review** | Browse, edit, search and comment on files and diffs. |
 | **GitHub** | Commit, push, open and review pull requests, and work with issues. |
 | **Sharing** | Send text, links and pictures from other apps to a new thread. |

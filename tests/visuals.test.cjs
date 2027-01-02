@@ -19,7 +19,7 @@ function runtime(t) {
     read('effect.js')+read('sonic-path.ts').replace("'use strict';", '')+'\n'+
     part('const formats', '// Every file in the project')+read('format.ts').split('const maxImageChars')[0]+
     `const subagentTitle=String;`+subagent.slice(subagent.indexOf('function untilAborted'), subagent.indexOf('// Everything subagents add'))+
-    read('renders.ts').replace("'use strict';", '')+';({renderTools,loadRender:id=>Effect.runSync(loadRender(id)),previews,previewDone,tool,result})';
+    read('renders.ts').replace("'use strict';", '')+read('routines.ts').replace("'use strict';", '')+';({routineTools,renderTools,loadRender:id=>Effect.runSync(loadRender(id)),previews,previewDone,tool,result})';
   const api = vm.runInNewContext(code, {require, process: {env: {HOME: home}}, Buffer, setTimeout, clearTimeout, console, Promise, AbortSignal, URL});
   const asks = [], consent = {allow: true};
   const allow = async url => {asks.push(url);return consent.allow;};
@@ -167,4 +167,18 @@ test('widget_publish has the app draw a widget and keeps its source', async t =>
   assert((await call('widget_publish', {...page, html: 'bad'})).isError);assert.equal(fs.readFileSync(file, 'utf8'), '<p>x</p>');
   for (const name of ['../x', 'Has Space', '', 7]) assert.match((await call('widget_publish', {...page, name})).content[0].text, /Name the widget/);
   assert.equal(tool('1', 'mcp__sonic__widget_publish', page).label, 'System stats');
+});
+
+test('routine_save sends the app a proposal with this thread’s defaults', async t => {
+  const {home, routineTools, previews, previewDone} = runtime(t), asked = [];
+  previews.send = event => {asked.push(event);setImmediate(() => previewDone({id: event.id, text: 'Saved paused.'}));};
+  const save = args => routineTools(home, 'codex').find(x => x.name === 'routine_save').call(args);
+  const routine = {name: 'News', prompt: 'Summarize', type: 'cron', spec: '0 9 * * *'};
+  assert.equal((await save(routine)).content[0].text, 'Saved paused.');
+  assert.equal(asked[0].kind, 'routine_save');assert.equal(asked[0].defaults.harness, 'codex');
+  assert.equal(asked[0].defaults.cwd, home);assert.equal(asked[0].defaults.approvals, 'edits');
+  // A change needs only the id and what differs.
+  await save({id: 'a', paused: true, cwd: '.'});assert.equal(asked[1].routine.cwd, home);
+  for (const bad of [{name: 'x'}, {id: 'a', type: 'interval'}, {...routine, cwd: 'missing'}]) assert((await save(bad)).isError);
+  assert.equal(asked.length, 2);
 });

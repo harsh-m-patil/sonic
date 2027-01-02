@@ -19,8 +19,8 @@ export const previews = {
 };
 export const previewDone = (result: PreviewResult): void => previews.waiting.get(result.id)?.(result);
 
-// Has the app draw something, and waits for what it says.
-const askApp = (request: SonicEvent, signal?: AbortSignal, wait: '20 seconds' | '35 seconds' = '20 seconds') => Effect.gen(function*() {
+// Has the app do something, such as draw a page, and waits for what it says.
+export const askApp = (request: SonicEvent, signal?: AbortSignal, wait: '20 seconds' | '35 seconds' = '20 seconds') => Effect.gen(function*() {
   if (signal?.aborted) return yield* parentStopped(signal);
   if (!previews.send) return yield* fail('The app is not connected.');
   const id = randomUUID();
@@ -29,7 +29,7 @@ const askApp = (request: SonicEvent, signal?: AbortSignal, wait: '20 seconds' | 
     previews.send!({...request, id});
   });
   const result = yield* drawn.pipe(
-    Effect.timeoutOrElse({duration: wait, orElse: () => fail('The preview took too long. Look for an endless loop in the page.')}),
+    Effect.timeoutOrElse({duration: wait, orElse: () => fail(request.kind === 'html_preview' || request.kind === 'widget_publish' ? 'The preview took too long. Look for an endless loop in the page.' : 'The app did not answer in time.')}),
     Effect.raceFirst(parentStopped(signal)),
     Effect.ensuring(Effect.sync(() => previews.waiting.delete(id))),
   );
