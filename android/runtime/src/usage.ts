@@ -218,7 +218,8 @@ const usageRows = (source: UsageSource, since: number) => Effect.gen(function*()
 
 // `starts` holds the phone's local midnights, oldest first. Returns one row per
 // day, harness and model. Each session is counted once, on its last active day,
-// so adding up the days of any range that ends today gives its sessions.
+// so adding up the days of any range that ends today gives its sessions. `each`
+// has what every session used, and `hours` what each hour of a day did.
 export const usageReport = ({starts}: SonicRequest & {starts?: number[]}) => Effect.gen(function*() {
   if (!Array.isArray(starts) || !starts.length || starts.length > 400 || !starts.every(Number.isFinite)) return yield* fail('Invalid range');
   const pricing = yield* Effect.forkChild(loadPrices, {startImmediately: true}), replies = new Map<string, UsageRawRow>();
@@ -239,7 +240,8 @@ export const usageReport = ({starts}: SonicRequest & {starts?: number[]}) => Eff
     });
   }
   saveUsageCache(sources);
-  const prices = yield* Fiber.join(pricing), days = new Map<string, UsageDay>(), last = new Map<string, number>();
+  const prices = yield* Fiber.join(pricing), days = new Map<string, UsageDay>();
+  const each = new Map<string, UsageSession>(), hours = new Map<number, UsageHours>();
   for (const reply of replies.values()) {
     const row = {...reply} as UsageRow;
     for (const part of ['input', 'output', 'cacheRead', 'cacheWrite', 'cacheWrite1h'] as const) row[part] = usageCount(row[part]);
@@ -250,15 +252,18 @@ export const usageReport = ({starts}: SonicRequest & {starts?: number[]}) => Eff
     if (!days.has(key)) days.set(key, {day, harness: row.harness, model, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, unpriced: 0});
     const sum = days.get(key)!, price = prices && modelPrice(prices, model);
     for (const part of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) sum[part] += row[part];
-    if (price) sum.cost += usageCost(row, price);
+    const cost = price ? usageCost(row, price) : 0;
+    if (price) sum.cost += cost;
     else sum.unpriced += tokens;
-    const session = JSON.stringify([row.harness, row.session]);
-    last.set(session, Math.max(last.get(session) ?? 0, day));
+    const id = JSON.stringify([row.harness, row.session]);
+    if (!each.has(id)) each.set(id, {day, harness: row.harness, tokens: 0, cost: 0});
+    const session = each.get(id)!;
+    session.day = Math.max(session.day, day);session.tokens += tokens;session.cost += cost;
+    if (!hours.has(day)) hours.set(day, {day, tokens: Array(24).fill(0), cost: Array(24).fill(0)});
+    const clock = hours.get(day)!, hour = Math.min(23, Math.floor((row.at-starts[day])/3_600_000)); // A day with a clock change can have 25.
+    clock.tokens[hour] += tokens;clock.cost[hour] += cost;
   }
   const sessions: Record<string, Record<number, number>> = {};
-  for (const [key, day] of last) {
-    const [harness] = JSON.parse(key) as [string, unknown];
-    (sessions[harness] ??= {})[day] = (sessions[harness][day] || 0)+1;
-  }
-  return {rows: [...days.values()], sessions, priced: !!prices, skipped};
+  for (const {harness, day} of each.values()) (sessions[harness] ??= {})[day] = (sessions[harness][day] || 0)+1;
+  return {rows: [...days.values()], sessions, each: [...each.values()], hours: [...hours.values()], priced: !!prices, skipped};
 });
