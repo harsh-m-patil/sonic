@@ -41,6 +41,7 @@ public final class Pocket extends Application {
     // Deliver outcomes missed while the WebView was detached on its next connection.
     private final HashMap<String,String> results=new HashMap<>();
     private final HashMap<String,JSONObject> newThreads=new HashMap<>();
+    private final HashMap<String,JSONObject> asks=new HashMap<>(); // Session -> the approval it waits for.
     boolean running() {return !runs.isEmpty();}
     java.util.Map<String,Boolean> runs() {return runs;}
     Routines routines;
@@ -114,13 +115,54 @@ public final class Pocket extends Application {
     }
     void visible(boolean yes) {
         if(yes) {
-            notifications.cancel(2);notifications.cancel(3);notifications.cancel(4);widgets.seen();
+            notifications.cancel(2);notifications.cancel(4);widgets.seen();
+            for(String session:asks.keySet()) notifications.cancel(session,3);
             // Try again here if Android refused while Sonic was in the background.
             if(running() || signingIn) startTaskService();
         }
-        else if(runs.containsValue(true)) approvalAlert();
+        else for(String session:asks.keySet()) approvalAlert(session);
     }
-    private void approvalAlert() {alert(3,"Approval needed","Open Workspaces to review pending commands.");}
+    // Each waiting thread has its own, which can answer it.
+    private void approvalAlert(String session) {
+        JSONObject ask=asks.get(session);
+        if(ask==null || visible() || !notifications.areNotificationsEnabled()) return;
+        String title=ask.optString("title"),body=ask.optString("body").trim(),text=title.isEmpty()?body:body.isEmpty()?title:title+"\n"+body;
+        boolean whole=WidgetState.readable(text);
+        String shown=whole?text:(text.length()>300?text.substring(0,300)+"…":text)+"\nOpen Sonic to read it before you allow it.";
+        Notification.Builder note=new Notification.Builder(this,"alerts")
+            .setSmallIcon(R.drawable.notify).setColor(getColor(R.color.accent)).setContentTitle("Approval needed: "+widgets.title(session))
+            .setContentText(text.replaceAll("\\s+"," ")).setStyle(new Notification.BigTextStyle().bigText(shown))
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setOnlyAlertOnce(true)
+            .setContentIntent(widgets.tap(session.hashCode()|0x40000000,"open",session));
+        if(whole) note.addAction(answerAction(ApprovalReceiver.ALLOW,"Allow once",session,ask));
+        note.addAction(answerAction(ApprovalReceiver.DENY,"Deny",session,ask));
+        notifications.notify(session,3,note.build());
+    }
+    private Notification.Action answerAction(String action,String label,String session,JSONObject ask) {
+        Intent intent=new Intent(this,ApprovalReceiver.class).setAction(action)
+            .setData(android.net.Uri.fromParts("approval",session,null)).putExtra("request",ask.optString("id"));
+        Notification.Action.Builder button=new Notification.Action.Builder(null,label,
+            PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
+        if(Build.VERSION.SDK_INT>=31) button.setAuthenticationRequired(action.equals(ApprovalReceiver.ALLOW));
+        return button.build();
+    }
+    private void settled(String session) {
+        if(asks.remove(session)!=null) notifications.cancel(session,3);
+    }
+    // From the notification. It can outlive the request, or Sonic's process.
+    void answer(String session,String request,boolean allow) {
+        JSONObject ask=asks.get(session);
+        if(ask==null || connected==null || !ask.optString("id").equals(request)) {
+            notifications.cancel(session,3);
+            Toast.makeText(this,"Sonic is no longer waiting for this.",Toast.LENGTH_LONG).show();return;
+        }
+        try {
+            String value=allow?"Allow once":"Deny";
+            JSONObject answer=new JSONObject().put("session",session).put("value",value);
+            send(new JSONObject(answer.toString()).put("type","decision").put("request",ask.get("id")).toString());
+            if(ui!=null) ui.emit(answer.put("kind","answered").put("id",ask.get("id")).toString());
+        } catch(JSONException ignored) { /* Names and values are never null. */ }
+    }
     private void begin(String session) {
         boolean first=!running();
         runs.putIfAbsent(session,false);
@@ -192,13 +234,13 @@ public final class Pocket extends Application {
     }
     private void end(String session,boolean error,boolean stopped) {end(session,error,stopped,"");}
     private void end(String session,boolean error,boolean stopped,String note) {
+        settled(session);
         if(runs.remove(session)==null) return;
         widgets.end(session,error,stopped,ui!=null && ui.visible);
         String routine=routineRuns.remove(session);
         if(routine!=null) finishRoutine(routine,session,error,stopped,note);
         updateWakeLock();
         if(!running() && !signingIn) stopService(new Intent(this,TaskService.class));
-        if(!runs.containsValue(true)) notifications.cancel(3);
         if(!stopped) {
             if(ui==null) results.put(session,error?"Failed":"Finished");
             if(routine==null) alert(2,error?"Task failed":"Task complete",error?"Open Sonic to review the error.":"Your reply is ready in Sonic.");
@@ -256,7 +298,8 @@ public final class Pocket extends Application {
         for(String session:new ArrayList<>(routineRuns.keySet()))
             finishRoutine(routineRuns.remove(session),session,true,reason.isEmpty(),reason);
         if(running()) {
-            runs.clear();widgets.lost();updateWakeLock();stopService(new Intent(this,TaskService.class));notifications.cancel(3);
+            runs.clear();widgets.lost();updateWakeLock();stopService(new Intent(this,TaskService.class));
+            for(String session:new ArrayList<>(asks.keySet())) settled(session);
             if(!reason.isEmpty()) alert(2,"Connection lost",reason);
         }
         if(ui!=null) {
@@ -296,9 +339,7 @@ public final class Pocket extends Application {
                 case "ready": if(e.optBoolean("busy")) begin(session);break;
                 case "approval":
                     runs.replace(session,true);updateWakeLock();widgets.ask(session,e);
-                    JSONObject waiting=routines.find(routineRuns.get(session));
-                    if(waiting!=null) routineAlert(waiting,"Approval needed","The routine is paused until you answer.");
-                    else approvalAlert();
+                    asks.put(session,e);approvalAlert(session);
                     break;
                 case "closed": end(session,true,false);break;
                 case "error": if("prompt".equals(e.optString("command"))) end(session,true,false,e.optString("error"));break;
@@ -420,7 +461,7 @@ public final class Pocket extends Application {
                 case "decision": case "abort":
                     runs.replace(request.getString("session"),false);
                     updateWakeLock();widgets.draw();
-                    if(!runs.containsValue(true)) notifications.cancel(3);
+                    settled(request.getString("session"));
                     break;
             }
         } catch(JSONException e){return;}

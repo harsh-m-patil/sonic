@@ -222,6 +222,7 @@ const SETTINGS_PAGES: Record<string, {title(): string; render(): (Node | string)
     settingsGroup(settingsLink('shield','App permissions','Opens Android settings','',()=>Device.settings(),'external')),
     settingsCaption('Project access'),settingsNote(accessNote),...(standalone()?[settingsNote(storageNote)]:[]),
     settingsCaption('What leaves your phone'),settingsNote('Prompts, relevant code and attachments go to your AI provider.'),
+    settingsNote(updatesOn()?'Once a day Sonic asks GitHub for its latest version. Turn this off under About.':'Sonic asks GitHub for its latest version only when you tap Version.'),
     ...(speechOnPhone()?[settingsNote(dictatesHere()?'Dictation is recognized on this phone. Recordings aren’t saved or sent.':'Dictation uses your phone’s speech app, which may send recordings to its maker.')]:[])]}
 };
 // Its page, then the switch. Turning on one that isn't ready opens the page to finish.
@@ -281,7 +282,7 @@ function settingsHub() {
       ...(termuxRuntime()?[suggestionsRow()]:[]),...(globalThis.Device?.routines?[routinesRow()]:[]),
       settingsPageLink('github','provider-github','',githubStatus()),settingsPageLink('usage','chartIcon'),...(globalThis.Device?.customWidgets?[settingsPageLink('widgets','panel','',String(customWidgets().length || ''))]:[])),
     settingsCaption('App'),settingsGroup(...(speechOnPhone()?[settingsPageLink('voice','mic','',voiceSummary())]:[]),settingsPageLink('appearance','appearance','',appearanceNote),notificationRow(),keepAwakeRow()),
-    settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),reportRow(),plainRow('help','Version','',appVersion()))];
+    settingsCaption('About'),settingsGroup(settingsPageLink('privacy','shield'),reportRow(),versionRow(),updatesRow())];
 }
 // Each match opens the page that holds the setting.
 function settingsMatches(query: string) {
@@ -301,6 +302,7 @@ function settingsMatches(query: string) {
     ['Code size and wrap','font text smaller bigger long lines editor',open('appearance')],
     ['Notifications','alerts permissions',()=>Device.settings()],
     ['Keep awake during tasks','wake lock battery sleep screen off background',open('')],
+    ['Updates','version new release download upgrade',open('')],
     ['Diagnostic report','crash log error bug share support',()=>Device.diagnostics()],
     ['App permissions','privacy android notifications',open('privacy')],
     ['Project access','privacy files folders data',open('privacy')]];

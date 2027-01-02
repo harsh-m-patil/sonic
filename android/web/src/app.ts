@@ -490,7 +490,7 @@ function chooseRuntime(next: string) {
 function switchRuntime(next: string, quiet=false) {
   Device.setRuntime(next);provider='';agentStates={};store('agents','{}');forgetKept();limits={answers:{}};usageData=null;
   // Saved threads point into the other runtime's folders, which this one can't open.
-  recent=[];store('threads','[]');pinned.clear();store('projects','[]');store('inboxOpen','');current=null;
+  recent=[];store('threads','[]');for(const cwd of Object.keys(copies)) delete copies[cwd];store('copies','{}');pinned.clear();store('projects','[]');store('inboxOpen','');current=null;
   disconnect();applyRuntimeUI();
   if(next==='termux' && !quiet && canOnboard()) {
     // Termux may already be set up from before, so try it before asking for anything.
@@ -792,7 +792,7 @@ function historyRows(container: HTMLElement, threads: ()=>Thread[]=activeThreads
     if(t.more) return button(`Show all ${t.more} active`,()=>showAgents(inboxFilters.allAgents),'show-all');
     if(!t.session) return folderRow(t.cwd);
     const marked=current?.session===t.session && !options.inbox;
-    const note=t.parent?(options.tree?agentLabel(t):`${HARNESSES[agentHarness(t)]} subagent of ${parentTitle(t)}`):options.tree?'Root thread':pathLabel(t.cwd);
+    const note=t.parent?(options.tree?agentLabel(t):`${HARNESSES[agentHarness(t)]} subagent of ${parentTitle(t)}`):options.tree?'Root thread':copies[t.cwd]?pathLabel(copies[t.cwd]!)+' · separate copy':pathLabel(t.cwd);
     const details=el('small','thread-details');
     const status=el('b',t.result==='Failed'?'thread-state minus':'thread-state',threadStatus(t));
     status.dataset.session=t.session;
@@ -881,7 +881,7 @@ function openThread(thread: Thread, resume=false, model: Model | null=null) {
   draft.value=localStorage.getItem('draft:'+session) || '';loadPicks();loadNotes();
   pendingText=localStorage.getItem('pending:'+session) || '';
   close();page('chat');stage=choosing?'choose':'starting';selectedModel=null;preview=approval=null;tools.reset();
-  $('projectTitle').textContent=current.title || base(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
+  $('projectTitle').textContent=current.title || placeName(current.cwd);log.replaceChildren();following=true;$('latest').hidden=true;
   activity='';outcome='Ready';setTokens(keptThread().tokens || 0);ringRequest='';cached=null;drawRing(keptThread().ring || 0);
   opening=model?{model,level:model.level}:keptThread();
   importing=false;pendingImages=[];setImages(kept);showSavedChat();sync();scroll();
@@ -920,10 +920,13 @@ function showThreadOptions(title='Thread options') {
 }
 $('more').onclick=()=>{
   showThreadOptions();
+  $('separateCopy').hidden=!copies[current!.cwd];
   $('threadState').hidden=!recent.some(t=>t.session===current!.session);
   $('new').focus({preventScroll:true});
 };
-$('new').onclick=()=>openThread({cwd:current!.cwd,session:uuid()});
+$('new').onclick=()=>openThread({cwd:projectOf(current!.cwd),session:uuid()});
+$('separateCopy').onclick=showCopy;
+$('separate').onclick=startCopy;
 $('menu').onclick=showIndex;
 $('artifacts').onclick=openFiles;
 paintWork();
@@ -1545,6 +1548,7 @@ function unqueue() {
   if(!recent.some(t=>t.session===waiting.session)) saveThread(); // Listed, so the draft can be found.
 }
 function submit(payload: Payload) {
+  dropTurn();
   const thread=current!;
   pendingText=payload.message;pendingImages=payload.images || [];store('pending:'+thread.session,pendingText);following=true;
   stage='running';outcome='Ready';activity='Sending task…';reactivate(thread.session);setRun(thread.session,'Running');saveThread(pendingText || 'Image');
@@ -1587,6 +1591,7 @@ function problem(e: BridgeEvent) {
   if(e.command==='artifact') return reviewResult(e);
   if(e.command==='file') return fileResult(e);
   if(e.command==='save_file') return saveResult(e);
+  if(e.command==='undo_turn') return turnResult(e);
   if(e.command==='context') return contextResult(e);
   if(e.command==='commands') return offersResult(e);
   if(e.command==='files') return filesResult(e);
@@ -1643,6 +1648,10 @@ window.receive=e=>{
     if(e.busy) threadToast(t.session,`${HARNESSES[agentHarness(t)]} subagent started`);
     return;
   }
+  if(e.kind==='answered') return answeredElsewhere(e);
+  if(e.kind==='copy' || e.kind==='error' && e.command==='copy') return copyResult(e);
+  if(e.kind==='commit' || e.kind==='error' && e.command==='commit') return commitResult(e);
+  if(e.kind==='update' || e.kind==='error' && e.command==='update') return updateResult(e);
   if(e.kind==='routines') return routinesChanged();
   if(e.kind==='custom_widgets') return refreshSettings('widgets');
   if(e.kind==='render' || e.kind==='error' && e.command==='render') return visualResult(e);
@@ -1680,7 +1689,7 @@ window.receive=e=>{
   switch(e.kind) {
     case 'connecting':connecting();break;
     case 'offline':
-      unqueue();replay=null;
+      unqueue();replay=null;copyAsks.clear();turnAsks.clear();
       // Keep unsent photos in memory for the same thread across a key change.
       if(standalone() && current && images.length) reconnectImages={session:current.session,images};
       clearTimeout(startupTimer);stage='offline';runs.clear();requests.clear();syncThought();leaveDictation();persistDraft();dropEditor();current=null;notes=[];close();dropTerminal();page('setup');
@@ -1740,6 +1749,7 @@ window.receive=e=>{
       }
       reconnectImages=null;rollLink(e);
       if(globalThis.Device?.widgetsShowUsage) setTimeout(refreshWidgets,5000); // Once the thread has opened.
+      if(globalThis.Device?.openUrl) setTimeout(checkUpdate,10000);
       break;
     }
     case 'folders':showFolders(e as unknown as FolderList);break;
@@ -1814,11 +1824,13 @@ window.receive=e=>{
       approval=e;requests.set(current!.session,e);setRun(current!.session,'Review');updateActivity();
       if(editorOpen()) toast('Needs your approval','blocked',['Review',()=>leaving(()=>{dropEditor();returnToPage({...editorFrom!,chat:true});})]);
       else if(filesOpen() || changesOpen()) toast('Needs your approval','blocked',['Review',()=>{close();returnToPage({chat:true,repo:false,top:scroller.scrollTop});}]);break;
+    case 'turn':showTurn(e as unknown as TurnChange);break;
+    case 'undo_turn':turnResult(e);break;
     case 'steered':steering.delete(e.id!);toast(e.queued?'Direction queued for the next turn.':'Direction received.');break;
     case 'activity':updateActivity(e.body,e.thinking ?? e.body==='Thinking…');break;
     case 'thought':muse(e.body!);break;
     case 'attachment':attachmentResult(e);break;
-    case 'user':followUp='';dropStandIn();add(userMessage(e));updateActivity('Waiting for the model…');resize();break;
+    case 'user':followUp='';dropTurn();dropStandIn();add(userMessage(e));updateActivity('Waiting for the model…');resize();break;
     case 'suggestion':followUp=e.body!;resize();break;
     case 'delta':
       if(!preview || thoughtStart!==null) {

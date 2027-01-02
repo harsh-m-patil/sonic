@@ -57,6 +57,10 @@ interface BridgeEvent extends ChatRow, CursorAuth {
   stale?: boolean; source?: string; cwd?: string;
   // A project's favicon, as a data URL.
   icon?: string;
+  // Undoing a turn, committing, and separate copies.
+  turn?: string; restored?: number; kept?: string[]; next?: TurnChange | null;
+  commit?: string; identity?: boolean; project?: string; into?: string; changed?: number; ahead?: number; left?: number;
+  value?: string;
 }
 interface ClaudeStatus {installed?: boolean; signedIn?: boolean; managed?: boolean; version?: string}
 /** How far an install is. Without a percentage it only goes on. */

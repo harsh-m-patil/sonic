@@ -42,6 +42,10 @@
 <script src="onboarding.js" defer></script>
 <script src="toast.js" defer></script>
 <script src="dictation.js" defer></script>
+<script src="turns.js" defer></script>
+<script src="commit.js" defer></script>
+<script src="copies.js" defer></script>
+<script src="updates.js" defer></script>
 <script src="widget.js" defer></script>
 <script src="app.js" defer></script>
 <script src="context.js" defer></script>
@@ -215,6 +219,7 @@
    <p>Sign in with an account or use an API key. You can create and browse projects without signing in.</p>
    <button id="addProvider" class="primary">Sign in or add API key</button>
   </div>
+  <button id="update" class="row" hidden><svg aria-hidden="true"><use href="#down"/></svg><span><b></b><small></small></span><svg aria-hidden="true"><use href="#right"/></svg></button>
   <div id="states" class="inbox-strip">
    <button id="attention"><svg aria-hidden="true" data-tone="attention"><use href="#bellIcon"/></svg><span>Attention</span><small></small><b id="attentionCount"></b></button>
    <button id="working"><svg aria-hidden="true" data-tone="working"><use href="#runningIcon"/></svg><span>Working</span><small></small><b id="workingCount"></b></button>
@@ -254,6 +259,7 @@
   <div id="welcome">
    <h1 id="welcomeTitle">What should we build?</h1><p id="welcomeNote" hidden></p>
    <div id="ideas"></div>
+   <button id="separate" class="row" hidden><svg aria-hidden="true"><use href="#branch"/></svg><span>Work in a separate copy<small>Own files and branch, from the last commit</small></span></button>
   </div>
   <div id="messages" aria-live="polite"></div>
   <div class="activity-line">
@@ -346,7 +352,7 @@
  <div id="gitFoot" hidden>
   <div id="gitFind" class="file-find"><svg aria-hidden="true"><use href="#search"/></svg>
    <input id="gitQuery" aria-label="Find a changed file" placeholder="Find a changed file" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div>
-  <button id="gitReview" class="primary"></button></div>
+  <div class="git-actions"><button id="gitReview" class="secondary"></button><button id="gitCommit" class="primary">Commit</button></div></div>
 </section>
 <section id="preferences" class="scroll" aria-label="Settings" hidden><div class="page"></div></section>
 <section id="repo" class="scroll" aria-label="GitHub" hidden><div class="page"></div></section>
@@ -380,6 +386,7 @@
   <button class="row" id="artifacts"><svg><use href="#layers"/></svg>Files</button>
   <button class="row" id="changes"><svg><use href="#branch"/></svg>Git changes</button>
   <button class="row" id="github"><svg><use href="#provider-github"/></svg>GitHub</button>
+  <button class="row" id="separateCopy"><svg><use href="#copy"/></svg>Separate copy</button>
   <button class="row" id="makeRoutine"><svg><use href="#clock"/></svg>Make routine</button>
   <button class="row" id="threadTerminal"><svg><use href="#terminal"/></svg>Terminal</button>
   <hr>

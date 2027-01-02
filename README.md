@@ -25,10 +25,13 @@ Sonic is a native home for coding agents. Pi Durable is built in, and Cursor, Op
 | | |
 | --- | --- |
 | **Multiple agents** | Pick a harness and model per thread, and delegate to subagents. |
-| **Inbox and approvals** | Follow running tasks and answer requests in one place. |
+| **Inbox and approvals** | Follow running tasks and answer requests in one place, or from their notification. |
+| **Undo** | Put back the files a turn changed, in projects that use Git. |
+| **Separate copies** | Give a thread its own Git worktree, then merge it back. |
 | **Routines** | Run prompts once, on an interval or on a cron schedule. |
 | **Code review** | Browse, edit, search and comment on files and diffs. |
-| **GitHub** | Push, open and review pull requests, and work with issues. |
+| **GitHub** | Commit, push, open and review pull requests, and work with issues. |
+| **Sharing** | Send text, links and pictures from other apps to a new thread. |
 | **Dictation** | Talk with Android speech, or offline on the phone with a downloaded model. |
 | **Home screen widgets** | Follow your agents, plan limits and usage at a glance, or ask an agent to make a widget of your own. |
 | **Terminal** | A Termux shell in your home folder or project. |

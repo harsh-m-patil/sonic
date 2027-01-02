@@ -1063,3 +1063,138 @@ test('Pi previews and publishes a visual, which history can show again',{timeout
   send({...open,epoch:2});
   let body='';while(!body.includes(id)) body=(await until('result')).body;
 });
+
+const gitIn = cwd => (...args)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@t',...args],{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']});
+function repository(home,name='repo') {
+  const cwd=path.join(home,name),git=gitIn(cwd),write=(file,body)=>{fs.mkdirSync(path.dirname(path.join(cwd,file)),{recursive:true});fs.writeFileSync(path.join(cwd,file),body);};
+  fs.mkdirSync(cwd);git('init','-q','-b','main');
+  write('kept.txt','kept\n');write('edited.txt','before\n');write('deleted.txt','deleted\n');write('.gitignore','ignored.txt\n');
+  git('add','.');git('commit','-qm','one');
+  return {cwd,git,write,read:file=>fs.readFileSync(path.join(cwd,file),'utf8'),has:file=>fs.existsSync(path.join(cwd,file))};
+}
+
+test('a turn’s file changes are undone and redone, without touching later work or the index', {timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  const repo=repository(home),{cwd,git}=repo;
+  const commands=['echo agent > edited.txt; rm deleted.txt; mkdir -p new/deep; echo made > new/deep/a.txt; echo also > other.txt; chmod +x kept.txt; echo x > ignored.txt'];
+  const requests=await mockProvider(t,home,({messages})=>messages.at(-1).role!=='tool' && commands.length?{command:commands.shift()}:{content:'Done'});
+  // Uncommitted work from before the turn, one part of it staged.
+  repo.write('edited.txt','mine\n');repo.write('staged.txt','staged\n');git('add','staged.txt');
+  const index=()=>git('status','--porcelain','staged.txt','edited.txt');
+  const open={type:'open',cwd,session:randomUUID(),approvals:'full'};
+  send(open);await until('ready');
+  send({type:'prompt',message:'Change things'});await until('idle');
+  const turn=await next('turn');
+  assert.equal(turn.title,'Change things');assert(turn.latest);assert(!turn.committed);assert.equal(turn.count,5);
+  assert.deepEqual(turn.files.map(file=>[file.path,file.status]),[['deleted.txt','D'],['edited.txt','M'],['kept.txt','M'],['new/deep/a.txt','A'],['other.txt','A']]);
+  assert.deepEqual([turn.files[1].added,turn.files[1].deleted],[1,1]);
+  assert(!git('status','--porcelain').includes('sonic-index'));assert.equal(git('branch','--list').trim(),'* main');
+  // The user changes one of them afterwards.
+  repo.write('other.txt','mine now\n');
+  const staged=index();
+  send({type:'undo_turn',id:'u',turn:turn.turn});
+  const undone=await next('undo_turn');
+  assert.equal(undone.restored,4);assert.deepEqual(undone.kept,['other.txt']);assert.equal(undone.next,null);
+  assert.equal(repo.read('edited.txt'),'mine\n');assert.equal(repo.read('deleted.txt'),'deleted\n');assert(!repo.has('new'));
+  assert.equal(repo.read('other.txt'),'mine now\n');assert.equal(repo.read('ignored.txt'),'x\n');
+  assert.equal(fs.statSync(path.join(cwd,'kept.txt')).mode&0o111,0);assert.equal(index(),staged);
+  send({type:'undo_turn',turn:turn.turn});assert.match((await next('error')).error,/can no longer/);
+  send({type:'undo_turn',turn:turn.turn,redo:true});assert.equal((await next('undo_turn')).restored,4);
+  assert.equal(repo.read('edited.txt'),'agent\n');assert.equal(repo.read('new/deep/a.txt'),'made\n');assert(!repo.has('deleted.txt'));
+  // The agent hears of it with the next message, and the transcript doesn't show that.
+  send({type:'undo_turn',turn:turn.turn});await next('undo_turn');
+  send({type:'prompt',message:'Next'});
+  assert.equal((await until('user')).body,'Next');await until('idle');
+  const heard=JSON.stringify(requests.at(-1).messages);
+  assert.match(heard,/The user has undone the file changes you made for “Change things”: deleted\.txt, edited\.txt/);
+  send({...open,epoch:2});assert.equal((await until('user')).epoch,2);assert.equal((await until('ready')).epoch,2);
+  send({type:'prompt',epoch:2,message:'Again'});await until('idle');
+  assert.equal(JSON.stringify(requests.at(-1).messages).match(/The user has undone/g).length,1);
+});
+
+test('files are committed from the app: chosen ones, on a new branch, and a merge only whole', {timeout:30000},async t=>{
+  const {home,next,send}=await connect(t,true,undefined,{env:{GIT_CONFIG_NOSYSTEM:'1'}});await next('connected');
+  const repo=repository(home),{cwd,git}=repo;
+  const commit=async props=>{send({type:'commit',id:'c',project:cwd,...props});return JSON.parse((await next()).value);};
+  repo.write('edited.txt','after\n');repo.write('new [a].txt','new\n');git('mv','kept.txt','moved.txt');git('rm','-q','deleted.txt');
+  assert.match((await commit({message:' ',paths:['edited.txt']})).error,/Write a message/);
+  assert.match((await commit({message:'x',paths:['gone.txt']})).error,/files have changed/);
+  assert.equal((await commit({message:'x',paths:['edited.txt']})).identity,true);
+  assert.equal(git('log','--oneline').trim().split('\n').length,1);
+  const named={name:'Ada',email:'ada@example.com'};
+  assert.match((await commit({message:'x',paths:['edited.txt'],branch:'no good',...named})).error,/valid branch name/);
+  const first=await commit({message:'Two files\n\nAnd why.',paths:['edited.txt','new [a].txt'],branch:'work'});
+  assert.equal(first.kind,'commit');assert.equal(first.branch,'work');assert.equal(first.commit,git('rev-parse','--short','HEAD').trim());
+  assert.equal(git('log','-1','--format=%an %ae %B').trim(),'Ada ada@example.com Two files\n\nAnd why.');
+  assert.deepEqual(git('show','--format=','--name-only','HEAD').trim().split('\n'),['edited.txt','new [a].txt']);
+  // What was staged and not chosen still is.
+  assert.equal(git('status','--porcelain'),'D  deleted.txt\nR  kept.txt -> moved.txt\n');
+  assert.equal((await commit({message:'Move and delete',paths:['deleted.txt','moved.txt']})).kind,'commit');
+  assert.equal(git('status','--porcelain'),'');
+  // Both sides of a conflict, then its resolution.
+  git('switch','-q','main');repo.write('edited.txt','main\n');git('commit','-qam','main');
+  assert.throws(()=>git('merge','work'));
+  assert.match((await commit({message:'x',paths:['edited.txt']})).error,/Resolve the conflicts/);
+  repo.write('edited.txt','both\n');git('add','edited.txt');
+  assert.match((await commit({message:'x',paths:['edited.txt']})).error,/A merge is in progress/);
+  send({type:'changes',project:cwd});
+  const all=(await next('changes')).files.map(file=>file.path);
+  assert.equal((await commit({message:'Merge work',paths:all})).kind,'commit');
+  assert.equal(git('log','-1','--format=%P').trim().split(' ').length,2);assert.equal(git('status','--porcelain'),'');
+});
+
+test('a separate copy is made, merged back and removed, and never at the cost of work', {timeout:30000},async t=>{
+  const {home,next,send}=await connect(t);await next('connected');
+  const repo=repository(home),{cwd,git}=repo;git('config','user.name','t');git('config','user.email','t@t');
+  const copy=async (action,project)=>{send({type:'copy',id:'w',action,project});return JSON.parse((await next()).value);};
+  repo.write('edited.txt','not committed\n');
+  const made=await copy('create',cwd);
+  assert.equal(made.project,cwd);assert.equal(made.left,1);assert.match(made.branch,/^sonic\/[0-9a-f]{8}$/);
+  const inside=gitIn(made.cwd);
+  assert.equal(fs.readFileSync(path.join(made.cwd,'edited.txt'),'utf8'),'before\n');assert.equal(git('branch','--show-current').trim(),'main');
+  assert.match((await copy('merge',cwd)).error,/not a separate copy/);assert.match((await copy('remove',cwd)).error,/not a separate copy/);
+  assert.match((await copy('merge',made.cwd)).error,/nothing to merge/);
+  fs.writeFileSync(path.join(made.cwd,'from-copy.txt'),'copy\n');
+  const state=await copy('state',made.cwd);
+  assert.deepEqual([state.project,state.branch,state.into,state.changed,state.ahead],[cwd,made.branch,'main',1,0]);
+  assert.match((await copy('merge',made.cwd)).error,/Commit the changes/);assert.match((await copy('remove',made.cwd)).error,/uncommitted changes/);
+  inside('add','.');inside('commit','-qm','in the copy');
+  assert.equal((await copy('merge',made.cwd)).into,'main');
+  assert.equal(repo.read('from-copy.txt'),'copy\n');assert.equal(repo.read('edited.txt'),'not committed\n');
+  assert.equal((await copy('remove',made.cwd)).branch,'');
+  assert(!fs.existsSync(made.cwd));assert.equal(git('branch','--list').trim(),'* main');
+  // A merge that conflicts leaves the project as it was. An unmerged branch outlives its copy.
+  git('commit','-qam','ours');
+  const second=await copy('create',cwd),there=gitIn(second.cwd);
+  fs.writeFileSync(path.join(second.cwd,'edited.txt'),'theirs\n');there('commit','-qam','theirs');
+  repo.write('edited.txt','ours again\n');git('commit','-qam','ours again');
+  assert.match((await copy('merge',second.cwd)).error,/same lines/);
+  assert.equal(git('status','--porcelain'),'');assert.equal(repo.read('edited.txt'),'ours again\n');
+  assert.equal((await copy('remove',second.cwd)).branch,second.branch);
+  assert.match(git('branch','--list'),new RegExp(second.branch));
+});
+
+test('an approval can be answered without an epoch, as its notification does', {timeout:30000},async t=>{
+  const {home,next,until,send}=await connect(t);await next('connected');
+  await mockProvider(t,home,(_,n)=>n===1?{command:'echo yes > out.txt'}:{content:'Done'});
+  const session=randomUUID();
+  send({type:'open',cwd:home,session,epoch:3});await until('ready');
+  send({type:'prompt',session,epoch:3,message:'Go'});
+  const {id}=await until('approval');
+  send({type:'decision',session,epoch:undefined,request:'stale',value:'Allow once'});assert.equal((await next('error')).command,'decision');
+  send({type:'decision',session,epoch:undefined,request:id,value:'Allow once'});await until('idle');
+  assert.equal(fs.readFileSync(path.join(home,'out.txt'),'utf8'),'yes\n');
+});
+
+test('the latest release is read from GitHub, and anything unexpected is refused', {timeout:30000},async t=>{
+  const release={tag_name:'v1.2.3',html_url:'https://github.com/harsh-m-patil/sonic/releases/tag/v1.2.3',body:'Notes'};
+  const prelude=`const answers=${JSON.stringify([release,{...release,html_url:'https://example.com/x'},{...release,tag_name:'nightly'},null])};
+    globalThis.fetch=async url=>{if(url!=='https://api.github.com/repos/harsh-m-patil/sonic/releases/latest') throw Error(url);
+      const answer=answers.shift();return answer?new Response(JSON.stringify(answer)):new Response('',{status:403});};`;
+  const {next,send}=await connect(t,true,undefined,{prelude});await next('connected');
+  send({type:'update'});const found=await next('update');
+  assert.equal(found.version,'1.2.3');assert.equal(found.url,release.html_url);assert.equal(found.body,'Notes');
+  send({type:'update'});assert.match((await next('error')).error,/could not be read/);
+  send({type:'update'});assert.match((await next('error')).error,/could not be read/);
+  send({type:'update'});assert.match((await next('error')).error,/403/);
+});

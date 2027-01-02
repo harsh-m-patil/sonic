@@ -68,6 +68,8 @@ interface BridgeThread extends HarnessRuntime {
   tools: SonicTool[]; note: string;
   /** The part of its history the app hasn't asked for yet. */
   past: ReturnType<typeof import('./replay.ts').replayLog>;
+  /** What each of its turns did to the files. */
+  turns: ReturnType<typeof import('./snapshots.ts').turnLog>;
   files?: {time: number; list: Promise<string[]>};
   /** Whether the app is showing this thread. */
   watched?: () => boolean;

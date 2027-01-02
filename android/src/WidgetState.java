@@ -32,6 +32,7 @@ final class WidgetState {
     private String open=""; // The thread it shows.
 
     void name(String session,Task task) {tasks.put(session,task);}
+    String title(String session) {return tasks.getOrDefault(session,UNNAMED).title;}
     /** Everything the page lists. A result whose thread has left the list, by being archived, goes too. */
     void names(Map<String,Task> threads) {
         // One it never listed is new to it: a routine that ran while the page was closed.
@@ -54,6 +55,13 @@ final class WidgetState {
         results.remove(session);results.put(session,new Result(task,failed,now-since));
     }
     void lost() {started.clear();asks.clear();}
+    // Whether a notification shows all of a request, just as it is. Anything long is read in Sonic before it is
+    // allowed, and so is text with characters that hide or reorder what is around them.
+    static boolean readable(String text) {
+        if(text.isEmpty() || text.length()>300 || text.split("\n",-1).length>6) return false;
+        return text.codePoints().allMatch(c->c=='\n' || !Character.isISOControl(c) && Character.getType(c)!=Character.FORMAT
+            && Character.getType(c)!=Character.LINE_SEPARATOR && Character.getType(c)!=Character.PARAGRAPH_SEPARATOR);
+    }
 
     /** What matters most first: approvals, work, results, then your latest threads.
         `runs` is Pocket's: each live session, and whether it waits for approval. */
