@@ -219,7 +219,30 @@ const openOpencodeEffect = (dir: string, thread: SonicThread, emit: Emit, deps: 
     if (type === 'session.tool.called') tools.set(data.id, {...tools.get(data.id), input: data.input});
     yield* receive(type, data);
     if (type === 'session.tool.success' || type === 'session.tool.failed') tools.delete(data.id);
+    if (type === 'session.tool.progress' && data.metadata?.shellID) follow(data.id!, data.metadata.shellID);
   });
+  // OpenCode names the shell a command runs in. Its output has to be asked for.
+  function follow(id: string, shell: string) {
+    const call = tools.get(id);
+    if (!call || call.shell) return;
+    call.shell = shell;
+    const running = () => !closing && turn.busy && tools.get(id) === call;
+    let cursor = 0;
+    quietly(Effect.gen(function*() {
+      const client = yield* connected;
+      while (running()) {
+        if (thread.watched?.() !== false) {
+          const {data} = yield* attempt(() => client.shell.output({id: shell, location, cursor}));
+          if (!running()) return;
+          if (data.output) emit({kind: 'output', id, body: data.output, append: true});
+          const more = data.cursor > cursor && data.cursor < data.size;
+          cursor = data.cursor;
+          if (more) continue;
+        }
+        yield* Effect.sleep('500 millis');
+      }
+    }));
+  }
   function subscribe(id: string) {
     subscriptions.push(subscribeOpencodeSession(id, event => Effect.runSync(handleEvent(id, event))));
   }

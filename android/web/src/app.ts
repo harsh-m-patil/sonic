@@ -177,7 +177,7 @@ function noteRow(e: BridgeEvent) {
   if(kind==='user') chatRows.push({kind,body,timestamp,history:true,imageCount:e.images?.length || e.imageCount}); // Never image bytes.
   else if(kind==='answer' && (body || error)) chatRows.push({kind,body,timestamp,error,history:true});
   else if(kind==='notice') chatRows.push({kind,body});
-  else if(kind==='tool') chatRows.push({kind,id,name:e.name,label:e.label,title:e.title,tasks:e.tasks});
+  else if(kind==='tool') chatRows.push({kind,id,name:e.name,label:e.label,title:e.title,tasks:e.tasks,from:e.from,diff:e.diff?.slice(0,CHAT_OUTPUT)});
   else if(kind==='result') chatRows.push({kind,id,failed:e.failed,pictures:e.pictures,body:body && body.length>CHAT_OUTPUT?body.slice(0,CHAT_OUTPUT)+'\n…':body});
   if(chatRows.length>400) chatRows=chatRows.slice(-200);
 }
@@ -291,7 +291,7 @@ let trigger: HTMLElement | null | undefined;
 let drag: {id: number; height: number; start: number; last: number; time: number; velocity: number; y: number} | null | undefined;
 let spring: number | null | undefined;
 function backSheet() {
-  if(sheet==='artifact' && reviewBack) reviewBack(); else if(sheet==='options' && $('threadActions').hidden) $('more').click(); else close();
+  if(sheet==='call') tools.back(); else if(sheet==='artifact' && reviewBack) reviewBack(); else if(sheet==='options' && $('threadActions').hidden) $('more').click(); else close();
 }
 function modal(id: string, title: string) {
   closeFamily();
@@ -299,6 +299,8 @@ function modal(id: string, title: string) {
   if(!sheet) trigger=document.activeElement as HTMLElement | null;
   resetDrag();
   sheet=id;veil.dataset.view=id;$('sheetTitle').textContent=title;
+  const deeper=id==='call'; // Its button goes back instead.
+  $('close').setAttribute('aria-label',deeper?'Back':'Close');$('close').querySelector('use')!.setAttribute('href',deeper?'#right':'#cross');
   $('workspaceSettings').hidden=id!=='threads';
   $('projectPin').hidden=$('projectNote').hidden=id!=='workspace';
   grip.hidden=id==='quick' || id==='options';$('threadActions').hidden=id!=='options';
@@ -322,7 +324,7 @@ function close() {
 veil.addEventListener('transitionend',e=>{
   if(e.target===veil && !sheet) panel.replaceChildren();
 });
-$('close').onclick=close;
+$('close').onclick=()=>sheet==='call' ? tools.back() : close();
 shade.onclick=close;
 document.addEventListener('pointerdown',()=>document.documentElement.classList.remove('keyboard'),true);
 document.addEventListener('keydown',e=>{
@@ -1801,6 +1803,7 @@ window.receive=e=>{
       preview=null;if(e.error) add(el('div','error',e.error));scroll();break;
     case 'notice':add(el('div','notice',e.body));updateActivity('Working…');break;
     case 'tool':tools.start(e);updateActivity();scroll();break;
+    case 'output':tools.output(e);break;
     case 'result':tools.finish(e);updateActivity('Reviewing results…');scroll();break;
     case 'idle':
       endTurn();

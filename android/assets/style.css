@@ -445,55 +445,93 @@ pre.painted,pre.painted>code {display:block;background:transparent;color:inherit
 .block pre {border-radius:0;max-height:45vh;white-space:pre;overscroll-behavior-y:auto}
 .artifact {display:block;max-width:100%;max-height:70vh;margin:auto;object-fit:contain;border-radius:var(--small)}
 
-/* Transcript summaries open a live, scrollable operation sheet. */
-#messages :is(.tool,.operations) {width:100%;text-align:left;justify-content:start;padding:6px 0;font-size:.9375rem;color:var(--dim);font-weight:400}
-#messages :is(.tool,.operations) svg {width:16px;height:16px;color:var(--soft)}
+/* Transcript summaries open a live sheet of the calls, and each call opens on its own. */
+#messages :is(.tool,.operations) {width:100%;text-align:left;justify-content:start;gap:10px;padding:6px 0;font-size:.9375rem;color:var(--dim);font-weight:400}
+#messages :is(.tool,.operations)>svg {width:16px;height:16px;color:var(--soft)}
 #messages .minus {white-space:nowrap;flex:none}
-#messages .minus:empty {display:none}
-#messages .outcome {display:flex;flex:none}
-#messages [data-state=running]>.outcome svg,.tool[data-state=running] .outcome svg {color:var(--working);animation:working 1s linear infinite}
-#messages [data-state=fail]>.outcome svg,.tool[data-state=fail] .outcome svg {color:var(--failed)}
-/* A rail joins the calls, running through their icons. */
-#content .tool {position:relative;padding-left:30px;color:var(--dim)}
-#content .tool:not(:last-child)::before {content:'';position:absolute;left:8px;top:38px;bottom:-8px;width:2px;border-radius:1px;background:var(--line)}
+#messages .minus:empty,.call-time:empty {display:none}
+.outcome {display:flex;flex:none;gap:5px;margin-left:-2px;color:var(--dim)}
+.outcome svg {width:20px;height:20px;stroke-width:1.4}
+.outcome [data-state=running] {color:var(--working);animation:pulse 900ms ease-in-out infinite alternate}
+.outcome [data-state=fail] {color:var(--failed)}
+#messages .call-time {flex:none;font-size:.8125rem;color:var(--working);font-variant-numeric:tabular-nums}
 /* What tools saw, under their row. */
-#content .tool:has(+.looks)::before {display:none}
-.looks {display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px 30px;scrollbar-width:none;flex:none}
+.looks {display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px 28px;scrollbar-width:none;flex:none}
 .looks .picture {position:relative;flex:none;height:72px;min-width:60px;max-width:150px;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .looks img {display:block;height:100%;max-width:100%;object-fit:cover;object-position:top}
 .looks .flagged {border-color:var(--attention)}
 .looks small {position:absolute;inset:auto 0 0;padding:1px 2px;text-align:center;font-size:.6875rem;line-height:1.4;white-space:nowrap;overflow:hidden;background:var(--bg);color:var(--attention)}
 .looks .drawing {animation:drawing 1s ease-in-out infinite alternate}
 @keyframes drawing {from {opacity:.4}}
-.tool summary {list-style:none;cursor:pointer;min-height:48px;padding:6px 0;gap:10px;touch-action:manipulation}
-.tool summary::-webkit-details-marker {display:none}
-.tool summary>svg {width:16px;height:16px;color:var(--soft);transition:transform 160ms var(--ease)}
-.tool[open] summary>svg {transform:rotate(90deg)}
-.tool summary .outcome {position:absolute;left:0;top:15px;display:flex}
-.tool summary .outcome svg {width:18px;height:18px}
-.tool-label {flex:1;color:var(--ink);font-size:.9375rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tool-command {display:block;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);font-size:.8125rem;letter-spacing:0}
-.tool-title+.tool-command {font-size:.75rem;color:var(--soft)}
-.tool-time {flex:none;font-size:.8125rem;color:var(--soft);font-variant-numeric:tabular-nums}
-.tool-time:empty {display:none}
-.call {margin:2px 0 14px;border:1px solid var(--line);border-radius:14px;background:var(--code);overflow:hidden}
-.call .output {margin:0;border:0;border-radius:0}
-.call>:not(:first-child) {border-top:1px solid var(--line)}
-.call-path,.call-wait {padding:10px 14px;font-size:.8125rem;overflow-wrap:anywhere}
-.call-path {font-family:var(--mono);color:var(--ink)}
-.call-wait {color:var(--soft)}
+.call {padding-bottom:12px}
+.call .looks {padding-left:32px}
+.call>.preview-link {margin-left:20px}
+.call-open {display:block;width:100%;min-height:48px;padding:0;text-align:left;font-weight:400;border-radius:var(--small)}
+.call-open:active {opacity:.65}
+.call-head {display:flex;align-items:center;gap:14px;min-height:40px}
+.call-head>svg {width:16px;height:16px;color:var(--soft);margin-left:-4px}
+.call-label {flex:1;font-size:.9375rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.call-label.mono {font-family:var(--mono);font-size:.8125rem;letter-spacing:0}
+.call-gist {flex:none;font-size:.8125rem;color:var(--soft);font-variant-numeric:tabular-nums}
+.call[data-state=running] .call-gist {color:var(--working)}
+.call[data-state=fail] .call-gist {color:var(--failed)}
+.plus {color:var(--done)}.less {color:var(--failed)}
+.peek {display:block;margin-left:32px}
+.peek .lines {overflow:hidden}
+.peek .terminal .ln {white-space:pre}
+.peek.below {-webkit-mask:linear-gradient(#000 40%,#0004);mask:linear-gradient(#000 40%,#0004)}
+.peek.above {-webkit-mask:linear-gradient(#0004,#000 60%);mask:linear-gradient(#0004,#000 60%)}
+.call-wait {font-size:.8125rem;color:var(--soft)}
+/* A call on its own. Only its output scrolls. */
+[data-view=call] #close svg {width:22px;height:22px;transform:rotate(180deg)}
+#veil[data-view=call] #sheet {max-height:92%}
+[data-view=call] #sheetTitle {-webkit-line-clamp:1}
+#veil[data-view=call] #content {display:flex;flex-direction:column;min-height:min(56vh,420px);margin-inline:calc(-1*var(--gutter));padding:0;overflow:hidden}
+#veil[data-view=call] #content.tall {height:82vh}
+.call-where {flex:none;padding:0 var(--gutter)}
+.call-where .output {margin:0}
+.call-where .code {max-height:22vh;overflow:auto}
+.call-path {font:.75rem/1.5 var(--mono);color:var(--soft);overflow-wrap:anywhere}
+.call-note {flex:none;padding:8px var(--gutter) 10px;font-size:.8125rem;color:var(--soft);font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line)}
+.call-note:empty {padding-top:0}
+.call-body {flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 0;scrollbar-width:thin;scrollbar-color:var(--line) transparent;user-select:text;-webkit-user-select:text}
+.call-body>:not(.lines) {margin-inline:var(--gutter)}
+.call-body>.agent-card {width:calc(100% - 2*var(--gutter))}
+.call-body>.looks {padding-left:0}
+.call-body .ln-n {width:max(calc(var(--digits) + 14px),calc(3ch + 14px))}
+.call-body :is(.terminal .ln,.ln:is(.file,.gap)) {padding-inline:var(--gutter)}
+.call-tools {flex:none;display:flex;align-items:center;padding:4px 10px 0;border-top:1px solid var(--line)}
+.call-tools small {min-width:5ch;text-align:center;font-variant-numeric:tabular-nums}
+.call-tools .icon-btn {color:var(--dim)}
+.call-tools .icon-btn svg {width:17px;height:17px}
+.call-tools [aria-pressed=true] {color:var(--accent)}
+.call-tools [aria-label="Previous call"] svg {transform:rotate(180deg)}
+/* Output, line by line. Code scrolls sideways unless asked to wrap. Terminal text wraps. */
+.lines {display:block;font:.75rem/18px var(--mono);letter-spacing:0;font-variant-ligatures:none;color:var(--ink);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;tab-size:2}
+.lines>span {display:block;width:max-content;min-width:100%}
+.ln {display:flex;min-height:18px;white-space:pre}
+.ln-n {flex:none;width:var(--digits);margin-right:10px;text-align:right;color:var(--soft);user-select:none;-webkit-user-select:none}
+.ln-sign {flex:none;width:2ch;color:var(--soft);user-select:none;-webkit-user-select:none}
+.ln-sign:first-child {margin-left:2px}
+.call-body .ln-sign:first-child {margin-left:var(--gutter)}
+.ln.add {background:color-mix(in srgb,var(--done) 16%,transparent)}.ln.add .ln-sign {color:var(--done)}
+.ln.del {background:color-mix(in srgb,var(--failed) 16%,transparent)}.ln.del .ln-sign {color:var(--failed)}
+.ln.bad,.terminal .ln.bad {color:var(--failed)}
+.ln:is(.file,.gap) {color:var(--dim)}
+.ln.file:not(:first-child) {padding-top:6px}
+.ln mark {background:color-mix(in srgb,var(--attention) 32%,transparent);color:inherit;border-radius:3px}
+.lines.terminal {color:var(--dim)}
+.lines:is(.terminal,.wrapped)>span {width:auto}
+.lines:is(.terminal,.wrapped) .ln {white-space:pre-wrap}
+.lines:is(.terminal,.wrapped) .ln>span:last-child {overflow-wrap:anywhere}
 .command-line {display:flex;align-items:flex-start;padding:2px 4px 2px 0}
 .command-line button {flex:none}
 .command-line .code {flex:1;padding-block:10px}
 .command {max-height:40vh}
 .output {margin:8px 0 16px;border-radius:16px;border:1px solid var(--line);overflow:hidden}
-.output .line {gap:0;padding:0 4px 0 14px}
-.output .line small {flex:1}
 .output button {width:36px;min-height:36px;height:36px;padding:0;color:var(--dim)}
-.output button[aria-pressed=true] {color:var(--accent)}
 .output svg {width:15px;height:15px}
 .output pre {background:none;color:inherit;white-space:pre;line-height:1.3;padding:0 14px 12px;max-height:42vh;display:flex;overscroll-behavior-y:auto}
-.output pre:not(.wrapped)::before {content:attr(data-lines);flex:none;text-align:right;padding-right:10px;margin-right:10px;border-right:1px solid var(--line);color:var(--soft);user-select:none}
 .output pre.wrapped {display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* An approval sits above the composer. */
@@ -915,7 +953,7 @@ button:enabled:active {box-shadow:inset 0 0 0 100vmax var(--pressed)}
   footer {padding-bottom:min(3vh,20px)}
 }
 @media (prefers-reduced-motion:reduce) {
-  #activity i,#messages .outcome svg,.tool .outcome svg,.looks .drawing {animation:none!important}
+  #activity i,.outcome svg,.looks .drawing {animation:none!important}
   #sheet,.open #sheet {transform:none;transition:opacity 120ms var(--ease);opacity:0}
   .open #sheet {opacity:1}
   #veil[data-view=options] #sheet {transform:none}

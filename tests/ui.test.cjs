@@ -60,7 +60,7 @@ function app(threads = [], configured = false, storage, browser = {}, device = {
     emit('state',{model:{id:'local',name:'Example'},level:'low'});
     emit('ready');
   }
-  return {window,document,$,copied,sent,rings,checks,emit,start,choose,frames,local};
+  return {window,document,$,copied,sent,rings,checks,emit,start,choose,frames,local,run:code=>vm.runInContext(code,page)};
 }
 
 test('setup supports retry and back, including automatic reconnect',()=>{
@@ -1185,54 +1185,100 @@ test('agent only, live activity, parallel groups, errors and turn boundaries',()
   assert.match(group.textContent,/Explored 8 files/);assert.match(group.textContent,/1 failed/);
   group.click();assert.equal($('veil').dataset.view,'operations');
   const list=$('content');
-  assert.equal(list.querySelectorAll('.tool')[5].querySelector('pre').textContent,'result 5');
+  assert.equal(list.querySelectorAll('.call')[5].querySelector('.peek').textContent,'1result 5');
   assert.equal(list.querySelectorAll('.outcome')[1].getAttribute('aria-label'),'Failed');
   assert.equal(list.querySelectorAll('.outcome')[5].getAttribute('aria-label'),'Completed');
   emit('answer',{body:'ok'});emit('tool',{id:9,name:'edit',label:'file.md'});
-  assert.equal(list.querySelectorAll('.tool').length,8);assert.match($('activity').textContent,/Editing file.md/);
+  assert.equal(list.querySelectorAll('.call').length,8);assert.match($('activity').textContent,/Editing file.md/);
   emit('idle',{aborted:true});assert($('activity').hidden);
 });
 
-test('live operations sheet keeps command and output copyable without line numbers',()=>{
-  const {$,start,emit,copied}=app();start();
+test('a running command shows its output as it arrives, and its page keeps the exact text',()=>{
+  const {$,start,emit,copied,window}=app();start();
+  const list=$('content'),lines=()=>[...list.querySelectorAll('.ln')].map(l=>l.textContent);
+  const press=label=>list.querySelector(`[aria-label="${label}"]`).click();
   emit('tool',{id:'1',name:'bash',label:'ls -la'});
   $('messages').querySelector('.tool').click();
-  const list=$('content');list.querySelector('[aria-label="Copy command"]').click();
-  assert.equal(copied[0],'ls -la');
+  assert.equal($('veil').dataset.view,'call','a single call opens by itself');
+  assert.match(list.textContent,/Waiting for output/);
+  press('Copy command');assert.equal(copied[0],'ls -la');
+  emit('output',{id:'1',body:'one\ntwo'});assert.deepEqual(lines(),['one','two']);
+  emit('output',{id:'1',body:'two\nthree',cut:true});
+  assert.deepEqual(lines(),['Earlier output shows when it finishes','two','three']);
+  emit('output',{id:'gone',body:'stray'});assert.equal(lines().length,3);
+  press('Copy output');assert.equal(copied[1],'two\nthree');
   emit('tool',{id:'2',name:'find',label:'*.js'});
+  assert.match(list.textContent,/1 of 2/,'a later call can be reached from here');
   emit('result',{id:'1',body:'a\n<b>'});
-  const output=list.querySelectorAll('.output')[1];
-  assert.equal(output.querySelector('pre').dataset.lines,'1\n2');
-  assert(output.querySelector('pre.wrapped'),'terminal output wraps by default');
-  output.querySelector('[aria-label="Wrap lines"]').click();
-  emit('result',{id:'2',body:'js'});
-  assert.match($('sheetTitle').textContent,/Ran 1 command, 1 search/);
-  assert(!output.querySelector('pre.wrapped'),'another result keeps the wrap choice');
-  output.querySelector('[aria-label="Copy output"]').click();assert.equal(copied[1],'a\n<b>');
-  assert.equal(list.querySelector('b'),null);
+  assert.deepEqual(lines(),['a','<b>'],'the result replaces what was streamed');
+  press('Copy output');assert.equal(copied[2],'a\n<b>');assert.equal(list.querySelector('b'),null);
+  press('Next call');emit('result',{id:'2',body:'js'});assert.deepEqual(lines(),['js']);
+  assert(window.goBack());assert.equal($('veil').dataset.view,'operations','back goes to the list');
+  assert.match($('sheetTitle').textContent,/1 command, 1 search/);
+  assert(window.goBack());assert(!$('veil').classList.contains('open'));
 });
 
-test('tool rows show titles, hide the project cd and open what needs attention',()=>{
+test('the list previews the end of a command and the start of other output',t=>{
+  const {$,start,emit,window}=app();start();
+  const calls=()=>[...$('content').querySelectorAll('.call')],peek=i=>[...calls()[i].querySelectorAll('.ln')].map(l=>l.textContent);
+  emit('tool',{id:'1',name:'bash',label:'npm test'});emit('tool',{id:'2',name:'read',label:'a.txt',from:40});
+  emit('tool',{id:'3',name:'edit',label:'b.txt',diff:' same\n-old\n+new\n+more'});
+  emit('tool',{id:'4',name:'grep',label:'foo in src'});
+  $('messages').querySelector('.operations').click();
+  emit('output',{id:'1',body:'1\n2\n3\n4'});assert.deepEqual(peek(0),['2','3','4']);
+  let focused=calls()[0].querySelector('.call-open');
+  Object.defineProperty($('content').ownerDocument,'activeElement',{configurable:true,get:()=>focused});
+  const proto=window.HTMLElement.prototype,focus=Object.getOwnPropertyDescriptor(proto,'focus');
+  t.after(()=>focus ? Object.defineProperty(proto,'focus',focus) : delete proto.focus);
+  proto.focus=function() {focused=this;};
+  emit('output',{id:'1',body:'1\n2\n3\n4\n5'});assert.deepEqual(peek(0),['3','4','5']);
+  assert($('content').ownerDocument.activeElement===calls()[0].querySelector('.call-open'),'streaming keeps the focus');
+  emit('result',{id:'2',body:'w\nx\ny\nz'});assert.deepEqual(peek(1),['40w','41x','42y']);
+  assert.match(calls()[1].textContent,/4 lines/);
+  emit('result',{id:'3',body:'Done'});assert.match(calls()[2].querySelector('.call-gist').textContent,/\+2 −1/);
+  assert.deepEqual(peek(2),['−old','+new','+more']);
+  emit('result',{id:'4',body:'src/a.js:3:a foo\nsrc/a.js:9:foo b\nsrc/c.js:1:foo'});
+  assert.match(calls()[3].textContent,/3 matches/);assert.equal(calls()[3].querySelectorAll('mark').length,2);
+  calls()[3].querySelector('.call-open').click();
+  assert.deepEqual([...$('content').querySelectorAll('.ln.file')].map(l=>l.textContent),['src/a.js','src/c.js']);
+  assert.match($('content').querySelector('.call-note').textContent,/3 matches in 2 files/);
+});
+
+test('tool output is read however an agent writes it',()=>{
+  const {start,run}=app();start();
+  const read=(event,body,failed)=>JSON.parse(JSON.stringify(run('toolOutput')({event,result:{body,failed}}))),lines=o=>o.lines.map(l=>[l.n,l.text]);
+  assert.deepEqual(lines(read({name:'read',label:'a',from:7},'    7→x\n    8→\n    9→y')),[[7,'x'],[8,''],[9,'y']]);
+  assert.deepEqual(lines(read({name:'read',label:'a'},'1\tx\n2\ty')),[[1,'x'],[2,'y']]);
+  assert.deepEqual(lines(read({name:'read',label:'a'},'2020: a\n1999: b')),[[1,'2020: a'],[2,'1999: b']],'numbers in a file are its text');
+  const change=read({name:'edit',label:'a.js'},'a.js\n@@ -3,2 +3,2 @@\n same\n-old\n+new');
+  assert.deepEqual([change.added,change.removed],[1,1]);assert.equal(change.lines.find(l=>l.kind==='add').n,4);
+  const failed=read({name:'bash',label:'x'},'Exit code 2\nerror: no',true);
+  assert.equal(failed.note,'Exit code 2');assert.equal(failed.lines[0].kind,'bad');
+  assert.deepEqual(read({name:'grep',label:'(a+)+$'},'f:1:aaa').marks,[],'patterns are never run');
+});
+
+test('tool rows show titles, hide the project cd and step between calls',()=>{
   const {$,start,emit,copied}=app();start();
   const exact=`cd ${home}; npm test`;
   emit('tool',{id:'1',name:'bash',label:exact,title:'Run the tests'});
   emit('tool',{id:'2',name:'read',label:'src/a/file.js'});
   emit('tool',{id:'3',name:'bash',label:'cd /elsewhere && ls'});
-  const group=$('messages').querySelector('.operations'),list=$('content'),rows=()=>[...list.querySelectorAll('.tool')];
+  const group=$('messages').querySelector('.operations'),list=$('content'),label=i=>list.querySelectorAll('.call-label')[i].textContent;
   assert.match(group.textContent,/Running 3 operations/);assert.match($('activity').textContent,/Run the tests \+ 2 more/);
+  assert.equal(group.querySelectorAll('.outcome svg').length,2,'one icon for each kind of work');
   group.click();
-  assert.equal(rows()[0].querySelector('.tool-title').textContent,'Run the tests');
-  assert.equal(rows()[0].querySelector('.tool-command').textContent,'npm test');
-  assert.equal(rows()[2].querySelector('.tool-command').textContent,'cd /elsewhere && ls','other folders stay visible');
-  assert(rows().every(r=>r.open),'running calls are open');
-  rows()[0].querySelector('[aria-label="Copy command"]').click();assert.equal(copied[0],exact);
-  rows()[0].open=rows()[1].open=false;
+  assert.deepEqual([label(0),label(1),label(2)],['Run the tests','file.js','cd /elsewhere && ls']);
+  list.querySelector('.call-open').click();
+  assert.equal(list.querySelector('.command-line .code').textContent,'npm test');
+  list.querySelector('[aria-label="Copy command"]').click();assert.equal(copied[0],exact);
   emit('result',{id:'1',body:'bad',failed:true});emit('result',{id:'2',body:'x'});
+  assert.match(list.querySelector('.call-note').textContent,/Failed/);
+  list.querySelector('[aria-label="Next call"]').click();
+  assert.equal(list.querySelector('.call-path').textContent,'src/a/file.js');
+  $('close').click();
   assert.match($('sheetTitle').textContent,/Running 1 command · 2 done · 1 failed/);
-  assert(rows()[0].open,'a failure opens');assert(!rows()[1].open,'a closed row stays closed');
-  assert.match(rows()[1].textContent,/Read file\.js/);assert.equal(rows()[1].querySelector('.call-path').textContent,'src/a/file.js');
-  emit('result',{id:'3',body:'y'});$('close').click();group.click();
-  assert.deepEqual(rows().map(r=>!!r.open),[true,false,false]);
+  assert.equal(list.querySelector('.call').dataset.state,'fail');
+  $('close').click();assert(!$('veil').classList.contains('open'));
 });
 
 test('steering preserves stop and failed directions, a draft from before an approval is kept',()=>{

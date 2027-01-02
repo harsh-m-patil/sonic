@@ -59,39 +59,47 @@ function languageFromTitle(title: string, pathHint='') {
   return languageFromPath(pathHint || title);
 }
 function codeText(pre: HTMLElement) {return pre.dataset.source || pre.textContent;}
+function tokenNodes(line: CodeToken[]) {
+  return line.map(({content,color,fontStyle})=>{
+    // Ordinary text takes the colour around it.
+    const plain=!/--(?:hl|gh)-/.test(color || '') && !((fontStyle ?? 0)&3);
+    if(plain) return content;
+    const span=document.createElement('span');span.textContent=content;span.style.color=color ?? '';
+    if((fontStyle ?? 0)&1) span.style.fontStyle='italic';
+    if((fontStyle ?? 0)&2) span.style.fontWeight='600';
+    return span;
+  });
+}
 function paintTokens(pre: HTMLElement, lines: CodeToken[][]) {
   const code=document.createElement('code');
   lines.forEach((line,i)=>{
     if(i) code.append('\n');
-    for(const {content,color,fontStyle} of line) {
-      // Ordinary text takes the colour around it.
-      const plain=!/--(?:hl|gh)-/.test(color || '') && !((fontStyle ?? 0)&3);
-      if(plain) {code.append(content);continue;}
-      const span=document.createElement('span');span.textContent=content;span.style.color=color ?? '';
-      if((fontStyle ?? 0)&1) span.style.fontStyle='italic';
-      if((fontStyle ?? 0)&2) span.style.fontWeight='600';
-      code.append(span);
-    }
+    code.append(...tokenNodes(line));
   });
   pre.replaceChildren(code);
 }
-function paintCode(pre: HTMLElement, text: string, language?: string) {
-  pre.dataset.source=text;
-  pre.classList.add('painted');
-  pre.textContent=text;
+// Gives `use` the highlighted lines, now or once the highlighter has loaded. Until then, or
+// without a known language, the text stays plain.
+function withTokens(text: string, language: string | undefined, wanted: ()=>boolean, use: (lines: CodeToken[][])=>void) {
   // Never guess a language, and leave very long text plain so it can't block the UI.
   const lang=normalizeLanguage(language);
-  pre.dataset.language=lang;
   if(!lang || lang==='plaintext' || text.length>200000) return;
   const paint=(vendor: Vendors['SonicDiffs'])=>{
     const lines=vendor.tokens?.(text,lang);
-    if(lines) paintTokens(pre,lines);
+    if(lines) use(lines);
     return !!lines;
   };
   if(window.SonicDiffs && paint(window.SonicDiffs)) return;
   loadDiffs().then(async vendor=>{
     await vendor.prepare?.();
-    // The element may show something else by now.
-    if(pre.dataset.source===text && pre.dataset.language===lang) paint(vendor);
+    if(wanted()) paint(vendor);
   }).catch(()=>{});
+}
+function paintCode(pre: HTMLElement, text: string, language?: string) {
+  const lang=normalizeLanguage(language);
+  pre.dataset.source=text;pre.dataset.language=lang;
+  pre.classList.add('painted');
+  pre.textContent=text;
+  // The element may show something else by the time the highlighter is there.
+  withTokens(text,language,()=>pre.dataset.source===text && pre.dataset.language===lang,lines=>paintTokens(pre,lines));
 }

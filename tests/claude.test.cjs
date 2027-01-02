@@ -125,6 +125,27 @@ test('a turn streams, resumes its session later and reports tokens once', async 
   assert.equal(sdk.queries.at(-1).options.resume, 'claude-1');
 });
 
+test('a running command shows what it has printed so far', async t => {
+  const {home, sdk, events, open} = await setup(t), thread = await open();
+  await thread.command({type: 'prompt', message: 'Hi'});await tick();
+  const q = sdk.queries.at(-1), command = "printf 'one\\n'; sleep 20";
+  q.push(init('claude-1'));
+  // Claude Code starts a command like this, with its output in a file of its own.
+  const file = path.join(home, 'claude-1/tasks/x.output');
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  const out = fs.openSync(file, 'w');
+  const child = require('node:child_process').spawn('bash', ['-c', `eval '${command.replaceAll("'", `'"'"'`)}'; true`], {stdio: ['ignore', out, out], detached: true});
+  t.after(() => {try {process.kill(-child.pid);} catch {}fs.closeSync(out);});
+  q.push({type: 'assistant', message: {content: [{type: 'tool_use', id: 'b1', name: 'Bash', input: {command}}]}});
+  const shown = () => events.filter(e => e.kind === 'output');
+  for (let i = 0; i < 100 && !shown().length; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(shown(), [{kind: 'output', id: 'b1', body: 'one\n'}]);
+  q.push({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'b1', content: 'one'}]}});await tick();
+  fs.appendFileSync(file, 'late');await new Promise(resolve => setTimeout(resolve, 700));
+  assert.equal(shown().length, 1, 'nothing follows the result');
+  q.push(done());await tick();
+});
+
 test('a cache that expired or belongs to another model is reported before and after it is missed', async t => {
   const {sdk, events, open} = await setup(t), thread = await open();
   const hour = 60*60*1000, usage = (read, wrote, ttl = '1h') => ({input_tokens: 0, output_tokens: 9, cache_read_input_tokens: read,

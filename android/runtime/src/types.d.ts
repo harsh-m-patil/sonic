@@ -33,7 +33,7 @@ interface SonicTool {
 /** What a harness adapter is opened with. */
 interface SonicThread {
   cwd: string; session: string; harness?: HarnessId; mode: ApprovalMode;
-  approvals?: string; tools: SonicTool[]; note: string;
+  approvals?: string; tools: SonicTool[]; note: string; watched?: () => boolean;
 }
 
 // Claude, Codex and Antigravity list rows. OpenCode and Pi break the total down by size.
