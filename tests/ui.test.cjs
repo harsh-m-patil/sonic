@@ -3307,3 +3307,45 @@ test('a project with nothing unfinished offers ways to begin',()=>{
   assert.equal($('welcomeTitle').textContent,'What should we build?');assert($('welcomeNote').hidden);
   assert.deepEqual([...$('ideas').querySelectorAll('.row')].map(row=>row.textContent),['Implement a feature','Fix a bug','Run project checks']);
 });
+
+
+test('a streaming reply redraws only what changed, and always matches a full render',()=>{
+  const body=['# Title','Some **bold** text with a [late link][1]\nand a second line.','- one\n- two\n\n  loose\n- [x] three',
+    '| a | b |\n|:--|--:|\n| 1 | 2 |','```ts\nconst a=1;\n\nconst b=2;\n```','> quoted\n> more','<details><summary>More</summary>\n\ninside\n\n</details>','one<br>\ntwo',
+    '<pre>a<br>\nb</pre>','$$\nx^2\n$$','![far](https://github.com/a.png)','Last words.','[1]: https://example.com'].join('\n\n');
+  const ui=app(),{$,emit,start,frames,run}=ui;start();
+  const draw=()=>{while(frames.length) frames.shift()();};draw();
+  run('globalThis.dressed=0;{const dress=dressMarkdown;dressMarkdown=(root,...rest)=>{dressed+=root.children.length;return dress(root,...rest);};}');
+  for(let i=0;i<body.length;i++) {
+    emit('delta',{body:body[i]});draw();
+    const shown=$('messages').querySelector('.answer>div').innerHTML,held=run('dressed');
+    run(`globalThis.whole=el('div');markdown(whole,${JSON.stringify(body.slice(0,i+1))},false,true)`);
+    assert.equal(shown,run('whole.innerHTML'),`after ${JSON.stringify(body.slice(Math.max(0,i-20),i+1))}`);
+    run(`dressed=${held}`);
+  }
+  assert(run('dressed')<body.length*2,'finished blocks are left alone'); // About one block an update, not all of them.
+  emit('answer',{body});draw();
+  run(`globalThis.whole=el('div');markdown(whole,${JSON.stringify(body)},true)`);
+  assert.equal($('messages').querySelector('.answer>div').innerHTML,run('whole.innerHTML'));
+});
+
+test('finished blocks stay the same nodes while a reply streams',()=>{
+  const {$,emit,start,frames}=app();start();
+  const draw=()=>{while(frames.length) frames.shift()();};
+  emit('delta',{body:'First.\n\n```js\na\n```\n\nThi'});draw();
+  const box=$('messages').querySelector('.answer>div'),[first,code,last]=box.childNodes;
+  emit('delta',{body:'rd.\n\nFourth.'});draw();
+  assert.equal(box.childNodes[0],first);assert.equal(box.childNodes[1],code);
+  assert.notEqual(box.childNodes[2],last);assert.equal(box.childNodes[2].textContent,'Third.');assert.equal(box.childNodes.length,4);
+});
+
+test('replayed tool calls do not search the chat for clocks, and live ones still do',()=>{
+  const {$,emit,start,sent}=app();start();
+  const log=$('messages'),find=log.querySelectorAll.bind(log);let searches=0;
+  log.querySelectorAll=selector=>{if(selector==='[data-since]') searches++;return find(selector);};
+  const calls=from=>{for(let i=from;i<from+5;i++) {emit('tool',{id:'t'+i,name:'bash',label:'ls'});emit('result',{id:'t'+i,body:'ok'});}};
+  const {epoch,cwd,session}=sent.findLast(request=>request.type==='open');
+  emit('connected',{home,live:{epoch,cwd,session}}); // Opening again starts a replay.
+  emit('history');calls(0);assert.equal(searches,0);
+  emit('ready');calls(5);assert(searches>0);
+});

@@ -269,7 +269,7 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     if(sheet==='operations' && panel.dataset.group===g.id) $('sheetTitle').textContent=heading(g);
     // Another call in the group gives an open one somewhere to step to.
     if(sheet==='call' && shown!==entry && shown?.group===g) refreshCall(shown);
-    tick();
+    if(entry.started) tick(); // Replayed calls have no clock.
   }
   function start(event: ChatRow) {
     if(active.has(event.id!)) return;
