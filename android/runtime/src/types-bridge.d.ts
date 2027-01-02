@@ -66,6 +66,8 @@ interface BridgeThread extends HarnessRuntime {
   autoDeny?: boolean; routine?: boolean;
   opening: Promise<unknown>; closing?: Promise<unknown>;
   tools: SonicTool[]; note: string;
+  /** The part of its history the app hasn't asked for yet. */
+  past: ReturnType<typeof import('./replay.ts').replayLog>;
   files?: {time: number; list: Promise<string[]>};
   /** Whether the app is showing this thread. */
   watched?: () => boolean;

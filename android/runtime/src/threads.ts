@@ -16,6 +16,7 @@ import {acquireOpencodeRuntime, releaseOpencodeRuntime} from './opencode-runtime
 import {listOpencodeModelsEffect, openOpencode} from './opencode.ts';
 import {createHash, fs, home, path} from './runtime-prelude.ts';
 import {Accounts, AppLink, Threads, type ThreadsApi} from './services.ts';
+import {replayLog, rowBatches} from './replay.ts';
 import {attempt, attemptSync, fail, saveCodeCache} from './sonic-path.ts';
 import {untilAborted} from './subagent.ts';
 
@@ -105,6 +106,8 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
     const forward=joinDeltas(send);
     const keepImages=imageLog(path.join(dir,session+'.images.jsonl'),()=>thread.harness);
     const live=liveOutputs(event=>{if(thread===selected && !thread.closing) forward({...event,session,epoch:thread.epoch});});
+    const past=thread.past=replayLog();
+    const sendRows=(rows: SonicEvent[])=>{for(const events of rowBatches(rows)) forward({kind:'rows',events,session,epoch:thread.epoch});};
     const emit=(event: SonicEvent) => {
       if(threads.get(session)!==thread || thread.closing) return;
       if(event.kind==='output') return live.add(event);
@@ -120,6 +123,14 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
       if(event.kind==='user' && event.body) event={...event,body:visibleText(event.body as string)};
       event=keepPictures(keepImages(event));
       if(event.kind==='state') event={...event,approvals:thread.mode};
+      if(hidden) past.clear();
+      else if(event.kind==='history') past.begin();
+      else if(past.hold(event)) return;
+      else if(event.kind==='ready') {
+        const {page,rest}=past.end(!!event.busy);
+        sendRows(page);event={...event,...rest};
+      }
+      else if(event.kind==='idle' || event.kind==='closed') sendRows(past.take());
       if(!hidden || ['approval','idle','closed'].includes(event.kind))
         forward({...event,session,epoch:thread.epoch});
       if(event.kind==='ready') live.again(); // After the rows it belongs to.
@@ -162,7 +173,7 @@ const makeThreads = (projectsRoot: string) => Effect.gen(function*() {
     const thread=yield* acquire(yield* folder(cwd!),session!,undefined,harness,approvals);
     const previous=selected;
     selected=thread;thread.holds--;
-    if(previous && previous!==thread) retire(previous);
+    if(previous && previous!==thread) {previous.past.clear();retire(previous);}
     thread.epoch=epoch;
     if(model) yield* command(thread,{type:'set_model',provider:model.provider,modelId:model.id});
     yield* attempt(()=>thread.replay());

@@ -13,6 +13,7 @@ import {githubAnswer} from './github-cache.ts';
 import {githubAccount} from './github.ts';
 import {agentsOff, changeMode, enabledHarnesses, loadAgentsOff, saveAgentsOff} from './harness.ts';
 import {reportLimits} from './limits.ts';
+import {rowBatches} from './replay.ts';
 import {opencodeRuntimeStatus, releaseOpencodeRuntime} from './opencode-runtime.ts';
 import {providerAccounts} from './providers.ts';
 import {loadRender, previewDone, previews} from './renders.ts';
@@ -390,6 +391,12 @@ const serve = Effect.gen(function*() {
         yield* command(child,{type:'get_state'});
       }
       else if(type==='context') yield* answer(attempt(()=>child.context(!!req.passive)));
+      else if(type==='older') {
+        const {page,older}=child.past.earlier(),parts=rowBatches(page);
+        for(const events of parts.slice(0,-1)) respond({events,part:true});
+        respond({events:parts.at(-1) || [],older});
+      }
+      else if(type==='outputs') respond({bodies:child.past.outputs(req.numbers)});
       else if(type==='commands') yield* answer(listOffers(child));
       else if(type==='files') yield* answer(findFiles(child,req.query));
       else if(folderTypes.includes(type)) yield* inFolder(child);

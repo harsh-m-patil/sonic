@@ -16,8 +16,7 @@ const catalog = {
   openai: {models: {a: {id: 'gpt-5.6', cost: {input: 5, output: 30, cache_read: 0.5,
     tiers: [{input: 10, output: 45, cache_read: 1, tier: {type: 'context', size: 1000}}]}}}},
 };
-function setup(t, fetch = async () => ({ok: true, json: async () => catalog})) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'));
+function setup(t, fetch = async () => ({ok: true, json: async () => catalog}), home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'))) {
   t.after(() => fs.rmSync(home, {recursive: true, force: true}));
   const api = new Function('require', 'process', 'fetch', 'console', source+'\nreturn {usageReport:request=>Effect.runPromise(usageReport(request)),recordUsage:row=>Effect.runSync(recordUsage(row)),priceTable,modelPrice,usageCost};')(
     require, {...process, env: {HOME: home}}, fetch, {error() {}});
@@ -90,4 +89,34 @@ test('tokens still show without prices, and saved prices are reused', async t =>
   await api.usageReport({starts});
   assert.equal(calls, 2);
   await assert.rejects(api.usageReport({starts: ['x']}), /Invalid range/);
+});
+
+
+test('a restart reads only what transcripts gained, and a rewritten one whole', async t => {
+  const first = setup(t), {home, write} = first, file = path.join(home, '.claude/projects/a/s1.jsonl');
+  const output = async api => (await api.usageReport({starts})).rows.reduce((sum, row) => sum+row.output, 0);
+  write('.claude/projects/a/s1.jsonl', [claude('m1', 1), claude('m1', 50), claude('m2', 5)]);
+  write('.claude/projects/a/s2.jsonl', [claude('other', 1000)]);
+  assert.equal(await output(first.api), 1055);
+  const cache = path.join(home, '.sonic/usage-cache.json'), saved = JSON.parse(fs.readFileSync(cache, 'utf8'));
+  assert.equal(saved.files[file].rows.length, 2);assert.equal(fs.statSync(cache).mode & 0o777, 0o600);
+  // Spoiling what was already read shows that it isn't read again.
+  const spoil = () => {
+    const bytes = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, bytes.replace('"output_tokens":5,', '"output_tokens":7,').replace('"output_tokens":50,', '"output_tokens":90,'));
+  };
+  write('.claude/projects/a/s1.jsonl', ['x'.repeat(300), claude('m1', 50), 'y'.repeat(300)]);
+  assert.equal(await output(setup(t, undefined, home).api), 1050, 'rewritten: read whole');
+  spoil();
+  const half = JSON.stringify(claude('m3', 2));
+  fs.appendFileSync(file, JSON.stringify(claude('m1', 60))+'\n'+half.slice(0, 40));
+  assert.equal(await output(setup(t, undefined, home).api), 1060, 'the reply grew, and the unfinished line waits');
+  fs.appendFileSync(file, half.slice(40)+'\n');
+  assert.equal(await output(setup(t, undefined, home).api), 1062);
+  write('.claude/projects/a/s1.jsonl', [claude('m9', 3)]);
+  fs.rmSync(path.join(home, '.claude/projects/a/s2.jsonl'));
+  assert.equal(await output(setup(t, undefined, home).api), 3, 'shorter: read whole, and a deleted one is gone');
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(cache, 'utf8')).files), [file]);
+  fs.writeFileSync(cache, '{broken');
+  assert.equal(await output(setup(t, undefined, home).api), 3, 'a damaged cache only costs time');
 });

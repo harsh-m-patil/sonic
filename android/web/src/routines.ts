@@ -188,7 +188,7 @@ const ROUTINE_STARTERS=['Every weekday at 9am, summarize new commits and failing
 
 // What a thread contributes to a routine made from it.
 function routineFromThread() {
-  const first=log.querySelector('.user')?.textContent!.trim() || '';
+  const first=firstAsked.trim() || log.querySelector('.user')?.textContent!.trim() || '';
   routineForm({name:(current!.title || '').slice(0,80),prompt:draft.value.trim() || first,cwd:current!.cwd,
     harness:ownHarness(),model:selectedModel && {provider:selectedModel.provider,id:selectedModel.id,name:selectedModel.name},
     level:level || ''});

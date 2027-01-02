@@ -69,7 +69,13 @@ async function connect(t, valid=true, existingHome, {login,prelude='',env={}}={}
   const reader = (async function*(){
     socket.setEncoding('utf8');let rest='';
     for await (const chunk of socket) {
-      const lines = (rest+chunk).split('\n');rest=lines.pop();yield* lines;
+      const lines = (rest+chunk).split('\n');rest=lines.pop();
+      // A reopened thread's messages come together. Tests read them one by one.
+      for(const line of lines) {
+        if(!line.startsWith('{"kind":"rows"')) {yield line;continue;}
+        const {events,session,epoch}=JSON.parse(line);
+        for(const event of events) yield JSON.stringify({...event,session,epoch});
+      }
     }
   })();
   assert.equal((await reader.next()).value,keys[0]);
@@ -209,11 +215,19 @@ test('reopening a long stored chat restores every message across history pages',
   for(const epoch of [1,2]) {
     send({type:'open',session,cwd:home,epoch});await until('state');
     assert.equal((await next('history')).partial,false);
-    for(let i=0;i<420;i++) {
-      const row=await next('user');
-      assert.equal(row.body,'Stored message '+i);assert.equal(row.epoch,epoch);assert(row.history);
+    const rows=[];
+    for(let i=0;i<40;i++) rows.push(await next('user'));
+    assert(rows.every(row=>row.epoch===epoch));
+    let {older,first,asked,busy}=await next('ready');
+    assert.equal(busy,false);assert.equal(older,380);assert.equal(first,'Stored message 0');assert.equal(asked,undefined);
+    while(older) {
+      send({type:'older',id:'page',epoch});
+      const page=await next('older');assert.equal(page.id,'page');
+      rows.unshift(...page.events);older=page.older;
     }
-    assert.equal((await next('ready')).busy,false);
+    assert.deepEqual(rows.map(row=>row.body),Array.from({length:420},(_,i)=>'Stored message '+i));
+    assert(rows.every(row=>row.history));
+    send({type:'older',epoch});assert.deepEqual((await next('older')).events,[]);
   }
   assert.equal(requests.length,0,'history must never resubmit old prompts');
 });

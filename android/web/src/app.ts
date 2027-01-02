@@ -119,7 +119,8 @@ function showApprovals() {
 $('access').onclick=showApprovals;
 let preview: AnswerNode | null | undefined, following=true, startupTimer: number | undefined, pendingText='', streamFrame: number | null | undefined, approval: Approval | null | undefined, activity='';
 let thoughtStart: number | null=null, thoughtTimer: number | undefined;
-const tools=operationLog(log,add,previewFile), steering=new Map<string, Payload>();
+const outputAsks=new Map<string, (bodies: (string | null)[])=>unknown>();
+const tools=operationLog(log,add,previewFile,(numbers,use)=>outputAsks.set(rpc('outputs',{numbers}),use)), steering=new Map<string, Payload>();
 let pendingImages: PromptImage[]=[], reconnectImages: {session: string; images: PromptImage[]} | null | undefined, threadTokens=0, outcome='Ready';
 setupAttachments();setupSuggest();setupTerminal();setupEditor();setupChanges();setupFiles();setupToast();setupDictation();
 function store(key: string, value: string) {
@@ -198,8 +199,12 @@ function showSavedChat() {
   chatRows=[];replay=null;
   const saved=kept('chat:'+current!.session);
   if(!Array.isArray(saved) || !saved.length) return;
-  replay=[];
-  for(const e of saved as BridgeEvent[]) {
+  replay=[];drawRows(saved);
+  tools.reset();
+}
+// Messages as they were, with nothing about them still going on.
+function drawRows(rows: ChatRow[]) {
+  for(const e of rows) {
     if(e.kind==='user') add(userMessage(e));
     else if(e.kind==='tool') tools.start(e);
     else if(e.kind==='result') tools.finish(e);
@@ -209,7 +214,41 @@ function showSavedChat() {
       if(e.error) add(el('div','error',e.error));
     }
   }
-  tools.reset();
+}
+// A thread opens with its newest messages. The ones before them are added as they are scrolled to.
+let older: {button: HTMLButtonElement; id?: string; events: BridgeEvent[]} | null=null, firstAsked='';
+let drawnApart: DocumentFragment | null=null; // Where messages are drawn, if not at the end of the chat.
+// What is being read stays where it is while the chat grows above it.
+function growAbove(change: ()=>void) {
+  const below=scroller.scrollHeight-scroller.scrollTop;
+  change();scroller.scrollTop=scroller.scrollHeight-below;
+}
+function offerOlder(count=0) {
+  older?.button.remove();older=null;
+  if(!count) return;
+  const more=button('Show earlier messages',askOlder,'earlier');
+  older={button:more,events:[]};
+  growAbove(()=>log.prepend(more));
+  if(!window.IntersectionObserver) return;
+  const near=new window.IntersectionObserver(entries=>{
+    if(!more.isConnected) near.disconnect();
+    else if(entries.some(entry=>entry.isIntersecting)) {near.disconnect();askOlder();}
+  },{root:scroller,rootMargin:'1200px'});
+  near.observe(more);
+}
+function askOlder() {
+  if(!older || older.id || !isReady()) return;
+  older.button.disabled=true;older.button.textContent='Loading…';
+  older.events=[];older.id=rpc('older');
+}
+function olderResult(e: BridgeEvent) {
+  if(!older || e.id!==older.id) return;
+  if(e.kind==='error') {older.id='';older.button.disabled=false;older.button.textContent='Show earlier messages';return;}
+  older.events.push(...e.events!);
+  if(e.part) return;
+  const {events}=older,drawn=drawnApart=document.createDocumentFragment();
+  try {tools.aside(drawn,()=>drawRows(events));} finally {drawnApart=null;}
+  growAbove(()=>{log.prepend(drawn);offerOlder(e.older);});
 }
 // Replaces the saved messages in one step, so the chat never empties or flickers.
 function showReplay() {
@@ -510,7 +549,7 @@ function ownHarness() {
 // Each harness keeps its own history, so a thread can only change harness
 // until its first message.
 function threadStarted() {
-  return !!current && !!(current.title || log.querySelector('.user'));
+  return !!current && !!(current.title || log.querySelector('.user,.earlier'));
 }
 function harnessMark(id: string) {
   const mark=el('div','harness-icon harness-logo');mark.append(icon('harness-'+id));return mark;
@@ -1429,7 +1468,9 @@ window.imeDismissed=()=>{
 // Follow the latest message through the composer transition, unless the user scrolled up.
 if(window.ResizeObserver) new window.ResizeObserver(scroll).observe(scroller);
 else window.addEventListener('resize',()=>{if(!$('chat').hidden) scroll()});
-function add<T extends Node>(node: T): T{$('welcome').hidden=true;log.append(node);scroll();return node;}
+function add<T extends Node>(node: T): T{
+  if(drawnApart) {drawnApart.append(node);return node;}
+  $('welcome').hidden=true;log.append(node);scroll();return node;}
 function copyButton(label: string, value: ()=>string) {
   const copy=button('',()=>{Device.copy(value());copied(copy);toast('Copied to clipboard')},'');
   copy.setAttribute('aria-label',label);copy.append(icon('copy'));return copy;
@@ -1456,7 +1497,7 @@ function messageTime({timestamp,history}: Pick<ChatRow, 'timestamp' | 'history'>
 }
 function answer() {
   // Without its text, how long it thought is all there is to show.
-  if(thoughtStart!==null && !musing) add(el('div','thought-line','Thought '+thoughtDuration()));
+  if(thoughtStart!==null && !musing && !drawnApart) add(el('div','thought-line','Thought '+thoughtDuration()));
   const node: AnswerNode=el('div','answer');node.append(el('div'));return add(node);
 }
 // Markdown is rendered from tokens; model text never becomes application HTML.
@@ -1629,6 +1670,11 @@ window.receive=e=>{
   if(e.kind==='harness_models' || e.kind==='error' && e.command==='harness_models') return catalogResult(e as BridgeEvent & {harness: string});
   if(e.session && e.session!==current?.session) return background(e);
   if(e.epoch!=null && e.epoch!==epoch) return;
+  if(e.kind==='rows') {for(const row of e.events!) window.receive(row);return;}
+  if(e.kind==='older' || e.kind==='error' && e.command==='older') return olderResult(e);
+  if(e.kind==='outputs' || e.kind==='error' && e.command==='outputs') {
+    const use=outputAsks.get(e.id!);outputAsks.delete(e.id!);use?.(e.bodies || []);return;
+  }
   if(replay && stage==='starting' && REPLAYED.includes(e.kind)) {replay.push(e);return;}
   noteRow(e);
   switch(e.kind) {
@@ -1736,7 +1782,7 @@ window.receive=e=>{
       if(!same) refreshPicker();break;
     }
     case 'history':
-      chatRows=[];syncThought();activity='';setTokens(e.tokens || 0);
+      chatRows=[];firstAsked='';syncThought();activity='';setTokens(e.tokens || 0);
       if(e.partial) add(el('p','notice','Showing recent messages only.'));break;
     case 'ready': {
       const reading=!!replay && !following,first=queued();
@@ -1746,13 +1792,14 @@ window.receive=e=>{
       setRun(current!.session,stage==='stopping'?'Stopping':isBusy()?'Running':null);
       if(!isBusy()) {
         tools.reset();
-        if(!first && pendingText && !Array.from(log.querySelectorAll('.user')).some(user=>user.textContent===pendingText)) {
+        if(!first && pendingText && e.asked!==pendingText && !Array.from(log.querySelectorAll('.user')).some(user=>user.textContent===pendingText)) {
           recover(pendingText);toast('Unfinished message restored to drafts.');
         }
         if(!first) clearPending();
         keepChat();
       }
       if(!reading) following=true;
+      if(e.older) {firstAsked=e.first || '';offerOlder(e.older);}
       sync();scroll();applyWantedLevel();
       if(first && (isBusy() || first.payload.images && selectedModel?.vision===false)) {
         unqueue();sync();

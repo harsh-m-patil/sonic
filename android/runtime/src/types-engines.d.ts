@@ -510,7 +510,10 @@ interface UsageSqliteDatabase {
   close(): void;
   prepare(sql: string): UsageSqliteStatement;
 }
-type UsageReader = (file: string) => Effect.Effect<UsageRawRow[], Error>;
+/** What was read of a file. One that only grows is read on from `end`, if `mark` still stands before it. */
+interface UsageRead { rows: UsageRawRow[]; end?: number; mark?: string }
+interface UsageCached extends UsageRead { stamp: string }
+type UsageReader = (file: string, old?: UsageRead) => Effect.Effect<UsageRead, Error>;
 interface UsageSource { harness: string; read: UsageReader; file: string }
 
 /** SQLite database handle from node:sqlite, as the runtime uses it. */

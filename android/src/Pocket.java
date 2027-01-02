@@ -264,8 +264,10 @@ public final class Pocket extends Application {
             ui.emit("{\"kind\":\"offline\",\"error\":"+JSONObject.quote(reason)+",\"retrying\":"+retrySeconds+"}");
         }
     }
+    // Pages of a thread's messages are long, and only the page reads them.
+    private static boolean messages(String line) {return line.startsWith("{\"kind\":\"rows\"") || line.startsWith("{\"kind\":\"older\"");}
     private void receive(String line) {
-        try {
+        if(!messages(line)) try {
             JSONObject e=new JSONObject(line);
             String session=e.optString("session");
             boolean flush=false;
