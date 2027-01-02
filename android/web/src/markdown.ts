@@ -76,18 +76,32 @@ function dressMarkdown(root: ParentNode,allowPreview: boolean,streaming: boolean
   }
   for(const cell of root.querySelectorAll<HTMLElement>('th[align],td[align]')) cell.style.textAlign=cell.getAttribute('align')!;
 }
-// `streaming` is a reply still being written.
+// The HTML of each block a streaming reply last showed, as it was parsed.
+const drawnBlocks=new WeakMap<HTMLElement, string[]>();
+// `streaming` is a reply still being written. Its blocks that haven't changed stay in the page,
+// so an update costs what is new and not the whole reply.
 function markdown(node: HTMLElement, body: string | undefined,  allowPreview=false, streaming=false) {
   node.classList.add('markdown');
+  const before=streaming && drawnBlocks.get(node) || [];
+  drawnBlocks.delete(node);
   try {
     // Nothing loads or runs inside a template, so it is fitted to the app before it shows.
     const parsed=el('template');parsed.innerHTML=SonicWords.html(body!,streaming);
     const root=parsed.content || parsed;
-    dressMarkdown(root,allowPreview,streaming);
     // Paragraphs keep their own line breaks, so the newlines of the HTML itself would show twice.
     for(const br of root.querySelectorAll('br')) {
-      const next=br.nextSibling;if(next?.nodeType===3) next.textContent=next.textContent!.replace(/^\n/,'');
+      const next=br.nextSibling;if(next?.nodeType===3 && !br.closest('pre')) next.textContent=next.textContent!.replace(/^\n/,'');
     }
-    node.replaceChildren(...[...root.childNodes].filter(child=>child.nodeType!==3 || child.textContent!.trim()));
-  } catch {node.replaceChildren(el('p','',body));}
+    const shown=()=>[...root.childNodes].filter(child=>child.nodeType!==3 || child.textContent!.trim());
+    let same=0;
+    if(streaming) {
+      const blocks=shown(),now=blocks.map(block=>(block as Element).outerHTML ?? block.textContent!);
+      if(node.childNodes.length===before.length) while(same<now.length && now[same]===before[same]) same++;
+      for(const block of blocks.slice(0,same)) block.remove();
+      drawnBlocks.set(node,now);
+    }
+    dressMarkdown(root,allowPreview,streaming);
+    for(const old of [...node.childNodes].slice(same)) old.remove();
+    node.append(...shown());
+  } catch {drawnBlocks.delete(node);node.replaceChildren(el('p','',body));}
 }

@@ -1,13 +1,14 @@
 'use strict';
 // Keep groups tied to transcript positions, not execution order. Parallel results
 // can arrive after another group starts, or in a different order on replay.
-function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previewFile: (path: string, back?: ()=>unknown)=>unknown) {
-  const active=new Map<string, Operation>();
+function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previewFile: (path: string, back?: ()=>unknown)=>unknown,
+  readOutputs: (numbers: number[], use: (bodies: (string | null)[])=>unknown)=>unknown) {
+  let active=new Map<string, Operation>();
   const verbs: Record<string, string>={html_preview:'Checking a visual',html_render:'Showing',widget_publish:'Making the widget',subagent:'Delegating',subagent_models:'Checking subagent models',bash:'Running command',read:'Reading',write:'Writing',edit:'Editing',ls:'Listing',grep:'Searching for',find:'Finding'};
   const past: Record<string, string>={html_preview:'Checked a visual',html_render:'Showed',widget_publish:'Made the widget',subagent:'Delegated',subagent_models:'Checked subagent models',bash:'Ran command',read:'Read',write:'Wrote',edit:'Edited',ls:'Listed',grep:'Searched for',find:'Searched files'};
   const icons: Record<string, string>={bash:'run',read:'read',write:'edit',edit:'edit',notebookedit:'edit',delete:'edit',move:'edit',ls:'folder',grep:'search',find:'search',
     search:'web',websearch:'web',webfetch:'web',fetch:'web',html_preview:'look',html_render:'look',widget_publish:'widget',subagent:'agents',subagent_models:'agents'};
-  let group: OperationGroup | null | undefined, serial=0, clock: number | undefined;
+  let group: OperationGroup | null | undefined, place: ParentNode=log, serial=0, clock: number | undefined;
   // Harnesses often start with a cd into the project. Copying still gives the exact command.
   function shortCommand(command: string) {
     const [,,dir,rest]=/^\s*cd\s+(["']?)([^"'\n;&]+?)\1\s*(?:;|&&|\n)\s*(\S[^]*)$/.exec(command) || [];
@@ -130,6 +131,16 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     if(result?.pictures) box.append(strip(entry));
     return box;
   }
+  // Long results of a reopened thread come without most of their text until they are looked at.
+  function fill(entries: Operation[]) {
+    const wanted=entries.filter(entry=>entry.result?.more),numbers=wanted.map(({result})=>result!.more!);
+    if(!numbers.length) return;
+    for(const {result} of wanted) delete result!.more;
+    readOutputs(numbers,bodies=>wanted.forEach((entry,i)=>{
+      if(typeof bodies[i]!=='string') return;
+      entry.result!.body=bodies[i];refresh(entry);
+    }));
+  }
   let shown: Operation | undefined, wrapped=false; // The call that has the sheet to itself.
   function callNote(entry: Operation,output: ToolOutput) {
     const note=el('div','call-note'),{result,event}=entry;
@@ -186,7 +197,7 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     const grown=drawer.offsetHeight-from;
     if(from && grown>0 && !matchMedia('(min-width:740px), (prefers-reduced-motion:reduce)').matches)
       drawer.animate?.([{transform:`translateY(${grown}px)`},{transform:'none'}],{duration:280,easing:'cubic-bezier(.32,.72,0,1)'});
-    tick();
+    tick();fill([entry]);
   }
   // New output stays in view only if its end already was.
   function refreshCall(entry: Operation) {
@@ -236,7 +247,7 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     if(g.entries.length===1) return showCall(g.entries[0]!);
     modal('operations',heading(g));
     panel.dataset.group=g.id;
-    panel.append(...g.entries.map(item));tick();
+    panel.append(...g.entries.map(item));tick();fill(g.entries);
   }
   // Redraws a call where it is on screen, keeping the focus and everything around it.
   function refresh(entry: Operation) {
@@ -269,17 +280,17 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     if(sheet==='operations' && panel.dataset.group===g.id) $('sheetTitle').textContent=heading(g);
     // Another call in the group gives an open one somewhere to step to.
     if(sheet==='call' && shown!==entry && shown?.group===g) refreshCall(shown);
-    tick();
+    if(entry.started) tick(); // Replayed calls have no clock.
   }
   function start(event: ChatRow) {
     if(active.has(event.id!)) return;
-    if(!group || log.lastElementChild!==(group.looks || group.root)) {
+    if(!group || place.lastElementChild!==(group.looks || group.root)) {
       const g={id:String(++serial),entries:[],title:el('span'),errors:el('small','minus'),time:el('span'),done:0,failed:0} as unknown as OperationGroup;
       g.root=button('',()=>show(g),'tool');g.root.setAttribute('aria-haspopup','dialog');
       g.root.append(g.title,g.errors,g.time,icon('right'));add(g.root);group=g;
     }
     // Replayed calls carry no times, so only clock the ones that start live.
-    const entry: Operation={event,group,index:group.entries.length,started:isReady() ? Date.now() : 0};
+    const entry: Operation={event,group,index:group.entries.length,started:isReady() && place===log ? Date.now() : 0};
     group.entries.push(entry);active.set(event.id!,entry);update(group,entry);
   }
   // What a command has printed so far.
@@ -302,5 +313,11 @@ function operationLog(log: HTMLElement, add: <T extends Node>(node: T)=>T, previ
     for(const id of active.keys()) finish({id,failed:true,body:'Interrupted before a result arrived.'});
     group=null;
   }
-  return {start,output,finish,describe,reset,back,commandBox};
+  // Draws older calls somewhere else, apart from the ones still running.
+  function aside(into: ParentNode,draw: ()=>void) {
+    const now={active,group,place};
+    active=new Map();group=null;place=into;
+    try {draw();reset();} finally {({active,group,place}=now);}
+  }
+  return {aside,start,output,finish,describe,reset,back,commandBox};
 }

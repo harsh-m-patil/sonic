@@ -26,6 +26,7 @@ interface ChatRow {
   kind: string; id?: string; body?: string; timestamp?: number | string; error?: string; history?: boolean;
   images?: PromptImage[]; imageCount?: number; pictures?: string[]; name?: string; label?: string; title?: string; tasks?: unknown[]; failed?: boolean;
   diff?: string; from?: number; cut?: boolean;
+  more?: number; // The body is only its start. The runtime has the rest under this number.
 }
 
 /** What the runtime, or Android, tells the page. Each kind reads the fields it needs. */
@@ -36,6 +37,9 @@ interface BridgeEvent extends ChatRow, CursorAuth {
   model?: Model; level?: string; levels?: string[]; models?: Model[]; approvals?: string;
   thread?: Thread; live?: Thread & {epoch?: number}; subagents?: Thread[]; cursor?: CursorAuth;
   lineage?: {self?: Thread; children: Thread[]}; results?: Record<string, string>; runs?: Record<string, boolean>;
+  // A thread's messages, a page at a time. `older` counts those left; `first` and `asked` are the first and last
+  // the user sent, when they are among them.
+  events?: BridgeEvent[]; older?: number; first?: string; asked?: string; part?: boolean; bodies?: (string | null)[];
   // Files and Git changes.
   format?: string; html?: string; branch?: string; files?: ChangedFile[]; paths?: string[]; times?: number[]; bytes?: number[]; ignored?: string[]; truncated?: boolean; path?: string;
   version?: string; base?: string | null; locked?: string; removed?: boolean; conflict?: boolean; text?: string; data?: string;

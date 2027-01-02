@@ -17,6 +17,7 @@ import './usage.ts';
 import './terminal.ts';
 import './subagent.ts';
 import './renders.ts';
+import './replay.ts';
 import './composer.ts';
 import './cursor.ts';
 import './opencode.ts';

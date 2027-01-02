@@ -4,7 +4,7 @@
 // Sonic logs their turns itself.
 import {lines} from './bridge.ts';
 import {HARNESSES} from './harness.ts';
-import {fs, path} from './runtime-prelude.ts';
+import {createHash, fs, path} from './runtime-prelude.ts';
 import {anyObject, attempt, attemptSync, decodeJson, fail, sonicHome, streamOf, trapped} from './sonic-path.ts';
 
 const usageLog = (): string => path.join(sonicHome(), 'usage.jsonl');
@@ -42,26 +42,59 @@ function opencodeUsageRow({id, session_id: session, time_created: at, data}: Usa
     output: usageCount(t.output)+usageCount(t.reasoning), cacheRead: t.cache?.read, cacheWrite: t.cache?.write};
 }
 
-const usageLines = <T>(file: string, parse: (line: T) => UsageRawRow | undefined) => Effect.suspend(() =>
-  streamOf(lines(fs.createReadStream(file))).pipe(
+// Claude writes a reply several times while it streams. The last has the full count.
+function usageReplies(rows: UsageRawRow[]): UsageRawRow[] {
+  const replies = new Map<unknown, UsageRawRow>();
+  for (const row of rows) {
+    const key = row.key || row, seen = replies.get(key); // A row without a key is a reply of its own.
+    if (!seen || usageCount(row.output) > usageCount(seen.output)) replies.set(key, seen ? {...row, at: seen.at, session: seen.session} : row);
+  }
+  return [...replies.values()];
+}
+// Transcripts only grow, so what was read before is not read again. `mark` is what stood just
+// before `end`: if that changed, the file was rewritten and is read whole.
+const usageMark = (fd: number, end: number): string => {
+  const bytes = Buffer.alloc(Math.min(end, 256));
+  return createHash('sha256').update(bytes.subarray(0, fs.readSync(fd, bytes, 0, bytes.length, end-bytes.length))).digest('hex');
+};
+// The end of the last whole line. One still being written is left for the next time.
+function lastLineEnd(fd: number, size: number): number {
+  const bytes = Buffer.alloc(65536);
+  for (let end = size; end > 0;) {
+    const start = Math.max(0, end-bytes.length), at = bytes.subarray(0, fs.readSync(fd, bytes, 0, end-start, start)).lastIndexOf(10);
+    if (at >= 0) return start+at+1;
+    end = start;
+  }
+  return 0;
+}
+const usageLines = <T>(file: string, parse: (line: T) => UsageRawRow | undefined, old?: UsageRead) => Effect.gen(function*() {
+  const {from, end, mark} = yield* attemptSync(() => {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const end = lastLineEnd(fd, fs.fstatSync(fd).size);
+      return {end, mark: usageMark(fd, end), from: old?.end && old.end <= end && usageMark(fd, old.end) === old.mark ? old.end : 0};
+    } finally { fs.closeSync(fd); }
+  });
+  const added = from === end ? [] : yield* streamOf(lines(fs.createReadStream(file, {start: from, end: end-1}))).pipe(
     Stream.filter(line => line.includes('"usage"') || line.includes('"harness"')),
-    // A line still being written does not parse.
     Stream.mapEffect(line => attemptSync(() => parse(JSON.parse(line) as T)).pipe(Effect.orElseSucceed(() => undefined))),
     Stream.runFold((): UsageRawRow[] => [], (rows, row) => {
       if (row) rows.push(row);
       return rows;
     }),
-  ));
+  );
+  return {rows: usageReplies([...from ? old!.rows : [], ...added]), end, mark};
+});
 type UsageRowResult = UsageRawRow | undefined | (UsageRawRow | undefined)[];
 const usageQuery = <T>(file: string, sql: string, parse: (row: T) => UsageRowResult) => Effect.acquireUseRelease(
   attemptSync((): UsageSqliteDatabase => new ((require('node:sqlite') as typeof import('node:sqlite')).DatabaseSync)(file, {readOnly: true})),
   db => attemptSync(() => {
     db.exec('PRAGMA busy_timeout=1000');
-    return db.prepare(sql).all<T>().flatMap(parse).filter(Boolean) as UsageRawRow[];
+    return {rows: db.prepare(sql).all<T>().flatMap(parse).filter(Boolean) as UsageRawRow[]};
   }),
   db => Effect.sync(() => db.close()),
 );
-const piLines = (file: string) => usageLines(file, (line: UsagePiLine) => piUsageRow(line.message, path.basename(file, '.jsonl').split('_').pop()));
+const piLines: UsageReader = (file, old) => usageLines(file, (line: UsagePiLine) => piUsageRow(line.message, path.basename(file, '.jsonl').split('_').pop()), old);
 const piStore = (file: string) => usageQuery(file, `SELECT record FROM entries WHERE record LIKE '%"usage"%'`,
   ({record}: UsagePiSqlRow) => ((JSON.parse(record) as UsagePiRecord).model || []).map(m => piUsageRow(m, path.basename(file, '.sqlite'))));
 const opencodeStore = (file: string) => usageQuery(file,
@@ -79,11 +112,11 @@ function usageSources(): UsageSource[] {
   const opencode = path.join(process.env.XDG_DATA_HOME || path.join(user, '.local', 'share'), 'opencode');
   const from = (harness: string, read: UsageReader, files: string[]): UsageSource[] => files.map(file => ({harness, read, file}));
   return [
-    ...from('claude', file => usageLines(file, claudeUsageRow), usageFiles(claude, /\.jsonl$/)),
+    ...from('claude', (file, old) => usageLines(file, claudeUsageRow, old), usageFiles(claude, /\.jsonl$/)),
     ...from('pi', piLines, [...usageFiles(pocket, /\.jsonl$/, 1), ...usageFiles(path.join(user, '.pi', 'agent', 'sessions'), /\.jsonl$/)]),
     ...from('pi', piStore, usageFiles(pocket, /\.sqlite$/, 1)),
     ...from('opencode', opencodeStore, usageFiles(opencode, /^opencode\.db$/, 0)),
-    ...from('', file => usageLines(file, (row: UsageRawRow) => row), [usageLog()]),
+    ...from('', (file, old) => usageLines(file, (row: UsageRawRow) => row, old), [usageLog()]),
   ];
 }
 
@@ -147,16 +180,40 @@ const loadPrices = Effect.gen(function*() {
   return yield* fetchPrices.pipe(Effect.catch(err => Effect.sync(() => {console.error((err as Error).message);return null;})));
 });
 
-const usageCache = new Map<string, {stamp: string; rows: UsageRawRow[]}>(); // file → rows, until it changes
+// What each file held when it was last read. It is saved, as reading every transcript takes seconds.
+const USAGE_CACHE = 1; // Raise it when a parser changes what it returns.
+const usageCacheFile = (): string => path.join(sonicHome(), 'usage-cache.json');
+let usageCache: Map<string, UsageCached> | undefined, usageCacheStale = false;
+function loadUsageCache(): Map<string, UsageCached> {
+  if (usageCache) return usageCache;
+  let saved: {version?: number; files?: Record<string, UsageCached>} = {};
+  try {saved = JSON.parse(fs.readFileSync(usageCacheFile(), 'utf8')) || {};} catch { /* None yet, or damaged: read everything. */ }
+  return usageCache = new Map(saved.version === USAGE_CACHE ? Object.entries(saved.files || {}).filter(([, file]) => Array.isArray(file?.rows)) : []);
+}
+function saveUsageCache(sources: UsageSource[]) {
+  const cache = loadUsageCache(), present = new Set(sources.map(({file}) => file));
+  for (const file of cache.keys()) if (!present.has(file)) {cache.delete(file);usageCacheStale = true;}
+  if (!usageCacheStale) return;
+  const temp = usageCacheFile()+'.'+process.pid;
+  try {
+    fs.mkdirSync(sonicHome(), {recursive: true, mode: 0o700});
+    fs.writeFileSync(temp, JSON.stringify({version: USAGE_CACHE, files: Object.fromEntries(cache)}), {mode: 0o600});
+    fs.renameSync(temp, usageCacheFile());
+    usageCacheStale = false;
+  } catch (err) {
+    fs.rmSync(temp, {force: true});
+    console.error('Could not save the usage cache: '+(err as SonicErrorLike).message);
+  }
+}
 const usageRows = (source: UsageSource, since: number) => Effect.gen(function*() {
   const stat = yield* attemptSync(() => [source.file, source.file+'-wal'].map(file => fs.statSync(file, {throwIfNoEntry: false})));
   if (!stat[0] || Math.max(...stat.map(s => s?.mtimeMs || 0)) < since) return [];
   const stamp = stat.map(s => s ? `${s.mtimeMs}:${s.size}` : '').join();
-  const cached = usageCache.get(source.file);
+  const cache = loadUsageCache(), cached = cache.get(source.file);
   if (cached?.stamp === stamp) return cached.rows;
-  const rows = yield* source.read(source.file);
-  usageCache.set(source.file, {stamp, rows});
-  return rows;
+  const read = yield* source.read(source.file, cached);
+  cache.set(source.file, {stamp, ...read});usageCacheStale = true;
+  return read.rows;
 });
 
 // `starts` holds the phone's local midnights, oldest first. Returns one row per
@@ -166,7 +223,8 @@ export const usageReport = ({starts}: SonicRequest & {starts?: number[]}) => Eff
   if (!Array.isArray(starts) || !starts.length || starts.length > 400 || !starts.every(Number.isFinite)) return yield* fail('Invalid range');
   const pricing = yield* Effect.forkChild(loadPrices, {startImmediately: true}), replies = new Map<string, UsageRawRow>();
   let skipped = 0;
-  for (const source of usageSources()) {
+  const sources = usageSources();
+  for (const source of sources) {
     const rows = yield* usageRows(source, starts[0]).pipe(Effect.catch(err => Effect.sync(() => {
       skipped++;
       console.error(`Could not read usage from ${source.file}: ${(err as SonicErrorLike).message}`);
@@ -177,10 +235,10 @@ export const usageReport = ({starts}: SonicRequest & {starts?: number[]}) => Eff
       const harness = (source.harness || row.harness) as string;
       if (!HARNESSES.has(harness)) return;
       const key = `${harness}:${row.key || source.file+i}`, seen = replies.get(key);
-      // Claude writes a reply several times while it streams. The last has the full count.
       if (!seen || usageCount(row.output) > usageCount(seen.output)) replies.set(key, {...row, harness, at: seen?.at ?? row.at, session: seen?.session ?? row.session});
     });
   }
+  saveUsageCache(sources);
   const prices = yield* Fiber.join(pricing), days = new Map<string, UsageDay>(), last = new Map<string, number>();
   for (const reply of replies.values()) {
     const row = {...reply} as UsageRow;

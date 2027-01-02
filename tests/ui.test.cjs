@@ -3307,3 +3307,110 @@ test('a project with nothing unfinished offers ways to begin',()=>{
   assert.equal($('welcomeTitle').textContent,'What should we build?');assert($('welcomeNote').hidden);
   assert.deepEqual([...$('ideas').querySelectorAll('.row')].map(row=>row.textContent),['Implement a feature','Fix a bug','Run project checks']);
 });
+
+
+test('a streaming reply redraws only what changed, and always matches a full render',()=>{
+  const body=['# Title','Some **bold** text with a [late link][1]\nand a second line.','- one\n- two\n\n  loose\n- [x] three',
+    '| a | b |\n|:--|--:|\n| 1 | 2 |','```ts\nconst a=1;\n\nconst b=2;\n```','> quoted\n> more','<details><summary>More</summary>\n\ninside\n\n</details>','one<br>\ntwo',
+    '<pre>a<br>\nb</pre>','$$\nx^2\n$$','![far](https://github.com/a.png)','Last words.','[1]: https://example.com'].join('\n\n');
+  const ui=app(),{$,emit,start,frames,run}=ui;start();
+  const draw=()=>{while(frames.length) frames.shift()();};draw();
+  run('globalThis.dressed=0;{const dress=dressMarkdown;dressMarkdown=(root,...rest)=>{dressed+=root.children.length;return dress(root,...rest);};}');
+  for(let i=0;i<body.length;i++) {
+    emit('delta',{body:body[i]});draw();
+    const shown=$('messages').querySelector('.answer>div').innerHTML,held=run('dressed');
+    run(`globalThis.whole=el('div');markdown(whole,${JSON.stringify(body.slice(0,i+1))},false,true)`);
+    assert.equal(shown,run('whole.innerHTML'),`after ${JSON.stringify(body.slice(Math.max(0,i-20),i+1))}`);
+    run(`dressed=${held}`);
+  }
+  assert(run('dressed')<body.length*2,'finished blocks are left alone'); // About one block an update, not all of them.
+  emit('answer',{body});draw();
+  run(`globalThis.whole=el('div');markdown(whole,${JSON.stringify(body)},true)`);
+  assert.equal($('messages').querySelector('.answer>div').innerHTML,run('whole.innerHTML'));
+});
+
+test('finished blocks stay the same nodes while a reply streams',()=>{
+  const {$,emit,start,frames}=app();start();
+  const draw=()=>{while(frames.length) frames.shift()();};
+  emit('delta',{body:'First.\n\n```js\na\n```\n\nThi'});draw();
+  const box=$('messages').querySelector('.answer>div'),[first,code,last]=box.childNodes;
+  emit('delta',{body:'rd.\n\nFourth.'});draw();
+  assert.equal(box.childNodes[0],first);assert.equal(box.childNodes[1],code);
+  assert.notEqual(box.childNodes[2],last);assert.equal(box.childNodes[2].textContent,'Third.');assert.equal(box.childNodes.length,4);
+});
+
+test('replayed tool calls do not search the chat for clocks, and live ones still do',()=>{
+  const {$,emit,start,sent}=app();start();
+  const log=$('messages'),find=log.querySelectorAll.bind(log);let searches=0;
+  log.querySelectorAll=selector=>{if(selector==='[data-since]') searches++;return find(selector);};
+  const calls=from=>{for(let i=from;i<from+5;i++) {emit('tool',{id:'t'+i,name:'bash',label:'ls'});emit('result',{id:'t'+i,body:'ok'});}};
+  const {epoch,cwd,session}=sent.findLast(request=>request.type==='open');
+  emit('connected',{home,live:{epoch,cwd,session}}); // Opening again starts a replay.
+  emit('history');calls(0);assert.equal(searches,0);
+  emit('ready');calls(5);assert(searches>0);
+});
+
+// A thread that has more than it opened with.
+function longThread(ready={}) {
+  const ui=app(),{emit,start,sent}=ui;start();
+  const {epoch,cwd,session}=sent.findLast(request=>request.type==='open');
+  emit('connected',{home,live:{epoch,cwd,session}});emit('history');
+  emit('rows',{events:[{kind:'user',body:'Newest question',history:true},{kind:'answer',body:'Newest answer',history:true}]});
+  emit('ready',{older:5,first:'The very first',...ready});
+  return {...ui,more:()=>ui.$('messages').querySelector('.earlier')};
+}
+test('a long thread opens at its end, and earlier messages are added above',()=>{
+  const {$,emit,sent,more}=longThread(),log=$('messages'),newest=[...log.children].slice(1);
+  assert.equal(log.firstElementChild,more());assert.match(log.textContent,/Newest question.*Newest answer/s);
+  more().click();more().click();
+  const asks=sent.filter(r=>r.type==='older');assert.equal(asks.length,1);assert(more().disabled);
+  const [{id}]=asks;
+  emit('older',{id:'another',events:[{kind:'answer',body:'Wrong'}],older:0});assert.doesNotMatch(log.textContent,/Wrong/);
+  emit('error',{command:'older',id,error:'Busy'});assert(!more().disabled);assert.doesNotMatch(log.textContent,/Busy/);
+  more().click();const again=sent.at(-1).id;
+  emit('older',{id:again,part:true,events:[{kind:'user',body:'Older question',history:true},{kind:'tool',id:'t1',name:'bash',label:'ls'}]});
+  assert.doesNotMatch(log.textContent,/Older question/);
+  emit('older',{id:again,events:[{kind:'result',id:'t1',body:'ok'},{kind:'answer',body:'Older answer',history:true}],older:1});
+  assert.match(log.textContent,/Older question.*Ran command ls.*Older answer.*Newest question.*Newest answer/s);
+  assert.deepEqual([...log.children].slice(-newest.length),newest,'what was there is not drawn again');
+  assert.equal(log.querySelectorAll('.earlier').length,1);assert.equal(log.firstElementChild,more());
+  more().click();emit('older',{id:sent.at(-1).id,events:[{kind:'user',body:'The very first',history:true}],older:0});
+  assert.equal(more(),null);assert.match(log.firstElementChild.textContent,/The very first/);
+});
+test('earlier messages leave a running reply and its calls alone',()=>{
+  const {$,emit,sent,more}=longThread({busy:true}),log=$('messages');
+  emit('tool',{id:'t1',name:'bash',label:'sleep'});more().click();
+  emit('older',{id:sent.at(-1).id,events:[{kind:'tool',id:'t1',name:'read',label:'a.ts'},{kind:'result',id:'t1',body:'old'},{kind:'tool',id:'t2',name:'read',label:'b.ts'}],older:0});
+  const [old,live]=log.querySelectorAll('.operations,.tool');
+  assert.equal(old.dataset.state,'fail','a call that never finished');assert.equal(live.dataset.state,'running');
+  emit('result',{id:'t1',body:'done'});assert.equal(live.dataset.state,'ok');
+  emit('delta',{body:'More'});assert.match(log.lastElementChild.className,/answer/);
+});
+test('an unanswered question among the earlier messages is not taken for an unsent one',()=>{
+  for(const asked of ['Fix it',undefined]) {
+    const ui=app(),{$,emit,start,sent}=ui;start();$('draft').value='Fix it';$('send').click();
+    const {epoch,cwd,session}=sent.findLast(request=>request.type==='open');
+    emit('connected',{home,live:{epoch,cwd,session}});emit('history');
+    emit('rows',{events:[{kind:'answer',body:'Working',history:true}]});emit('ready',{older:3,asked});
+    assert.equal($('draft').value,asked?'':'Fix it');
+  }
+});
+test('a routine made from a long thread starts from its first message',()=>{
+  const ui=longThread();assert.equal(ui.run('firstAsked'),'The very first');
+  ui.run('routineFromThread()');assert.equal(ui.$('content').querySelector('textarea').value,'The very first');
+});
+test('long output of a reopened thread is fetched when its call is opened',()=>{
+  const ui=app(),{$,emit,start,sent}=ui;start();
+  const {epoch,cwd,session}=sent.findLast(request=>request.type==='open');
+  emit('connected',{home,live:{epoch,cwd,session}});emit('history');
+  emit('rows',{events:[{kind:'tool',id:'a',name:'bash',label:'make'},{kind:'result',id:'a',body:'start\n…',more:7},
+    {kind:'tool',id:'b',name:'bash',label:'ls'},{kind:'result',id:'b',body:'short'}]});emit('ready');
+  assert(!sent.some(r=>r.type==='outputs'));
+  $('messages').querySelector('.operations').click();
+  const ask=sent.at(-1);assert.equal(ask.type,'outputs');assert.deepEqual(ask.numbers,[7]);
+  assert.match($('content').textContent,/start/);
+  emit('outputs',{id:ask.id,bodies:['start\nmiddle\nthe end']});
+  assert.match($('content').textContent,/the end/);
+  $('content').querySelector('.call-open').click();assert.match($('content').textContent,/middle/);
+  assert.equal(sent.filter(r=>r.type==='outputs').length,1);
+});
